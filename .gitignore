@@ -1,6 +1,6 @@
 # Full-size originals stay on your computer; only web copies are published.
 photos/originals/
 .wrangler/
-node_modules/
+node_modules
 .DS_Store
 __pycache__/

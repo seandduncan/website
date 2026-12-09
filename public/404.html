@@ -2,27 +2,34 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Page not found | Sean Duncan</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>lost | sean duncan</title>
+  <meta name="theme-color" content="#081a1f">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/machine.js"></script>
+  <link rel="stylesheet" href="/assets/machine.css">
   <style>
-    main { min-height: 100vh; display: grid; align-content: center; gap: 18px; padding: 48px var(--gutter); max-width: 900px; }
-    h1 { margin: 0; font-size: var(--t-xxl); font-weight: 500; font-variation-settings: var(--wide); letter-spacing: -0.04em; line-height: 0.9; }
-    p { margin: 0; color: var(--fg-2); max-width: 46ch; }
-    .links { display: flex; gap: 12px; flex-wrap: wrap; }
-    .links a { text-decoration: none; padding: 0.5em 1.1em; }
+    body { display: grid; grid-template-rows: auto 1fr; min-height: 100svh; background: radial-gradient(ellipse 60% 50% at 50% 55%, rgb(var(--light-rgb) / 0.12), transparent 70%), var(--bg); }
+    header { padding: 12px var(--gutter); }
+    main { display: grid; place-items: center; padding: 24px var(--gutter) 15vh; }
+    .board { display: inline-flex; gap: 3px; padding: 14px 16px; background: color-mix(in srgb, var(--bg) 45%, black); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 30px 80px rgb(0 0 0 / 0.4); }
+    .flap { position: relative; display: inline-grid; place-items: center; width: 0.82em; height: 1.4em; font-size: clamp(18px, 5vw, 34px); font-weight: 600; font-variation-settings: var(--narrow); color: #f1efe6; background: linear-gradient(180deg, #1b1f22 0 50%, #15181a 50%); }
+    .flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #000; }
   </style>
 </head>
 <body>
+  <header>
+    <nav class="route" aria-label="Site">
+      <a class="route-stop" href="/"><span class="dot"></span><span>sean duncan</span></a>
+      <a class="route-stop" href="/#projects"><span class="dot"></span><span>projects</span></a>
+      <a class="route-stop" href="/photos/"><span class="dot"></span><span>photographs</span></a>
+    </nav>
+  </header>
   <main>
-    <h1>Wrong platform.</h1>
-    <p>There's no page at this address. It may have moved, or the link has a typo.</p>
-    <p class="links"><a class="text-button" href="/">Go to the home page</a> <a class="text-button" href="/photos/">Browse photographs</a></p>
+    <h1 class="board" aria-label="wrong platform"><span class="flap" aria-hidden="true">W</span><span class="flap" aria-hidden="true">R</span><span class="flap" aria-hidden="true">O</span><span class="flap" aria-hidden="true">N</span><span class="flap" aria-hidden="true">G</span><span class="flap" aria-hidden="true">&nbsp;</span><span class="flap" aria-hidden="true">P</span><span class="flap" aria-hidden="true">L</span><span class="flap" aria-hidden="true">A</span><span class="flap" aria-hidden="true">T</span><span class="flap" aria-hidden="true">F</span><span class="flap" aria-hidden="true">O</span><span class="flap" aria-hidden="true">R</span><span class="flap" aria-hidden="true">M</span></h1>
   </main>
 </body>
 </html>

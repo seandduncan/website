@@ -2,96 +2,128 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Photographs | Sean Duncan</title>
-  <meta name="description" content="Photographs by Sean Duncan. Search by place, colour, camera or year.">
-  <meta name="theme-color" content="#133a5d">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>photographs | sean duncan</title>
+  <meta name="description" content="photographs by sean duncan">
+  <meta name="theme-color" content="#081a1f">
+  <meta property="og:title" content="photographs | sean duncan">
+  <meta property="og:description" content="photographs by sean duncan">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://seanduncan.dev/photos/">
+  <meta property="og:image" content="https://seanduncan.dev/photos/cover.jpg">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script>
-    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-  </script>
-  <link rel="stylesheet" href="/assets/site.css">
+  <script>try { if (sessionStorage.getItem("sd-door")) { sessionStorage.removeItem("sd-door"); document.documentElement.classList.add("from-door"); } } catch (e) {}</script>
+  <script src="/assets/machine.js"></script>
+  <link rel="stylesheet" href="/assets/machine.css">
   <link rel="stylesheet" href="/assets/archive.css">
+  <link rel="modulepreload" href="/assets/vendor/d3-zoom.js">
 </head>
-<body>
-  <a class="skip" href="#results">Skip to photographs</a>
+<body class="archive">
+  <a class="skip" href="#stage">skip to photographs</a>
+  <div class="arrival" aria-hidden="true"></div>
 
-  <header class="bar frost">
-    <a class="home-link" href="/">Sean Duncan</a>
-    <h1 class="bar-title">Photographs</h1>
-    <div class="search">
-      <label class="visually-hidden" for="q">Search photographs</label>
-      <input id="q" type="search" placeholder="Search places, tags, cameras" autocomplete="off" spellcheck="false">
+  <header class="bar">
+    <nav class="route" aria-label="Site">
+      <a class="route-stop" href="/"><span class="dot"></span><span>sean duncan</span></a>
+      <a class="route-stop" href="/#projects"><span class="dot"></span><span>projects</span></a>
+      <a class="route-stop" href="/photos/" aria-current="page"><span class="dot"></span><span>photographs</span><span class="route-count" id="count"></span></a>
+    </nav>
+    <div class="bar-tools">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <label class="visually-hidden" for="q">Search photographs</label>
+        <input id="q" type="search" placeholder="search" autocomplete="off" spellcheck="false" enterkeyhint="search" title="search (/)">
+      </div>
+      <button type="button" class="btn filters-btn" id="filters-open" aria-controls="filters" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/></svg>
+        <span class="filters-label">filters</span><span class="badge" id="filter-count" hidden></span>
+      </button>
+      <div class="kelvin" role="group" aria-label="Colour temperature">
+        <input type="range" min="2700" max="7000" step="50" value="3200" aria-label="Colour temperature">
+        <output>3200K</output>
+      </div>
     </div>
-    <div class="views" role="group" aria-label="View">
-      <button type="button" class="text-button" data-view="table" aria-pressed="true">Light table</button>
-      <button type="button" class="text-button" data-view="spectrum" aria-pressed="false">Spectrum</button>
-      <button type="button" class="text-button" data-view="timeline" aria-pressed="false">Timeline</button>
-    </div>
-    <button type="button" class="text-button play-button" id="play">Play</button>
-    <button type="button" class="text-button filters-button" id="filters-open" aria-controls="filters" aria-expanded="false">Filters</button>
-    <button class="theme-toggle text-button" type="button" aria-pressed="false">Night</button>
   </header>
 
-  <div class="layout">
-    <aside class="filters" id="filters" aria-labelledby="filters-h">
-      <div class="filters-head">
-        <h2 id="filters-h">Filters</h2>
-        <button type="button" class="quiet-button" id="clear-all" hidden>Clear all</button>
-      </div>
-      <div id="facets"></div>
-      <div class="filters-foot">
-        <button type="button" class="text-button" id="filters-done">Show photographs</button>
-      </div>
-    </aside>
-
-    <main class="results" id="results" tabindex="-1">
-      <div class="results-head">
-        <p class="count" id="count" aria-live="polite"></p>
-        <ul class="chips" id="chips" aria-label="Active filters"></ul>
-        <div class="results-tools">
-          <label>Sort
-            <select id="sort">
-              <option value="new">Newest first</option>
-              <option value="old">Oldest first</option>
-              <option value="colour">By colour</option>
-              <option value="shuffle">Shuffle</option>
-            </select>
-          </label>
-          <label>Treatment
-            <select id="fx">
-              <option value="none">As shot</option>
-              <option value="fluorescent">Fluorescent</option>
-              <option value="cross">Cross-processed</option>
-              <option value="bleach">Bleach bypass</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <div id="view"></div>
-    </main>
+  <div class="deck">
+    <nav class="views" aria-label="View">
+      <button type="button" data-view="drift" title="drift (1)"><span class="dot"></span><span class="v-label">drift</span></button>
+      <button type="button" data-view="index" title="index (2)"><span class="dot"></span><span class="v-label">index</span></button>
+      <button type="button" data-view="constellation" title="similar (3)"><span class="dot"></span><span class="v-label">similar</span></button>
+      <button type="button" data-view="spectrum" title="colour (4)"><span class="dot"></span><span class="v-label">colour</span></button>
+      <button type="button" data-view="timeline" title="time (5)"><span class="dot"></span><span class="v-label">time</span></button>
+      <button type="button" data-view="departures" title="log (6)"><span class="dot"></span><span class="v-label" id="log-label">log</span></button>
+    </nav>
+    <button type="button" class="btn play" id="play" title="play (p)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>play</span>
+    </button>
   </div>
 
-  <dialog class="viewer" id="viewer" aria-label="Photograph">
-    <div class="viewer-stage">
-      <img id="viewer-img" alt="">
+  <div class="status" id="status" hidden>
+    <ul class="chips" id="chips" aria-label="Active filters"></ul>
+    <button type="button" class="btn sort" id="sort" hidden>newest</button>
+  </div>
+  <p class="visually-hidden" id="announce" aria-live="polite"></p>
+
+  <main class="stage" id="stage" tabindex="-1"></main>
+  <div class="peek" id="peek" hidden>
+    <img id="peek-img" alt="">
+    <span id="peek-text"></span>
+    <button type="button" class="btn is-on" id="peek-open">open</button>
+  </div>
+
+  <aside class="filters" id="filters" aria-labelledby="filters-h">
+    <div class="filters-head">
+      <h2 id="filters-h">filters</h2>
+      <button type="button" class="link-btn" id="clear-all" hidden>clear</button>
+      <button type="button" class="icon-btn" id="filters-close" aria-label="Close filters">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
     </div>
-    <div class="viewer-panel frost">
-      <div class="viewer-nav">
-        <button type="button" class="quiet-button" id="viewer-prev">Previous</button>
-        <span id="viewer-pos"></span>
-        <button type="button" class="quiet-button" id="viewer-next">Next</button>
-        <button type="button" class="text-button" id="viewer-close">Close</button>
-      </div>
+    <div class="drawer-kelvin"></div>
+    <div class="facets" id="facets"></div>
+    <div class="filters-foot">
+      <button type="button" class="btn is-on" id="filters-done">show</button>
+      <p class="rights">photographs © sean duncan</p>
+    </div>
+  </aside>
+  <div class="veil" id="veil" hidden></div>
+
+  <dialog class="viewer" id="viewer" aria-label="Photograph">
+    <div class="viewer-stage" id="viewer-stage">
+      <figure class="viewer-frame" id="viewer-frame">
+        <img id="viewer-img" alt="">
+        <figcaption class="viewer-line" id="viewer-line"></figcaption>
+      </figure>
+    </div>
+    <button type="button" class="icon-btn viewer-prev" id="viewer-prev" aria-label="Previous">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button type="button" class="icon-btn viewer-next" id="viewer-next" aria-label="Next">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="viewer-top">
+      <span class="viewer-pos" id="viewer-pos"></span>
+      <button type="button" class="icon-btn" id="viewer-info" aria-label="Details" aria-expanded="false" title="details (i)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path d="M12 11v6M12 7.5v1"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="viewer-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="viewer-panel" id="viewer-panel">
+      <span class="handle" aria-hidden="true"></span>
       <h2 id="viewer-title"></h2>
       <p class="viewer-when" id="viewer-when"></p>
       <p class="viewer-caption" id="viewer-caption"></p>
       <dl class="viewer-spec" id="viewer-spec"></dl>
       <div class="viewer-palette" id="viewer-palette"></div>
-      <div class="viewer-more" id="viewer-more"></div>
+      <div class="viewer-tags" id="viewer-tags"></div>
+      <div class="viewer-near" id="viewer-near" aria-label="Similar photographs"></div>
+      <p class="rights">photographs © sean duncan</p>
     </div>
   </dialog>
 
@@ -99,17 +131,16 @@
     <img class="ambient-img" alt="">
     <img class="ambient-img" alt="">
     <div class="ambient-board">
-      <p class="ambient-meta" id="ambient-meta" aria-live="polite"></p>
+      <p class="ambient-meta" id="ambient-meta"></p>
       <div class="ambient-controls">
-        <button type="button" class="text-button" id="ambient-prev">Previous</button>
-        <button type="button" class="text-button" id="ambient-pause" aria-pressed="false">Pause</button>
-        <button type="button" class="text-button" id="ambient-next">Next</button>
-        <button type="button" class="text-button" id="ambient-close">Close</button>
+        <button type="button" class="icon-btn" id="ambient-prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button type="button" class="icon-btn" id="ambient-pause" aria-label="Pause" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+        <button type="button" class="icon-btn" id="ambient-next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button type="button" class="icon-btn" id="ambient-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
     </div>
   </div>
 
-  <script src="/assets/theme.js" defer></script>
-  <script src="/assets/archive.js" defer></script>
+  <script type="module" src="/assets/archive.js"></script>
 </body>
 </html>

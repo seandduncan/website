@@ -1,0 +1,285 @@
+/* seanduncan.dev: shared system.
+   Colour comes from one place: machine.js mixes a palette from the white
+   balance dial and writes --*-rgb triplets onto :root. */
+
+:root {
+  --bg-rgb: 3 9 15;
+  --bg2-rgb: 9 22 33;
+  --ink-rgb: 214 237 252;
+  --ink2-rgb: 140 178 201;
+  --light-rgb: 140 210 255;
+  --accent-rgb: 96 196 255;
+  --tint-rgb: 132 192 255;
+  --warmth: 0.1;
+
+  --bg: rgb(var(--bg-rgb));
+  --bg2: rgb(var(--bg2-rgb));
+  --ink: rgb(var(--ink-rgb));
+  --ink2: rgb(var(--ink2-rgb));
+  --light: rgb(var(--light-rgb));
+  --accent: rgb(var(--accent-rgb));
+  --line: rgb(var(--ink-rgb) / 0.13);
+  --line-strong: rgb(var(--ink-rgb) / 0.26);
+  --glass: rgb(var(--bg2-rgb) / 0.72);
+  --sign-ink: #06121a;
+
+  --sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --wide: "wdth" 125;
+  --narrow: "wdth" 70;
+
+  --t-xs: 0.75rem;
+  --t-s: 0.875rem;
+  --t-m: 1rem;
+  --t-l: 1.3125rem;
+  --t-xl: 2.25rem;
+
+  --gutter: clamp(16px, 3vw, 36px);
+  --r-0: 0;
+  --r-1: 2px;
+  --r-2: 4px;
+  --r-s: 2px;
+  --r-m: 2px;
+  --dur-1: 120ms;
+  --dur-2: 240ms;
+  --dur-3: 700ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--t-m);
+  line-height: 1.5;
+  font-variation-settings: "wdth" 100;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  transition: background-color 0.2s linear, color 0.2s linear;
+}
+
+/* Film grain, static. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-size: 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+img { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+button, input, select { font: inherit; color: inherit; }
+::selection { background: rgb(var(--light-rgb) / 0.35); }
+
+:focus-visible {
+  outline: 2px solid var(--light);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: fixed;
+  left: var(--gutter);
+  top: -100px;
+  z-index: 1100;
+  background: var(--light);
+  color: var(--sign-ink);
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  text-decoration: none;
+}
+.skip:focus { top: 12px; }
+
+/* ---------- Route: the site's navigation, drawn as a line map ---------- */
+.route {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  font-size: var(--t-s);
+  position: relative;
+  z-index: 50;
+}
+.route-stop {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 0;
+  text-decoration: none;
+  color: var(--ink2);
+  white-space: nowrap;
+  transition: color 0.2s;
+}
+.route-stop + .route-stop { padding-left: 22px; }
+.route-stop + .route-stop::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 16px;
+  top: 50%;
+  height: 1px;
+  background: var(--line-strong);
+}
+.route-stop .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex: none;
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+.route-stop:hover { color: var(--ink); }
+.route-stop[aria-current] { color: var(--ink); }
+.route-stop[aria-current] .dot {
+  background: var(--light);
+  border-color: var(--light);
+  box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55);
+}
+
+/* ---------- White balance dial: a camera's WB ruler ---------- */
+.kelvin {
+  display: inline-grid;
+  grid-template-columns: 180px auto;
+  grid-template-rows: 22px 14px;
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--r-1);
+  background: rgb(var(--bg-rgb) / 0.72);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.kelvin-scale {
+  grid-column: 1;
+  grid-row: 1;
+  width: 180px;
+  height: 22px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-width: 1;
+  stroke-linecap: square;
+  overflow: visible;
+}
+.kelvin input {
+  grid-column: 1;
+  grid-row: 2;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 180px;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+.kelvin input::-webkit-slider-runnable-track { height: 3px; background: var(--track, linear-gradient(90deg, #8ab8ff, #a4e8e1, #e8f3ef, #ffe0b0, #ffad55)); }
+.kelvin input::-moz-range-track { height: 3px; background: var(--track, linear-gradient(90deg, #8ab8ff, #a4e8e1, #e8f3ef, #ffe0b0, #ffad55)); }
+.kelvin input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 3px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: 0;
+  background: var(--light);
+  border: 0;
+  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
+}
+.kelvin input::-moz-range-thumb {
+  width: 3px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--light);
+  border: 0;
+  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
+}
+.kelvin input:focus-visible { outline-offset: 4px; }
+.kelvin output {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-variation-settings: var(--narrow);
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  min-width: 3.8em;
+  text-align: right;
+}
+
+/* ---------- Buttons: an industrial kit. Glow only on things that emit light. ---------- */
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--bg2-rgb) / 0.6);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.05), inset 0 -1px rgb(0 0 0 / 0.3);
+  color: var(--ink);
+  font-size: var(--t-s);
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1);
+}
+.btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
+.btn[aria-pressed="true"], .btn.is-on {
+  background: var(--light);
+  border-color: var(--light);
+  color: var(--sign-ink);
+  box-shadow: none;
+}
+.btn:disabled { opacity: 0.35; cursor: default; }
+.btn svg, .icon-btn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+.icon-btn {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--bg-rgb) / 0.55);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color var(--dur-1);
+}
+.icon-btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
+.icon-btn svg { width: 18px; height: 18px; }
+
+/* ---------- Page transitions (where supported) ---------- */
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: 360ms var(--ease) both walk-out; }
+::view-transition-new(root) { animation: 520ms var(--ease) both walk-in; }
+@keyframes walk-out { to { opacity: 0; transform: scale(1.06); filter: blur(6px) brightness(1.4); } }
+@keyframes walk-in { from { opacity: 0; transform: scale(0.97); filter: brightness(1.6); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}

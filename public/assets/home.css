@@ -1,292 +1,294 @@
-/* Home page */
+/* Home: the corridor */
 
-.hero {
-  position: relative;
-  height: 100vh;
-  height: 100svh;
-  min-height: 560px;
-  max-height: 1100px;
-  overflow: hidden;
-  background: #1a2a2e;
-  color: var(--paper);
-  isolation: isolate;
-}
-.hero canvas {
+.home { background: var(--bg); }
+/* The corridor is walked, not scrolled: one input moves one stop. */
+.js:has(.home), .js .home { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+.js .home .stops { display: none; }
+
+.scene { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
+.scene canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 1.2s ease-out;
+  transition: opacity 1.4s ease-out;
 }
-.hero canvas.is-ready { opacity: 1; }
-.wb-layer {
+.scene canvas.is-ready { opacity: 1; }
+.scene .scrim {
   position: absolute;
   inset: 0;
-  mix-blend-mode: multiply;
-  background: rgb(188 222 241);
-  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(var(--bg-rgb) / 0.55), rgb(var(--bg-rgb) / 0) 96px);
 }
-.hero-scrim {
+/* Walking through the door blows the exposure out. */
+.scene .blowout {
   position: absolute;
   inset: 0;
+  background: rgb(255 255 255);
+  opacity: 0;
+  transition: opacity 0.5s ease-in;
   pointer-events: none;
-  background:
-    linear-gradient(to top, rgb(6 14 18 / 0.72) 0%, rgb(6 14 18 / 0.35) 32%, rgb(6 14 18 / 0) 58%),
-    linear-gradient(to bottom, rgb(6 14 18 / 0.45) 0%, rgb(6 14 18 / 0) 18%);
 }
+.is-entering .scene .blowout { opacity: 1; }
+.is-entering .signs, .is-entering .home-top { opacity: 0; transition: opacity 0.3s; }
 
-.top-nav {
-  position: absolute;
+.home-top {
+  position: fixed;
   top: 0;
   left: 0;
   right: 0;
+  z-index: 400;
   display: flex;
-  gap: clamp(14px, 2.4vw, 28px);
   align-items: center;
-  padding: 18px var(--gutter);
-  font-size: var(--t-s);
-  z-index: 2;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--gutter);
+  padding-top: max(10px, env(safe-area-inset-top));
 }
-.top-nav a { text-decoration: none; color: var(--paper); }
-.top-nav a:hover { text-decoration: underline; color: var(--paper); }
-.top-nav a:first-child { margin-left: auto; }
-.top-nav :focus-visible { outline-color: var(--paper); }
-.theme-toggle {
-  appearance: none;
-  background: none;
-  border: 1px solid rgb(242 246 246 / 0.45);
-  border-radius: 999px;
-  padding: 0.25em 0.8em;
-  font-size: var(--t-s);
-  color: var(--paper);
-  cursor: pointer;
+.home .route {
+  padding: 2px 12px 2px 12px;
+  border-radius: var(--r-1);
+  background: rgb(var(--bg-rgb) / 0.72);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
-.theme-toggle:hover { border-color: var(--paper); }
-
-.hero-text {
+.home .route { position: relative; }
+.home .route-stop.is-here { color: var(--ink); }
+/* A lit marker slides along the line as you walk. */
+.route-train {
   position: absolute;
-  left: var(--gutter);
-  bottom: clamp(36px, 9vh, 96px);
-  z-index: 2;
-  max-width: min(92vw, 1100px);
+  left: 0;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -6.5px;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 0 0 6px 1px rgb(var(--light-rgb) / 0.6);
+  pointer-events: none;
 }
-.name {
+.home .route-stop.is-next .dot { animation: pulse 0.8s ease-in-out 2; }
+@keyframes pulse { 50% { background: rgb(var(--light-rgb) / 0.6); box-shadow: 0 0 12px 3px rgb(var(--light-rgb) / 0.5); } }
+.home .route-stop.is-here .dot { border-color: var(--light); }
+@media (max-width: 640px) {
+  .home-top { flex-direction: column; align-items: stretch; gap: 8px; }
+  .home .route { align-self: flex-start; }
+  .home .route-stop { padding-right: 8px; }
+  .home .route-stop + .route-stop { padding-left: 16px; }
+  .home .route-stop + .route-stop::before { width: 10px; }
+  .home-top .kelvin {
+    position: fixed;
+    left: 50%;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+  }
+  .home-top .kelvin input { height: 44px; margin: -15px 0; }
+  .home-top .kelvin { bottom: calc(env(safe-area-inset-bottom) + 12px); }
+}
+
+.stop { height: 100vh; height: 100svh; }
+.stops { position: relative; z-index: 1; pointer-events: none; }
+
+/* ---------- lightbox signs ---------- */
+.js .signs { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+.js .sign { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 50% 50%; pointer-events: auto; }
+.sign {
+  display: flex;
+  width: 600px;
+  text-decoration: none;
+  color: var(--sign-ink);
+  /* anodised frame, and the dark underside we see from below */
+  padding: 10px;
+  background: linear-gradient(#3a4247, #1d2326);
+  box-shadow: 0 8px 0 #12171a, 0 0 70px rgb(var(--light-rgb) / 0.22);
+}
+/* Cables and ferrules. */
+.sign::before {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 100%;
+  height: 900px;
+  border-left: 2px solid rgb(var(--ink-rgb) / 0.4);
+  border-right: 2px solid rgb(var(--ink-rgb) / 0.4);
+  -webkit-mask: linear-gradient(to top, #000, transparent 80%);
+  mask: linear-gradient(to top, #000, transparent 80%);
+  pointer-events: none;
+}
+.sign::after {
+  content: "";
+  position: absolute;
+  left: calc(16% - 2px);
+  right: calc(16% - 2px);
+  top: -10px;
+  height: 10px;
+  background:
+    linear-gradient(#5a6469, #2b3236) left / 6px 10px no-repeat,
+    linear-gradient(#5a6469, #2b3236) right / 6px 10px no-repeat;
+  pointer-events: none;
+}
+.sign-face {
+  flex: 1;
+  min-width: 0;
+  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
+  box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14);
+}
+.sign-tab {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  margin-right: 10px;
+  background: #0a0d0f;
+  color: #f2f2ee;
+  font-size: 15px;
+  font-weight: 600;
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.sign-name .sign-face { text-align: center; padding: 28px 30px 22px; }
+.sign-name h1 {
   margin: 0;
-  font-size: clamp(3.75rem, 13.5vw, 11.5rem);
+  font-size: 76px;
   font-weight: 500;
   font-variation-settings: var(--wide);
-  line-height: 0.84;
-  letter-spacing: -0.045em;
-  color: var(--paper);
-  text-shadow: 0 0 40px rgb(6 14 18 / 0.35);
+  letter-spacing: -0.03em;
+  line-height: 0.92;
 }
-.intro {
-  margin: 0.9em 0 0 0.12em;
-  font-size: var(--t-l);
-  line-height: 1.35;
-  color: rgb(242 246 246 / 0.9);
-}
-
-.wb-control {
-  position: absolute;
-  right: var(--gutter);
-  bottom: clamp(36px, 9vh, 96px);
-  width: 290px;
-  padding: 14px 16px 12px;
-  border-radius: var(--radius-m);
-  color: var(--fg);
-  z-index: 2;
-}
-.wb-control label {
-  display: block;
-  font-size: var(--t-s);
-  font-weight: 600;
-}
-.wb-row {
-  display: flex;
+.sign-name p { margin: 12px 0 0; font-size: 18px; font-weight: 500; opacity: 0.75; }
+.sign-links { display: flex; justify-content: center; gap: 18px; font-size: 14px !important; }
+.sign-links a {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  margin: 6px 0 8px;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--sign-ink);
+  text-decoration: none;
+  border-bottom: 1px solid rgb(6 18 26 / 0.3);
 }
-.wb-row input { flex: 1; accent-color: var(--accent); min-width: 0; }
-.wb-row output {
-  font-size: var(--t-s);
-  font-variant-numeric: tabular-nums;
-  font-variation-settings: var(--narrow);
-  min-width: 5.2em;
-  text-align: right;
-}
-.wb-control p {
-  margin: 0;
-  font-size: var(--t-xs);
-  line-height: 1.45;
-  color: var(--fg-2);
-}
+.sign-links a:hover { border-bottom-color: var(--sign-ink); }
+.sign-links svg { width: 16px; height: 16px; fill: currentColor; }
 
-@media (max-width: 760px) {
-  .hero-text { bottom: 210px; }
-  .wb-control {
-    left: var(--gutter);
-    right: var(--gutter);
-    bottom: 18px;
-    width: auto;
-  }
-  .top-nav { gap: 14px; }
-  .top-nav a[href^="https://github"] { display: none; }
+.sign-project .sign-face {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) 26px;
+  align-items: center;
+  gap: 22px;
+  padding: 14px 22px 14px 14px;
 }
-
-/* Sections */
-
-.projects,
-.photographs,
-.site-footer {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding-left: var(--gutter);
-  padding-right: var(--gutter);
+a.sign:focus-visible { outline: 3px solid var(--light); outline-offset: 6px; }
+.sign-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  overflow: hidden;
+  background: #071016;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 0 26px rgb(0 0 0 / 0.7);
 }
+.sign-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 3px);
+  pointer-events: none;
+}
+.sign-screen svg { width: 86%; height: 86%; filter: drop-shadow(0 0 5px rgb(var(--light-rgb) / 0.75)); }
+.art-globe .land { fill: rgb(var(--light-rgb)); }
+.art-globe .sea { fill: rgb(var(--light-rgb) / 0.5); }
+.art-globe .rim { fill: none; stroke: rgb(var(--light-rgb) / 0.25); stroke-width: 1; }
+.art-bars .bar { fill: rgb(var(--light-rgb) / 0.6); }
+.art-bars .peak { fill: rgb(var(--light-rgb)); }
+.art-bars .axis { fill: rgb(var(--light-rgb) / 0.4); }
 
-.section-title {
-  margin: 0;
-  font-size: var(--t-xl);
+.sign-text { display: grid; gap: 6px; min-width: 0; }
+.sign-title {
+  font-size: 34px;
   font-weight: 500;
   font-variation-settings: var(--wide);
   letter-spacing: -0.02em;
-  line-height: 1.05;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sign-sub { font-size: 16px; font-weight: 500; opacity: 0.66; }
+.sign-go { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
+a.sign:hover .sign-go { transform: translate(3px, -3px); }
+a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 58%, var(--light))); }
+
+/* Phone: lay signs out at their real size so type never shrinks. */
+@media (max-width: 640px) {
+  .sign { width: 352px; padding: 7px; box-shadow: 0 6px 0 #12171a, 0 0 40px rgb(var(--light-rgb) / 0.2); }
+  .sign-tab { width: 30px; margin-right: 7px; font-size: 12px; }
+  .sign-name .sign-face { padding: 20px 16px 14px; }
+  .sign-name h1 { font-size: 46px; }
+  .sign-name p { font-size: 15px; margin-top: 8px; }
+  .sign-project .sign-face { grid-template-columns: 80px minmax(0, 1fr) 20px; gap: 12px; padding: 10px 12px 10px 10px; }
+  .sign-screen { width: 80px; height: 80px; }
+  .sign-title { font-size: 21px; }
+  .sign-sub { font-size: 14px; }
+  .sign-go { width: 20px; height: 20px; }
 }
 
-.projects { padding-top: clamp(64px, 10vw, 128px); }
-.projects .section-title { margin-bottom: clamp(24px, 4vw, 40px); }
-
-.plate {
-  display: grid;
-  grid-template-columns: minmax(160px, 260px) minmax(0, 1fr);
-  gap: clamp(20px, 4vw, 56px);
-  padding: clamp(28px, 4vw, 44px) 0;
-  border-top: 1px solid var(--line-strong);
-}
-.plate:last-child { border-bottom: 1px solid var(--line-strong); }
-
-.plate-drawing {
-  margin: 0;
-  aspect-ratio: 1;
-  background: var(--well);
-  border-radius: var(--radius-m);
-  display: grid;
-  place-items: center;
+/* ---------- the door ---------- */
+.js .portal { position: absolute; left: 0; top: 0; transform-origin: 50% 0; pointer-events: auto; }
+.portal { display: block; width: 124px; height: 190px; text-decoration: none; color: var(--sign-ink); }
+.portal-window {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
+  background: #fff;
+  transition: background-color 0.3s;
 }
-.plate-drawing svg { width: 82%; height: 82%; }
-.globe .land { fill: var(--accent); }
-.globe .sea { fill: var(--steel); opacity: 0.55; }
-.bars .bar { fill: var(--steel); }
-.bars .peak { fill: var(--accent); }
-.bars .axis { fill: var(--fg-2); }
-
-.plate-body { max-width: 62ch; }
-.plate-title {
-  margin: 0 0 0.5em;
-  font-size: clamp(1.6rem, 3.4vw, 2.5rem);
+.portal-window img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.portal-window img.on { opacity: 1; }
+/* A slide projector's advance: a beat of black and a small settle. */
+.portal-window.is-advancing img.on { opacity: 0; }
+.portal-window img.on { animation: settle 0.22s steps(3) both; }
+@keyframes settle { from { transform: translateY(2px); } to { transform: none; } }
+.portal-plate {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 2px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: linear-gradient(#3a4247, #1d2326);
+  box-shadow: 0 2px 0 #12171a;
+  opacity: var(--plate, 0);
+  font-size: 7px;
   font-weight: 500;
   font-variation-settings: var(--wide);
-  letter-spacing: -0.025em;
-  line-height: 1.05;
+  letter-spacing: -0.01em;
 }
-.plate-title a { text-decoration: none; }
-.plate-title a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
-.plate-desc { margin: 0 0 1.4em; color: var(--fg); }
-
-.spec {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, max-content));
-  gap: 0 clamp(20px, 3vw, 40px);
-  margin: 0 0 1.6em;
-  font-size: var(--t-s);
-}
-.spec dt {
-  color: var(--fg-2);
-  font-variation-settings: var(--narrow);
-}
-.spec dd { margin: 0; }
-
-.plate-links {
+.portal-plate > span:not(.sign-tab) {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px 22px;
   align-items: center;
-  margin: 0;
+  padding: 3px 6px;
+  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
 }
-.plate-links .text-button { text-decoration: none; padding: 0.5em 1.1em; }
-.quiet-link { font-size: var(--t-s); color: var(--fg-2); }
+.portal-plate .sign-tab { width: auto; padding: 0 4px; margin: 0 2px 0 0; font-size: 6px; }
+.portal-count { font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; padding-left: 0 !important; }
+.portal:focus-visible { outline: none; }
+.portal:focus-visible .portal-window { outline: 2px solid var(--light); outline-offset: 2px; }
 
-@media (max-width: 640px) {
-  .plate { grid-template-columns: 1fr; }
-  .plate-drawing { width: 140px; }
-  .spec { grid-template-columns: 1fr 1fr; gap: 10px 24px; }
-}
-
-/* Photographs teaser */
-
-.photographs {
-  padding-top: clamp(72px, 10vw, 128px);
-  padding-bottom: clamp(72px, 10vw, 128px);
-  display: grid;
-  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
-  gap: clamp(20px, 4vw, 56px);
-  align-items: start;
-}
-.photographs-head p { margin: 0.8em 0 0; color: var(--fg-2); max-width: 32ch; }
-.photographs-head .text-button { text-decoration: none; padding: 0.5em 1.1em; color: var(--fg); }
-
-.strip {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 12px;
-  display: flex;
-  gap: 14px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  min-height: 1px;
-}
-.strip li { flex: none; scroll-snap-align: start; }
-.strip a { display: block; text-decoration: none; }
-.strip img {
-  height: clamp(180px, 24vw, 260px);
-  width: auto;
-  border-radius: var(--radius-s);
-  background: var(--well);
-}
-.strip .cap {
-  display: block;
-  margin-top: 6px;
-  font-size: var(--t-xs);
-  color: var(--fg-2);
-  font-variation-settings: var(--narrow);
-}
-.strip-empty {
-  margin: 0;
-  padding: 28px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-m);
-  color: var(--fg-2);
-  font-size: var(--t-s);
-}
-
-@media (max-width: 760px) {
-  .photographs { grid-template-columns: 1fr; }
-}
-
-.site-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-top: 20px;
-  padding-bottom: 36px;
-  background: linear-gradient(var(--line), var(--line)) no-repeat var(--gutter) 0 / calc(100% - 2 * var(--gutter)) 1px;
-  font-size: var(--t-s);
-  color: var(--fg-2);
-}
-.site-footer p { margin: 0; }
+/* Without script: a plain, readable page. */
+.no-js .scene, .no-js .stops { display: none; }
+.no-js .signs { display: grid; gap: 40px; padding: 120px var(--gutter); justify-items: center; }
+.no-js .sign { position: relative; max-width: 100%; }
+.no-js .portal { position: relative; width: 300px; height: 200px; margin-top: 30px; }
+.no-js .portal-plate { opacity: 1; font-size: 14px; }

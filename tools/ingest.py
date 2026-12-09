@@ -18,7 +18,8 @@ details.csv columns (all optional except file):
     camera, lens, featured
 `tags` is separated by semicolons. `medium` is Film or Digital. `date` is
 YYYY-MM-DD (or with a time) and overrides the camera date, which is useful for
-film scans. `featured` = yes puts the photo first on the home page.
+film scans. `featured` = yes marks a selected photo (shown first); `cover` = yes picks the
+one photo the site opens on.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ SRC = ROOT / "photos" / "originals"
 DETAILS = ROOT / "photos" / "details.csv"
 OUT = ROOT / "public" / "photos"
 IMG = OUT / "img"
-SIZES = {"s": 520, "m": 1400, "l": 2200}
+SIZES = {"s": 480, "m": 1400, "l": 2048}
 EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 SCANNERS = ("noritsu", "fuji frontier", "frontier", "epson", "plustek", "nikon scan", "pakon", "imacon", "hasselblad flextight")
 
@@ -157,6 +158,63 @@ def colour_info(img: Image.Image) -> dict:
     }
 
 
+def features(img: Image.Image) -> np.ndarray:
+    """A small description of how a photo looks: colour, light and structure.
+
+    Used only to place similar photos near each other in the archive and to
+    suggest related frames. Nothing here leaves the build.
+    """
+    small = img.convert("RGB").resize((128, 128), Image.Resampling.BILINEAR)
+    a = np.asarray(small, dtype=np.float32) / 255.0
+    # Colour: a coarse 3D histogram in RGB, softened with a square root.
+    q = np.clip((a * 4).astype(int), 0, 3)
+    idx = q[..., 0] * 16 + q[..., 1] * 4 + q[..., 2]
+    hist = np.bincount(idx.ravel(), minlength=64).astype(np.float32)
+    hist = np.sqrt(hist / hist.sum())
+    # Light: luminance distribution.
+    lum = a @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lhist = np.histogram(lum, bins=8, range=(0, 1))[0].astype(np.float32)
+    lhist = np.sqrt(lhist / lhist.sum())
+    # Structure: gradient orientation histogram weighted by edge strength.
+    gy, gx = np.gradient(lum)
+    mag = np.hypot(gx, gy)
+    ang = (np.degrees(np.arctan2(gy, gx)) + 180) % 180
+    ohist = np.histogram(ang, bins=8, range=(0, 180), weights=mag)[0].astype(np.float32)
+    ohist = ohist / (ohist.sum() + 1e-6)
+    edge = np.array([mag.mean() * 8, lum.std() * 2], dtype=np.float32)
+    return np.concatenate([hist * 1.0, lhist * 0.9, ohist * 0.8, edge])
+
+
+def layout(feats: np.ndarray):
+    """2D positions (0..1) that keep look-alike photos together, plus neighbours."""
+    n = len(feats)
+    if n == 0:
+        return [], []
+    x = feats - feats.mean(0)
+    x /= (x.std(0) + 1e-6)
+    d = np.linalg.norm(x[:, None, :] - x[None, :, :], axis=-1)
+    np.fill_diagonal(d, np.inf)
+    near = [list(np.argsort(row)[: min(6, n - 1)]) for row in d]
+    if n < 5:
+        side = int(np.ceil(np.sqrt(n)))
+        pos = np.array([[(i % side + 0.5) / side, (i // side + 0.5) / side] for i in range(n)])
+        return pos, near
+    try:
+        from sklearn.decomposition import PCA
+        from sklearn.manifold import TSNE
+
+        k = min(20, x.shape[1], n - 1)
+        z = PCA(n_components=k, random_state=0).fit_transform(x)
+        y = TSNE(n_components=2, perplexity=max(2.0, min(30.0, (n - 1) / 3)), init="pca", random_state=0).fit_transform(z)
+    except Exception:
+        # Fallback without scikit-learn: first two principal axes.
+        u, sv, _ = np.linalg.svd(x, full_matrices=False)
+        y = u[:, :2] * sv[:2]
+    y = y - y.min(0)
+    y = y / (y.max(0) + 1e-9)
+    return 0.06 + 0.88 * y, near
+
+
 def load_details() -> dict:
     if not DETAILS.exists():
         return {}
@@ -205,7 +263,7 @@ def main() -> int:
     if not files:
         print(f"No photographs found in {args.src}", file=sys.stderr)
 
-    photos, used = [], set()
+    photos, used, feats = [], set(), []
     for n, path in enumerate(files, 1):
         rel = path.relative_to(args.src).as_posix()
         d = details.get(rel) or details.get(path.name) or {}
@@ -219,6 +277,7 @@ def main() -> int:
             img.load()
         w, h = img.size
         colours = colour_info(img)
+        feats.append(features(img))
         src = save_sizes(img, pid, args.rebuild)
         tw, th = (w, h)
         scale = min(1, SIZES["s"] / max(w, h))
@@ -227,8 +286,18 @@ def main() -> int:
         make = (meta.get("make") or "").lower()
         medium = d.get("medium") or ("Film" if any(sc in make for sc in SCANNERS) else "Digital" if meta.get("camera") else None)
         date = d.get("date") or meta.get("date")
-        if date and len(date) == 10:
-            date += "T12:00:00"
+        # Time of day: from the clock when it is known (not for film, whose
+        # date is the scan), cross-checked against how dark the frame is.
+        hour = int(date[11:13]) if date and len(date) >= 13 and not (d.get("medium") or "").lower().startswith("film") else None
+        dark = colours["light"] < 0.2
+        if hour is None:
+            light = "night" if dark else None
+        elif hour >= 20 or hour < 5 or (dark and hour >= 17):
+            light = "night"
+        elif hour >= 17:
+            light = "evening"
+        else:
+            light = "night" if dark and colours["light"] < 0.12 else "day"
         tags = [t.strip() for t in (d.get("tags") or "").split(";") if t.strip()]
         ratio_ = w / h
         orientation = "Square" if 0.9 <= ratio_ <= 1.1 else "Landscape" if ratio_ > 1 else "Portrait"
@@ -238,6 +307,8 @@ def main() -> int:
         photo = {
             "id": pid,
             "file": rel,
+            "frame": d.get("frame") or Path(rel).stem,
+            "time": light,
             "title": d.get("title") or None,
             "alt": d.get("alt") or None,
             "caption": d.get("caption") or None,
@@ -260,6 +331,7 @@ def main() -> int:
             "thumb": thumb,
             "orientation": orientation,
             "featured": (d.get("featured") or "").lower() in ("yes", "y", "true", "1"),
+            "cover": (d.get("cover") or "").lower() in ("yes", "y", "true", "1"),
             "src": src,
             **colours,
         }
@@ -271,7 +343,20 @@ def main() -> int:
         if f.name.split("-")[0] not in used:
             f.unlink()
 
+    pos, near = layout(np.array(feats)) if feats else ([], [])
+    for i, p in enumerate(photos):
+        p["xy"] = [round(float(pos[i][0]), 4), round(float(pos[i][1]), 4)]
+        p["near"] = [photos[j]["id"] for j in near[i]]
+
     photos.sort(key=lambda p: p.get("date") or "", reverse=True)
+
+    # The cover, cropped for link previews (Open Graph wants 1200x630 JPEG).
+    cover = next((p for p in photos if p.get("cover")), next((p for p in photos if p.get("featured")), photos[0] if photos else None))
+    if cover:
+        with Image.open(IMG / Path(cover["src"]["l"]).name) as im:
+            im = ImageOps.fit(im.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS)
+            im.save(OUT / "cover.jpg", "JPEG", quality=84, optimize=True, progressive=True)
+
     manifest = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "count": len(photos),
