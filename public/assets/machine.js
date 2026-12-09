@@ -11,8 +11,12 @@
 //   target     the white balance the visitor chose
 //   palette(k) interface palette {bg,bg2,ink,ink2,light,exposure}
 //   gains(k), shoot(rgb,k)   camera gains; shoot = full gains (lights, emitters)
-//   surface(rgb,k)           split-tone: gains fade out in the shadows, which stay teal
+//   surface(rgb,k,{split,lift})  split-tone: gains fade out in the shadows, which stay teal.
+//                            split (0-1, default 1) gates the split-tone; lift is the teal floor.
 //   set(k), MIN, MAX, PRESETS, DUR (motion tokens in ms, same as the CSS --dur-*)
+//   dialHeld   true when the latest touch on a dial was taken by the dial (a tap
+//              or a horizontal drag); false once it handed a vertical swipe back
+//              to the page. Touch walkers check it on touchend.
 // Every change fires a window "kelvin" event: detail {kelvin, target, palette}.
 (() => {
   const KEY = "sd-kelvin";
@@ -22,15 +26,16 @@
   const DUR = Object.freeze({ 1: 120, 2: 240, 3: 700, 4: 1600 });
 
   // Interface palettes along the dial, mixed in OKLab: ultramarine (2700), cyan
-  // fluorescent (3200), green-white fluorescent office (4600), tungsten lobby
-  // (5800), sodium street at night (7000). Even at the warm end the room stays
-  // dark: sodium lamps in a cold night, never sepia.
+  // fluorescent (3200), green-white fluorescent office (4000), tungsten lobby
+  // (5600), sodium street at night (7000). Even at the warm end the room stays
+  // dark: sodium lamps in a cold night, never sepia. The stops sit on the
+  // ruler's presets, so a drag that snaps to a glyph lands on an authored look.
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const STOPS = [
     [2700, { bg: "#070e2c", bg2: "#101a46", ink: "#e0e6ff", ink2: "#9ba8de", light: "#7b98ff", exposure: 0.8 }],
     [3200, { bg: "#041625", bg2: "#0a2739", ink: "#d8f1fb", ink2: "#8cbad0", light: "#80d4f8", exposure: 1.0 }],
-    [4600, { bg: "#0b1512", bg2: "#15221e", ink: "#e8f4ec", ink2: "#a1b3aa", light: "#dcf5e4", exposure: 0.95 }],
-    [5800, { bg: "#15110d", bg2: "#241d17", ink: "#f5ebdd", ink2: "#b8a894", light: "#ffdcaa", exposure: 0.75 }],
+    [4000, { bg: "#0b1512", bg2: "#15221e", ink: "#e8f4ec", ink2: "#a1b3aa", light: "#dcf5e4", exposure: 0.95 }],
+    [5600, { bg: "#15110d", bg2: "#241d17", ink: "#f5ebdd", ink2: "#b8a894", light: "#ffdcaa", exposure: 0.75 }],
     [7000, { bg: "#110e12", bg2: "#211a1c", ink: "#ffe9d2", ink2: "#c4a68c", light: "#ffad55", exposure: 0.55 }],
   ];
   const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -91,12 +96,13 @@
     return c.map((v, j) => byte(v * g[j] + LIFT[j] * (1 - v / 255)));
   }
   // Diffuse surfaces: the gains fade out with luminance (g' = 1 + (g-1)*lum^1.5)
-  // so the light carries the warmth and the room stays cold.
-  function surface(c, k = shown) {
+  // so the light carries the warmth and the room stays cold. split (0-1) gates
+  // the effect: 0 is a plain camera (full gains), 1 the full split-tone.
+  function surface(c, k = shown, { split = 1, lift = SHADOW_LIFT } = {}) {
     const g = gains(k);
     const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-    const w = lum ** 1.5;
-    return c.map((v, j) => byte(v * (1 + (g[j] - 1) * w) + SHADOW_LIFT[j] * (1 - lum)));
+    const w = 1 - split * (1 - lum ** 1.5);
+    return c.map((v, j) => byte(v * (1 + (g[j] - 1) * w) + lift[j] * (1 - lum)));
   }
 
   // Painted steel, glass and ink, written as CSS variables so every sign
@@ -112,6 +118,7 @@
   };
   const FLAP_PAPER = [241, 239, 230];
   const SURROUND = [13, 14, 15];
+  const OPAL = [238, 240, 238];
   function materials(p, k) {
     const room = oklab(p.bg2);
     const out = {};
@@ -129,6 +136,14 @@
     const bg2 = oklab(p.bg2), li = oklab(p.light);
     out["sign-ink"] = rgb([0.15, bg2[1] * 0.6 + li[1] * 0.25, bg2[2] * 0.6 + li[2] * 0.25]);
     out["flap-ink"] = rgb(mixLab(oklab(FLAP_PAPER), oklab(p.ink), 0.35));
+    // Light table: a backlit opal that leans toward the room's lamp but stays
+    // near-neutral (chroma <= 0.02; the art review's cap, inside the 0.03
+    // contract), and dims with the scene's exposure.
+    const t = mixLab(oklab(OPAL), oklab(p.light), 0.2);
+    const tc = Math.hypot(t[1], t[2]);
+    if (tc > 0.02) { t[1] *= 0.02 / tc; t[2] *= 0.02 / tc; }
+    t[0] = 0.62 + 0.3 * p.exposure;
+    out.table = rgb(t);
     return out;
   }
 
@@ -144,7 +159,6 @@
     const m = materials(p, shown);
     for (const key in m) root.setProperty(`--${key}-rgb`, m[key].join(" "));
     root.setProperty("--exposure", p.exposure.toFixed(3));
-    root.setProperty("--warmth", ((shown - MIN) / (MAX - MIN)).toFixed(3));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = `rgb(${p.bg.join(",")})`;
     window.dispatchEvent(new CustomEvent("kelvin", { detail: { kelvin: shown, target: current, palette: p } }));
@@ -230,8 +244,15 @@
   // the whole box is the handle, the value comes from x, presets have detents
   // and letting go hunts. Native range dragging is replaced so iOS, where only
   // the thumb can be grabbed, behaves like everywhere else.
+  // Touch waits 8px before it decides: a mostly vertical swipe is handed back
+  // to the page (walk the corridor, scroll the drawer) and never changes the
+  // value; only horizontal movement sets it. A tap with no movement jumps.
   const DETENT = 80;
+  const SLOP = 8;
   const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch (e) {} };
+  let held = false; // see machine.dialHeld
+  window.addEventListener("pointerdown", () => { held = false; }, { capture: true, passive: true });
+  Object.defineProperty(window.machine, "dialHeld", { get: () => held });
   function wireDial(el, input) {
     input.step = "100";
     input.min = String(MIN);
@@ -258,19 +279,51 @@
       drag.detent = d;
       if (k !== current) { drag.moved = true; apply(k, false); }
     };
-    el.addEventListener("pointerdown", (e) => {
-      if (e.button > 0 || drag) return;
-      e.preventDefault(); // no native thumb drag, text selection or scroll
-      const t = track();
-      drag = { id: e.pointerId, x0: e.clientX, k0: current, abs: e.clientX >= t.left - 8 && e.clientX <= t.left + t.width + 8, detent: detent(current), moved: false };
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    const take = () => { // the dial owns this gesture
+      drag.pending = false;
+      held = true;
       input.focus({ preventScroll: true });
       el.classList.add("is-dragging");
+    };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button > 0 || drag) return;
+      e.preventDefault(); // no native thumb drag or text selection
+      const t = track();
+      drag = {
+        id: e.pointerId, x0: e.clientX, y0: e.clientY, k0: current,
+        abs: e.clientX >= t.left - 8 && e.clientX <= t.left + t.width + 8,
+        detent: detent(current), moved: false, pending: e.pointerType === "touch",
+      };
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      if (drag.pending) { held = true; return; } // a tap belongs to the dial until it moves
+      take();
       if (drag.abs) move(e.clientX);
     });
-    el.addEventListener("pointermove", (e) => { if (drag && e.pointerId === drag.id) move(e.clientX); });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.pending) {
+        const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP) return;
+        if (Math.abs(dy) > Math.abs(dx)) { // vertical: hand the swipe back
+          const id = drag.id;
+          drag = null;
+          held = false;
+          try { el.releasePointerCapture(id); } catch (err) {}
+          return;
+        }
+        take();
+      }
+      move(e.clientX);
+    });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (drag.pending) {
+        // A tap that never moved: jump there, if it landed on the track.
+        // A cancel means the browser took the gesture (a scroll): no change.
+        const tap = e.type === "pointerup" && drag.abs;
+        if (tap) { take(); move(drag.x0); }
+        else { drag = null; held = false; return; }
+      }
       const moved = drag.moved || current !== drag.k0;
       drag = null;
       el.classList.remove("is-dragging");
@@ -283,11 +336,28 @@
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
     el.addEventListener("lostpointercapture", end);
-    // iOS starts its own thumb drag from touchstart; the pointer handlers above own it.
-    el.addEventListener("touchstart", (e) => { if (e.touches.length === 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     // Keyboard and assistive tech (VoiceOver swipes) arrive here as plain steps.
     input.addEventListener("input", () => { if (!drag) apply(Number(input.value), true); });
   }
+
+  // The film grain rests after 15s without input (html[data-idle]), so an idle
+  // laptop's compositor and GPU can sleep. Any input wakes it.
+  const IDLE = 15000;
+  const de = document.documentElement;
+  let lastInput = 0, idleTimer = 0;
+  const checkIdle = () => {
+    const left = IDLE - (performance.now() - lastInput);
+    if (left > 0) { idleTimer = setTimeout(checkIdle, left + 50); return; }
+    idleTimer = 0;
+    de.setAttribute("data-idle", "");
+  };
+  const wake = () => {
+    lastInput = performance.now();
+    if (de.hasAttribute("data-idle")) de.removeAttribute("data-idle");
+    if (!idleTimer) idleTimer = setTimeout(checkIdle, IDLE);
+  };
+  ["pointermove", "pointerdown", "keydown", "wheel", "scroll", "touchstart"].forEach((ev) => window.addEventListener(ev, wake, { capture: true, passive: true }));
+  wake();
 
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".kelvin").forEach(buildDial);

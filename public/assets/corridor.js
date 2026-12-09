@@ -47,18 +47,15 @@
   const SODIUM = [255, 176, 96]; // #ffb060
   let C = {}, warmth = 0, sodium = 0, bloomTint = null;
 
-  function diffuse(rgb, g, exp, split, cold) {
-    // Diffuse surfaces: gains fall off with luminance (g' = 1 + (g-1)·lum^1.5) once
-    // the dial passes neutral, and the shadows take a teal lift.
-    const v = rgb.map((c) => c * exp);
-    const lum = (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255;
-    const a = 1 - split * (1 - lum ** 1.5);
-    const lift = [0, 4 + 8 * split, 8 + 14 * split];
+  function diffuse(rgb, k, exp, split, cold) {
+    // Diffuse surfaces: the machine's split-tone (gains fall off with luminance),
+    // engaged only once the dial passes neutral, then a little ultramarine at 2700.
+    const v = M.surface(rgb.map((c) => c * exp), k, { split, lift: [0, 4 + 8 * split, 8 + 14 * split] });
     const blue = [1 - 0.08 * cold, 1 - 0.03 * cold, 1 + 0.1 * cold]; // 2700: ultramarine, not cyan
-    return v.map((c, j) => Math.max(0, Math.min(255, Math.round(c * (1 + (g[j] - 1) * a) * blue[j] + lift[j] * (1 - c / 255)))));
+    return v.map((c, j) => Math.max(0, Math.min(255, Math.round(c * blue[j]))));
   }
   function recolour() {
-    const k = M.kelvin, pal = M.palette(k), g = M.gains(k);
+    const k = M.kelvin, pal = M.palette(k);
     warmth = clamp01((k - M.MIN) / (M.MAX - M.MIN));
     const split = clamp01((warmth - 0.3) / 0.4);
     sodium = clamp01((warmth - 0.5) / 0.5);
@@ -69,11 +66,12 @@
       // The fluorescent green fades out of the room as the sodium comes up.
       let rgb = rgb0;
       if (FLUORESCENT.has(name)) { const m = (rgb0[0] + rgb0[1] + rgb0[2]) / 3; rgb = mix(rgb0, [m, m, m * 1.01], warmth); }
-      C[name] = DIFFUSE.has(name) ? diffuse(rgb, g, name === "pane" ? 1 : exp, split, cold) : M.shoot(rgb, k);
+      C[name] = DIFFUSE.has(name) ? diffuse(rgb, k, name === "pane" ? 1 : exp, split, cold) : M.shoot(rgb, k);
     }
-    // Emitters carry the light: the coffers take the room's light colour, the
+    // Emitters carry the light: the coffers take the room's light colour (they
+    // are drawn over the bloom, so the tint never clips to white), and the
     // pools and bloom are pushed toward sodium at the warm end.
-    C.opal = mix(mix([255, 255, 255], light, 0.35), [255, 241, 216], sodium * 0.5);
+    C.opal = mix(mix([255, 255, 255], light, 0.22), [255, 241, 216], sodium * 0.5);
     C.glow = mix(mix(M.shoot([255, 255, 255], k), light, 0.3), SODIUM, sodium * 0.85);
     bloomTint = sodium > 0 ? SODIUM : null;
     glow = makeGlow(C.glow);
@@ -84,6 +82,58 @@
     drawArt(true);
   }
   const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+  // ---------- blur that also works on iOS ----------
+  // Safari ignores the canvas `filter`. Where it doesn't blur, the image is
+  // halved a few times (each halving is an exact 2x2 average) and doubled back
+  // up with smoothing, which is close to a gaussian of the same radius.
+  const canFilter = (() => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 9;
+      const g = c.getContext("2d");
+      if (!("filter" in g)) return false;
+      g.filter = "blur(2px)";
+      g.fillStyle = "#fff";
+      g.fillRect(4, 4, 1, 1);
+      return g.getImageData(1, 4, 1, 1).data[3] > 0;
+    } catch (err) { return false; }
+  })();
+  const halves = [];
+  // Draws src into dst (a context the size of src), blurred by sigma src pixels.
+  function blurInto(dst, src, sigma) {
+    if (canFilter) {
+      dst.filter = `blur(${sigma}px)`;
+      dst.drawImage(src, 0, 0);
+      dst.filter = "none";
+      return;
+    }
+    const n = Math.max(0, Math.min(6, Math.round(Math.log2(sigma / 0.42))));
+    if (!n) { dst.drawImage(src, 0, 0); return; }
+    let prev = src;
+    for (let i = 0; i < n; i++) {
+      const c = halves[i] || (halves[i] = document.createElement("canvas"));
+      const w = Math.max(1, Math.ceil(prev.width / 2)), h = Math.max(1, Math.ceil(prev.height / 2));
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      const g = c.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, w, h);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(prev, 0, 0, prev.width / 2, prev.height / 2);
+      prev = c;
+    }
+    for (let i = n - 1; i > 0; i--) {
+      const c = halves[i - 1], g = c.getContext("2d");
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(halves[i], 0, 0, halves[i].width * 2, halves[i].height * 2);
+    }
+    const sm = dst.imageSmoothingEnabled;
+    dst.imageSmoothingEnabled = true;
+    dst.drawImage(halves[0], 0, 0, halves[0].width * 2, halves[0].height * 2);
+    dst.imageSmoothingEnabled = sm;
+  }
 
   // ---------- sprites ----------
   let glow, mirror, plant;
@@ -99,12 +149,11 @@
     return s;
   }
   function makePlant() {
-    const s = document.createElement("canvas");
-    s.width = 128; s.height = 192;
-    const g = s.getContext("2d");
+    const sharp = document.createElement("canvas");
+    sharp.width = 128; sharp.height = 192;
+    const g = sharp.getContext("2d");
     let sd = 5;
     const r = () => ((sd = (sd * 16807) % 2147483647) - 1) / 2147483646;
-    if ("filter" in g) g.filter = "blur(4px)";
     g.fillStyle = rgba(C.leaf, 1);
     for (let i = 0; i < 13; i++) {
       const a = -Math.PI / 2 + (r() - 0.5) * 2.2;
@@ -117,6 +166,10 @@
       g.fill();
       g.restore();
     }
+    // Seen through frosted glass.
+    const s = document.createElement("canvas");
+    s.width = 128; s.height = 192;
+    blurInto(s.getContext("2d"), sharp, 4);
     return s;
   }
 
@@ -146,7 +199,8 @@
     canvas.width = W; canvas.height = H;
     f = 0.85 * Math.min(W, H);
     cx = W * 0.5;
-    cy = H * (phone ? 0.38 : 0.44);
+    // Short landscape screens: the eye sits lower, so the door and its plate fit under the bar.
+    cy = H * (phone ? 0.38 : ch < 500 && cw > ch * 1.4 ? 0.52 : 0.44);
     figLayer = mk(W * FS, H * FS); fctx = figLayer.getContext("2d");
     soft = mk(W * FS, H * FS); sctx = soft.getContext("2d");
     bloomSrc = mk(W * BS, H * BS); bctx = bloomSrc.getContext("2d");
@@ -323,7 +377,7 @@
 
     // Bloom and the floor's mirror: recomputed only when the camera moves or the light changes.
     const key = `${zc.toFixed(3)}|${camX.toFixed(3)}|${M.kelvin}|${W}|${H}|${doorTint}`;
-    if (key !== bloomKey && "filter" in baCtx) {
+    if (key !== bloomKey) {
       bloomKey = key;
       bctx.setTransform(1, 0, 0, 1, 0, 0);
       bctx.clearRect(0, 0, bloomSrc.width, bloomSrc.height);
@@ -331,9 +385,7 @@
       drawLights(bctx, end);
       for (const [c2, px] of [[baCtx, 6], [bbCtx, 22]]) {
         c2.clearRect(0, 0, bloomSrc.width, bloomSrc.height);
-        c2.filter = `blur(${px * BS * dpr}px)`;
-        c2.drawImage(bloomSrc, 0, 0);
-        c2.filter = "none";
+        blurInto(c2, bloomSrc, px * BS * dpr);
         if (bloomTint) {
           // Sodium: the wide bloom goes orange before the panels do.
           c2.globalCompositeOperation = "source-atop";
@@ -355,9 +407,7 @@
       raCtx.setTransform(BS, 0, 0, BS, 0, 0);
       drawMirror(raCtx, end);
       rbCtx.clearRect(0, 0, reflB.width, reflB.height);
-      rbCtx.filter = `blur(${8 * BS * dpr}px)`;
-      rbCtx.drawImage(reflA, 0, 0);
-      rbCtx.filter = "none";
+      blurInto(rbCtx, reflA, 8 * BS * dpr);
     }
 
     // Polished floor: seams, the mirrored coffers, the doorway's spill and its slide.
@@ -385,13 +435,13 @@
         quad(ctx, [[-DOOR_W, YF, dz0], [DOOR_W, YF, dz0], [DOOR_W + 0.5, YF, zn], [-DOOR_W - 0.5, YF, zn]]);
         ctx.fill();
       }
-      // The slide, faintly, upside down on the floor.
+      // The slide, upside down on the floor, laid over the spill so it shows.
       const r = slideReflection();
       if (r) {
         const dzr = DOOR_Z + DOOR_DEPTH - zc;
         const [x0, yb] = P(-DOOR_W, YF, dzr), [x1, yt] = P(DOOR_W, DOOR_TOP, dzr);
-        ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = 0.15;
+        ctx.globalCompositeOperation = "screen";
+        ctx.globalAlpha = 0.3;
         ctx.drawImage(r, x0, yb, x1 - x0, (yb - yt) * 0.5);
         ctx.globalAlpha = 1;
       }
@@ -400,11 +450,14 @@
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
 
-    // The lit things themselves.
-    drawLights(ctx, end);
-    flicker(now);
-
     drawFigures(now);
+
+    // Light falloff toward the frame edges: on the room, not on the lights.
+    const r = Math.hypot(W, H) / 2;
+    g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r * 1.05);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(4,8,10,0.55)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
 
     ctx.globalCompositeOperation = "lighter";
     ctx.globalAlpha = 0.55; ctx.drawImage(bloomA, 0, 0, W, H);
@@ -416,12 +469,9 @@
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
 
-    // Light falloff toward the frame edges.
-    const r = Math.hypot(W, H) / 2;
-    g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r * 1.05);
-    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(4,8,10,0.55)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    // The lit things themselves, over their own bloom, so their tint never clips.
+    drawLights(ctx, end);
+    flicker(now);
   }
 
   const fl = { k: 0, until: 0, next: 6000 };
@@ -496,8 +546,7 @@
       }
     }
     sctx.clearRect(0, 0, soft.width, soft.height);
-    if ("filter" in sctx) sctx.filter = `blur(${Math.max(0.6, 0.9 * dpr)}px)`;
-    sctx.drawImage(figLayer, 0, 0);
+    blurInto(sctx, figLayer, Math.max(0.6, 0.9 * dpr));
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(soft, 0, 0, W, H);
   }
@@ -526,7 +575,8 @@
       el._h = el.offsetHeight || 1;
       // Read at close to natural size: never shrink type below its CSS size,
       // unless the screen is too short for the sign.
-      let target = Math.min(el._base, vw * (phone ? 0.92 : 0.5));
+      // On phones, keep the same 16px gutter as the route.
+      let target = Math.min(el._base, phone ? Math.min(vw * 0.92, vw - 32) : vw * 0.5);
       const room = botLimit - barB - 24;
       if (room > 40 && (el._h * target) / el._base > room) target = (el._base * room) / el._h;
       el._zread = (fCss * Number(el.dataset.w)) / target;
@@ -542,8 +592,17 @@
       const lo = ((cyC + half - botLimit + 14) * zr) / fCss;
       el._y = Math.max(Math.min(ys, hi), Math.min(lo, hi));
     });
-    const doorRead = (fCss * (DOOR_TOP - YF)) / (Math.max(120, botLimit - barB - 40) * (phone ? 0.62 : 0.8));
-    stops = [0, signs[1]._z - signs[1]._zread, signs[2]._z - signs[2]._zread, DOOR_Z - Math.max(doorRead, (fCss * (DOOR_TOP - YF)) / (vh * (phone ? 0.5 : 0.66)))];
+    let doorRead = (fCss * (DOOR_TOP - YF)) / (Math.max(120, botLimit - barB - 40) * (phone ? 0.62 : 0.8));
+    doorRead = Math.max(doorRead, (fCss * (DOOR_TOP - YF)) / (vh * (phone ? 0.5 : 0.66)));
+    // The plate over the door stays clear of the route bar, and the sill of the
+    // bottom edge (or the dial), on short landscape screens too.
+    const plateH = (portal?.querySelector(".portal-plate")?.offsetHeight || 17) + 7;
+    const upRoom = cyC - barB - 8, downRoom = botLimit - 8 - cyC;
+    if (upRoom > 20) doorRead = Math.max(doorRead, (fCss * (DOOR_TOP + (plateH * DOOR_W * 2) / 124)) / upRoom);
+    if (downRoom > 20) doorRead = Math.max(doorRead, (fCss * -YF) / downRoom);
+    stops = [0, signs[1]._z - signs[1]._zread, signs[2]._z - signs[2]._zread, DOOR_Z - doorRead];
+    // How many image pixels the door window needs when you stand at it.
+    doorPx = ((fCss * DOOR_W * 2) / (doorRead + DOOR_DEPTH)) * Math.min(2, window.devicePixelRatio || 1);
     camXs = [0, signs[1]._x * (phone ? 1 : 0), signs[2]._x * (phone ? 1 : 0), 0];
     // The entrance breath may grow the name sign by 4.5% at most.
     tAmp = stops[1] > 0 ? (signs[0]._z * (1 - 1 / 1.045)) / stops[1] : 0;
@@ -553,7 +612,6 @@
     apply();
   }
 
-  let portalActive = false;
   function place() {
     if (!ready) return;
     const fCss = f / dpr, cxC = cx / dpr, cyC = cy / dpr;
@@ -578,8 +636,9 @@
       if ([s, yTop, xd].every(fin)) {
         portal.style.visibility = "visible";
         portal.style.transform = `translate3d(${xd.toFixed(1)}px, ${yTop.toFixed(1)}px, 0) translateX(-50%) scale(${s.toFixed(4)})`;
-        portal.style.setProperty("--plate", clamp01((s - 0.9) / 0.6).toFixed(3));
-        portalActive = zr < 14;
+        // The plate reads as you near the door, whatever size the door is on this screen.
+        const s3 = (fCss * DOOR_W * 2) / Math.max(0.3, DOOR_Z + DOOR_DEPTH - stops[3]) / 124;
+        portal.style.setProperty("--plate", clamp01((s / s3 - 0.45) / 0.35).toFixed(3));
       }
     }
   }
@@ -626,33 +685,40 @@
   }
   const smooth = (v) => v * v * (3 - 2 * v);
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
-  function walkTo(target, ms = GLIDE) {
+  // kind: what moved you ("key", "wheel", "touch", "click", "hash", "focus").
+  function walkTo(target, ms = GLIDE, kind = "") {
     target = Math.max(0, Math.min(3, target));
     if (reduce.matches) ms = 0;
     breathing = false;
     const from = t, t0 = performance.now();
     if (Math.abs(target - from) < 0.001) { glide = null; return; }
-    const g = (glide = { target });
+    projector(false);
+    const g = (glide = { target, kind });
     const step = (now) => {
       if (glide !== g) return;
       const k = ms ? clamp01((now - t0) / ms) : 1;
       t = from + (target - from) * ease(k);
       apply();
       if (k < 1) requestAnimationFrame(step);
-      else { glide = null; t = target; arrive(target); }
+      else { glide = null; t = target; arrive(target, kind); }
     };
     if (ms) requestAnimationFrame(step); else step(t0);
   }
-  function arrive(i) {
+  function arrive(i, kind) {
     arrivedAt = performance.now();
     hashFor(i);
-    focusFollow(i);
-    if (pending) { const d = pending; pending = 0; stepBy(d, { queued: true }); }
+    focusFollow(i, kind);
+    atStop(i);
+    if (pending) { const d = pending; pending = 0; stepBy(d, { queued: true, kind: pendingKind }); }
   }
-  // Focus follows the walk, unless it was somewhere else on purpose (the route, the dial).
-  function focusFollow(i) {
+  // Focus follows the walk for keyboard users only (a ring after a wheel step or
+  // a swipe reads as a selection nobody made), and only if it wasn't somewhere
+  // else on purpose (the route, the dial).
+  function focusFollow(i, kind) {
     const a = document.activeElement;
     if (a && a !== document.body && !signsEl?.contains(a)) return;
+    const keyboard = kind === "key" || (a && a !== document.body && a.matches?.(":focus-visible"));
+    if (!keyboard) return;
     const target = i === 0 ? h1 : i === 3 ? portal : signs[i];
     if (!target || (a && target.contains(a))) return;
     if (i === 0 && a && signs[0].contains(a)) return;
@@ -665,13 +731,14 @@
   }
   // A step from any input. During a glide, discrete inputs queue one step at
   // most; the door takes only a fresh, deliberate input after you have arrived.
+  let pendingKind = "";
   function stepBy(d, src = {}) {
     if (walking) return;
-    if (glide) { if (!src.queued && !src.repeatOverflow) pending = d; return; }
+    if (glide) { if (!src.queued && !src.repeatOverflow) { pending = d; pendingKind = src.kind || ""; } return; }
     const here = Math.round(t);
     if (d > 0 && here === 3) { if (canEnter(src)) enterDoor(); return; }
     if (d < 0 && here === 0) return;
-    walkTo(here + d);
+    walkTo(here + d, GLIDE, src.kind || "");
   }
   function canEnter(src) {
     if (src.queued || src.repeat) return false;
@@ -684,51 +751,78 @@
   // Wheel and trackpad: a gesture starts after 250 ms of quiet, or when the
   // stream jumps (|deltaY| > 1.6x the last event and > 8px) after it had died
   // down. One gesture takes one step; the rest of its momentum is ignored.
-  const QUIET = 250, THRESH = 60;
-  let acc = 0, lastWheel = -1e9, prevMag = 0, peak = 0, locked = false, gesture = { start: 0, quiet: 1e9 };
+  // A wheel mouse on a Mac sends small ticks (about 4px for a slow one): a
+  // gesture of 1-3 events that ends without a step still takes one, after
+  // 120 ms of quiet. Trackpad jitter (many tiny events) stays ignored.
+  // Gaps come from the events' own timestamps, so a stalled main thread can't
+  // make one queued flick look like two.
+  const QUIET = 250, THRESH = 60, TICK_QUIET = 120;
+  let acc = 0, lastWheel = -1e9, prevMag = 0, peak = 0, locked = false, tickTimer = 0;
+  let gesture = { start: 0, quiet: 1e9, n: 0, sum: 0 };
   window.addEventListener("wheel", (e) => {
     if (e.ctrlKey) return; // trackpad pinch: let the browser zoom
     e.preventDefault();
     if (!ready) return;
-    const now = performance.now();
-    const dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY;
+    const ts = fin(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : performance.now();
+    // Line and page modes are whole notches.
+    const dy = e.deltaMode !== 0 ? Math.sign(e.deltaY) * THRESH : e.deltaY;
     const mag = Math.abs(dy);
-    const gap = now - lastWheel;
-    lastWheel = now;
+    const gap = ts - lastWheel;
+    lastWheel = ts;
     const jump = mag > prevMag * 1.6 && mag > 8 && prevMag < peak * 0.5;
     prevMag = mag;
-    if (gap >= QUIET || jump) { locked = false; acc = 0; peak = 0; gesture = { start: now, quiet: gap }; }
+    if (gap >= QUIET || jump) { locked = false; acc = 0; peak = 0; gesture = { start: performance.now(), quiet: gap, n: 0, sum: 0 }; }
     peak = Math.max(peak, mag);
+    gesture.n++;
+    gesture.sum += dy;
+    clearTimeout(tickTimer);
     if (locked || !dy) return;
     if (Math.sign(dy) !== Math.sign(acc)) acc = 0;
     acc += dy;
-    if (Math.abs(acc) >= THRESH) { locked = true; acc = 0; stepBy(Math.sign(dy), { kind: "wheel", gesture }); }
+    if (Math.abs(acc) >= THRESH) { locked = true; acc = 0; stepBy(Math.sign(dy), { kind: "wheel", gesture }); return; }
+    const g = gesture;
+    tickTimer = setTimeout(() => {
+      if (g !== gesture || locked || g.n > 3 || Math.abs(g.sum) < 3) return;
+      locked = true; acc = 0;
+      stepBy(Math.sign(g.sum), { kind: "wheel", gesture: g });
+    }, TICK_QUIET);
   }, { passive: false });
 
   // Touch: a vertical swipe is one step. Two fingers are left to the browser (pinch-zoom).
-  let ty = null, tx = 0;
+  // A swipe that starts on the dial walks too, if it goes up or down first: the
+  // dial decides after 8px and only keeps sideways drags (machine.dialHeld).
+  let ty = null, tx = 0, onDial = false;
   const zoomed = () => (window.visualViewport ? window.visualViewport.scale > 1.01 : false);
   window.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 1 || zoomed() || e.target.closest(".kelvin")) { ty = null; return; }
+    if (e.touches.length !== 1 || zoomed()) { ty = null; return; }
     ty = e.touches[0].clientY; tx = e.touches[0].clientX;
+    onDial = !!e.target.closest?.(".kelvin");
   }, { passive: true });
   window.addEventListener("touchmove", (e) => {
     if (e.touches.length !== 1) { ty = null; return; }
-    if (ty !== null && e.cancelable) e.preventDefault();
+    if (ty === null) return;
+    if (onDial) {
+      const dx = e.touches[0].clientX - tx, dy = e.touches[0].clientY - ty;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 8 && Math.abs(dx) >= Math.abs(dy)) { ty = null; return; }
+    }
+    if (e.cancelable) e.preventDefault();
   }, { passive: false });
   window.addEventListener("touchend", (e) => {
     if (ty === null || e.touches.length) return;
     const dy = ty - e.changedTouches[0].clientY, dx = tx - e.changedTouches[0].clientX;
     ty = null;
+    if (onDial && M.dialHeld) return;
     if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) stepBy(Math.sign(dy), { kind: "touch" });
   });
   window.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key, src = { kind: "key", repeat: e.repeat };
+    // Space belongs to a focused link or button (and never takes you through the door).
+    if (k === " " && e.target.closest?.("a, button, [role=slider]")) return;
     if (k === "ArrowDown" || k === "PageDown" || (k === " " && !e.shiftKey)) { e.preventDefault(); stepBy(1, src); }
     else if (k === "ArrowUp" || k === "PageUp" || (k === " " && e.shiftKey)) { e.preventDefault(); stepBy(-1, src); }
-    else if (k === "Home") { e.preventDefault(); pending = 0; walkTo(0, GLIDE + 2 * DUR[2]); }
-    else if (k === "End") { e.preventDefault(); pending = 0; walkTo(3, GLIDE + 2 * DUR[2]); }
+    else if (k === "Home") { e.preventDefault(); pending = 0; walkTo(0, GLIDE + 2 * DUR[2], "key"); }
+    else if (k === "End") { e.preventDefault(); pending = 0; walkTo(3, GLIDE + 2 * DUR[2], "key"); }
   });
   // The route line walks you there; "photographs" walks to the door, and again goes through.
   routeStops.forEach((a) => a.addEventListener("click", (e) => {
@@ -737,11 +831,11 @@
     const s = Number(a.dataset.stop);
     if (s === 3 && Math.round(t) === 3 && !glide) { enterDoor(); return; }
     pending = 0;
-    walkTo(s, GLIDE + Math.abs(s - t) * DUR[2]);
+    walkTo(s, GLIDE + Math.abs(s - t) * DUR[2], "click");
   }));
   const HASH_STOP = { "#top": 0, "#projects": 1, "#krisha-mapper": 1, "#spotify-explorer": 2, "#door": 3 };
   const fromHash = () => HASH_STOP[location.hash] ?? 0;
-  window.addEventListener("hashchange", () => { if (ready) { pending = 0; walkTo(fromHash()); } });
+  window.addEventListener("hashchange", () => { if (ready) { pending = 0; walkTo(fromHash(), GLIDE, "hash"); } });
   // Skip link: straight to the first project (its focus walks you there).
   document.querySelector(".skip")?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -810,17 +904,19 @@
   });
   document.addEventListener("visibilitychange", kick);
   reduce.addEventListener?.("change", () => { drawArt(true); kick(); });
-  window.addEventListener("kelvin", () => { recolour(); dirty = true; kick(); });
+  window.addEventListener("kelvin", () => { recolour(); if (slides[cur]) setDoor(slides[cur]); dirty = true; kick(); });
 
   // Tabbing to a sign walks you to it.
   document.querySelectorAll(".sign, .portal").forEach((el) => {
     el.addEventListener("focusin", () => {
       const s = Number(el.dataset.stop);
-      if (Math.round(t) !== s && (!glide || glide.target !== s)) { pending = 0; walkTo(s); }
+      if (Math.round(t) !== s && (!glide || glide.target !== s)) { pending = 0; walkTo(s, GLIDE, "focus"); }
     });
   });
 
-  // Through the door: walk in, the light blows out, the archive fades up.
+  // Through the door, as a match cut: the camera pushes into the slide, which
+  // stays lit until it fills the screen; a short blowout (one --dur-2) resolves
+  // to the archive's dark, and the archive opens facing the same photograph.
   let walking = false;
   portal?.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -829,23 +925,44 @@
   });
   function enterDoor() {
     if (walking) return;
+    const s = slides[cur];
+    try {
+      sessionStorage.setItem("sd-door", "1");
+      if (s?.id) sessionStorage.setItem("sd-door-photo", s.id);
+    } catch (err) {}
     if (reduce.matches) { location.href = portal.href; return; }
     walking = true;
     pending = 0;
-    try { sessionStorage.setItem("sd-door", "1"); } catch (err) {}
-    const z0 = zc, z1 = DOOR_Z + DOOR_DEPTH - 0.35, t0 = performance.now();
+    projector(false);
+    // Close enough that the door window covers the whole screen.
+    const vw = W / dpr, vh = H / dpr, fCss = f / dpr, cxC = cx / dpr, cyC = cy / dpr;
+    const zr = 0.85 * Math.min(
+      (fCss * DOOR_W) / Math.max(1, cxC, vw - cxC),
+      (fCss * DOOR_TOP) / Math.max(1, cyC),
+      (fCss * -YF) / Math.max(1, vh - cyC));
+    // The zoom is even (the distance to the door shrinks geometrically), so the
+    // slide grows steadily and fills the screen before the blowout begins.
+    const DZ = DOOR_Z + DOOR_DEPTH, r0 = Math.max(0.06, DZ - zc), r1 = Math.min(r0, Math.max(0.05, zr)), t0 = performance.now();
+    let flashed = false;
     document.body.classList.add("is-entering");
     const step = (now) => {
       const k = clamp01((now - t0) / ENTER);
-      zc = z0 + (z1 - z0) * (1 - (1 - k) ** 3);
-      if (k < 1) requestAnimationFrame(step);
+      zc = DZ - r0 * Math.pow(r1 / r0, smooth(k));
+      dirty = true;
+      if (k >= 1 && !flashed) { flashed = true; document.body.classList.add("is-through"); }
+      if (now - t0 < ENTER + DUR[2]) requestAnimationFrame(step);
       else location.href = portal.href;
     };
     requestAnimationFrame(step);
     kick();
   }
   window.addEventListener("pageshow", (e) => {
-    if (e.persisted) { walking = false; document.body.classList.remove("is-entering"); arrivedAt = performance.now(); apply(); }
+    if (!e.persisted) return;
+    walking = false;
+    document.body.classList.remove("is-entering", "is-through");
+    arrivedAt = performance.now();
+    apply();
+    atStop(Math.round(t));
   });
 
   // ---------- sign art: small canvases, not hundreds of nodes ----------
@@ -909,11 +1026,12 @@
   // ---------- photographs through the door: a slide projector ----------
   const win = document.querySelector(".portal-window");
   const countEl = document.querySelector(".portal-count");
-  let slides = [], cur = 0, reflFor = null, reflCanvas = null;
+  let slides = [], cur = 0, want = 0, reflFor = null, reflCanvas = null, reflTmp = null, doorPx = 600;
+  const saturate = (c, k) => { const m = (c[0] + c[1] + c[2]) / 3; return c.map((v) => Math.max(0, Math.min(255, Math.round(m + (v - m) * k)))); };
   function setDoor(s) {
     doorTint = s.tint;
-    win.style.backgroundColor = s.avg;
-    const halo = M.shoot(s.tint.map((v) => Math.min(255, v * 0.65 + 90)));
+    // The halo is the slide's own light: half the room's camera, half the photo's accent.
+    const halo = mix(M.shoot(s.tint.map((v) => Math.min(255, v * 0.65 + 90))), saturate(s.accent, 1.4), 0.5);
     portal?.style.setProperty("--door-rgb", halo.join(" "));
   }
   // The slide, flipped, squashed and blurred, for the floor (cached per slide).
@@ -929,12 +1047,13 @@
       let sw = iw, sh = ih;
       if (iw / ih > ar) sw = ih * ar; else sh = iw / ar;
       const sx = (iw - sw) * s.fx, sy = (ih - sh) * s.fy;
+      const flip = reflTmp || (reflTmp = document.createElement("canvas"));
+      flip.width = 62; flip.height = 48;
+      const fg = flip.getContext("2d");
+      fg.setTransform(1, 0, 0, -1, 0, 48);
+      fg.drawImage(s.img, sx, sy, sw, sh, 0, 0, 62, 48);
       g.clearRect(0, 0, 62, 48);
-      if ("filter" in g) g.filter = "blur(2px)";
-      g.setTransform(1, 0, 0, -1, 0, 48);
-      g.drawImage(s.img, sx, sy, sw, sh, 0, 0, 62, 48);
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.filter = "none";
+      blurInto(g, flip, 2);
       // Fade with distance from the threshold.
       g.globalCompositeOperation = "destination-in";
       const lg = g.createLinearGradient(0, 0, 0, 48);
@@ -945,25 +1064,113 @@
       return c;
     } catch (err) { return null; }
   }
-  function showSlide(i) {
+  // Slides load only when needed: the cover at once, the next one while the
+  // current one is up, and at a size the door window needs on this screen.
+  // At most three hold a bitmap (previous, current, next).
+  const pick = (p) => {
+    const ar = (p.w || 3) / (p.h || 2), wr = (DOOR_W * 2) / (DOOR_TOP - YF);
+    // Long edge on screen, in device pixels, with object-fit: cover in the window.
+    const long = ar >= wr ? (doorPx / wr) * Math.max(ar, 1) : doorPx / ar;
+    for (const [k, px] of [["s", 480], ["m", 1400]]) if (p.src[k] && long <= px * 1.15) return p.src[k];
+    return p.src.l || p.src.m || p.src.s;
+  };
+  function load(s) {
+    if (!s || s.img.getAttribute("src")) return;
+    s.img.src = pick(s.p);
+  }
+  function release() {
+    const n = slides.length;
+    slides.forEach((s, i) => {
+      const keep = i === cur || i === (cur + 1) % n || i === (cur - 1 + n) % n || i === 0;
+      if (!keep && s.img.getAttribute("src") && !s.img.classList.contains("on")) s.img.removeAttribute("src");
+    });
+  }
+  let swapToken = 0;
+  // A slide projector's advance: the next slide is decoded first, then a beat of
+  // black (--void, never a flat average colour), then the slide drops in.
+  async function showSlide(i, instant) {
     if (!slides.length) return;
+    const n = ((i % slides.length) + slides.length) % slides.length;
+    const s = slides[n], token = ++swapToken;
+    want = n;
+    load(s);
+    try { await s.img.decode(); } catch (err) { if (!s.img.complete || !s.img.naturalWidth) return; }
+    if (token !== swapToken) return;
     const prev = slides[cur];
-    cur = (i + slides.length) % slides.length;
-    const s = slides[cur];
-    setDoor(s);
-    win.classList.add("is-advancing");
-    setTimeout(() => {
-      prev?.img.classList.remove("on");
+    cur = n;
+    reflFor = null;
+    const swap = () => {
+      if (prev !== s) prev?.img.classList.remove("on");
       s.img.classList.add("on");
       win.classList.remove("is-advancing");
+      setDoor(s);
+      release();
       dirty = true; kick();
-    }, 90);
+    };
+    if (instant || prev === s || reduce.matches) swap();
+    else { win.classList.add("is-advancing"); setTimeout(() => { if (token === swapToken) swap(); }, 90); }
+    if (projOn) load(slides[(n + 1) % slides.length]);
+  }
+  // The projector runs only while you stand at the door, and always starts on the cover.
+  let projTimer = 0, projOn = false;
+  function projector(on) {
+    clearTimeout(projTimer);
+    projOn = on && !reduce.matches && slides.length > 1;
+    if (!projOn) return;
+    load(slides[(cur + 1) % slides.length]);
+    const tick = () => {
+      projTimer = setTimeout(() => {
+        if (!projOn) return;
+        if (!document.hidden) showSlide(want + 1);
+        tick();
+      }, 7000);
+    };
+    tick();
+  }
+  let prefetched = false;
+  function atStop(i) {
+    if (!slides.length || walking) return;
+    if (cur !== 0 || want !== 0) showSlide(0, i !== 3);
+    projector(i === 3);
+    if (i === 3) prefetchArchive();
+  }
+  // Standing at the door, warm the archive's first frames (small sizes): the
+  // selection and the photographs that hang near the cover.
+  let manifest = [];
+  function prefetchArchive() {
+    if (prefetched || !manifest.length) return;
+    prefetched = true;
+    const cover = manifest.find((p) => p.cover) || manifest[0];
+    const [x0, y0] = cover.xy || [0.5, 0.5];
+    const near = manifest.filter((p) => !p.featured && !p.cover && p.xy)
+      .sort((a, b) => Math.hypot(a.xy[0] - x0, a.xy[1] - y0) - Math.hypot(b.xy[0] - x0, b.xy[1] - y0));
+    const urls = manifest.filter((p) => p.featured || p.cover).concat(near).slice(0, 40).map((p) => p.src?.s).filter(Boolean);
+    const probe = document.createElement("link");
+    const viaLink = probe.relList?.supports?.("prefetch");
+    const run = () => urls.forEach((u) => {
+      if (viaLink) { const l = document.createElement("link"); l.rel = "prefetch"; l.as = "image"; l.href = u; document.head.append(l); }
+      else fetch(u, { priority: "low" }).catch(() => {});
+    });
+    (window.requestIdleCallback || ((fn) => setTimeout(fn, 400)))(run, { timeout: 2000 });
+  }
+  // The photo's own accent: its most colourful palette entry with some light in it.
+  const hexRgb = (h) => { const c = parseInt(String(h).slice(1), 16); return [c >> 16, (c >> 8) & 255, c & 255]; };
+  function accentOf(p, tint) {
+    let best = tint, score = -1;
+    for (const h of p.palette || []) {
+      const c = hexRgb(h);
+      if (!c.every(fin)) continue;
+      const mx = Math.max(...c), mn = Math.min(...c), sc = (mx - mn) * (0.25 + mx / 255);
+      if (sc > score) { score = sc; best = c; }
+    }
+    return mix(tint, best, 0.6);
   }
   fetch("/photos/manifest.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : { photos: [] }))
     .catch(() => ({ photos: [] }))
     .then((data) => {
       const photos = data.photos || [];
+      manifest = photos;
       if (countEl && photos.length) countEl.textContent = String(photos.length);
       if (!win || !photos.length) return;
       // The projector runs the hand-ordered selection: cover first, then by seq.
@@ -972,26 +1179,25 @@
       const cover = list.find((p) => p.cover);
       if (cover && list[0] !== cover) list = [cover, ...list.filter((p) => p !== cover)];
       if (!list.length) list = photos.slice(0, 8);
-      slides = list.map((p, i) => {
+      slides = list.map((p) => {
         const img = new Image();
         img.alt = "";
         img.decoding = "async";
-        img.loading = i < 2 ? "eager" : "lazy";
         const [fx, fy] = Array.isArray(p.focus) && p.focus.every(fin) ? p.focus.map(clamp01) : [0.5, 0.5];
         img.style.objectPosition = `${(fx * 100).toFixed(1)}% ${(fy * 100).toFixed(1)}%`;
-        img.src = p.src.m;
-        img.addEventListener("load", () => { if (slides[cur]?.img === img) { reflFor = null; dirty = true; kick(); } }, { once: true });
         win.append(img);
-        const c = parseInt((p.avg || "#ffffff").slice(1), 16);
-        return { img, fx, fy, avg: p.avg || "#fff", tint: [c >> 16, (c >> 8) & 255, c & 255] };
+        const tint = hexRgb(p.avg || "#ffffff");
+        return { img, p, id: p.id, fx, fy, tint, accent: accentOf(p, tint) };
       });
-      cur = 0;
-      slides[0].img.classList.add("on");
+      cur = 0; want = 0;
       setDoor(slides[0]);
-      dirty = true; kick();
-      setInterval(() => {
-        if (portalActive && !reduce.matches && !document.hidden && slides.length > 1) showSlide(cur + 1);
-      }, 7000);
+      // The cover is decoded before it goes up; until then the window is dark glass.
+      showSlide(0, true);
+      const atDoor = () => ready && !glide && Math.round(t) === 3;
+      if (atDoor()) { projector(true); prefetchArchive(); }
+      // Walking toward the door: the second slide is on its way.
+      const early = () => load(slides[1]);
+      (window.requestIdleCallback || ((fn) => setTimeout(fn, 3000)))(early, { timeout: 6000 });
     });
 
   if ("IntersectionObserver" in window) new IntersectionObserver((e) => { visible = e[0].isIntersecting; kick(); }).observe(canvas);
@@ -1005,6 +1211,7 @@
     t = fromHash();
     layout();
     arrivedAt = performance.now();
+    atStop(Math.round(t));
     canvas.classList.add("is-ready");
     document.body.classList.add("is-placed");
     kick();

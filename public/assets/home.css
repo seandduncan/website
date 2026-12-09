@@ -20,17 +20,25 @@
   inset: 0;
   background: linear-gradient(to bottom, rgb(var(--bg-rgb) / 0.55), rgb(var(--bg-rgb) / 0) 96px);
 }
-/* Walking through the door blows the exposure out. */
-.scene .blowout {
-  position: absolute;
+/* Through the door: the camera pushes into the slide, which stays lit (only the
+   other signs and the bar fade), then one short blowout resolves to the
+   archive's dark. */
+.blowout {
+  position: fixed;
   inset: 0;
-  background: rgb(255 255 255);
+  z-index: 300;
+  background: var(--bg);
   opacity: 0;
-  transition: opacity var(--dur-3) var(--ease-in);
   pointer-events: none;
 }
-.is-entering .scene .blowout { opacity: 1; }
-.is-entering .signs, .is-entering .home-top { opacity: 0; transition: opacity var(--dur-2); }
+.is-through .blowout { animation: blowout var(--dur-2) var(--ease-in) forwards; }
+@keyframes blowout {
+  0% { opacity: 0; background: rgb(255 255 255); }
+  40% { opacity: 0.85; background: rgb(255 255 255); }
+  100% { opacity: 1; background: var(--bg); }
+}
+.is-entering .sign, .is-entering .home-top, .is-entering .portal-plate { opacity: 0 !important; transition: opacity var(--dur-2); }
+.is-entering .portal-window { box-shadow: none; }
 
 .home-top {
   position: fixed;
@@ -44,15 +52,11 @@
   gap: 12px;
   padding: 10px var(--gutter);
   padding-top: max(10px, env(safe-area-inset-top));
+  /* Landscape iPhones: clear of the notch and the rounded corners. */
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
-.home .route {
-  padding: 2px 12px 2px 12px;
-  border-radius: var(--r-1);
-  background: rgb(var(--bg-rgb) / 0.72);
-  border: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
+/* The frosted pill is the shared .route.is-floating (machine.css). */
 .home .route { position: relative; }
 .home .route-stop.is-here { color: var(--ink); }
 /* "projects" has a dock for each sign: the train parks on the first or the second. */
@@ -75,7 +79,14 @@
 .home .route-stop.is-next .dot { animation: pulse var(--dur-3) ease-in-out 2; }
 @keyframes pulse { 50% { border-color: var(--light); box-shadow: 0 0 8px 2px rgb(var(--light-rgb) / 0.45); } }
 @media (pointer: coarse) {
-  .home .route-stop { padding-top: 11px; padding-bottom: 11px; }
+  .home .route-stop { min-height: 44px; }
+}
+/* 320px: the line drops its connectors so "photographs" is never clipped. */
+@media (max-width: 359px) {
+  .home .route { padding-left: 8px; padding-right: 8px; }
+  .home .route-stop { padding-right: 6px; }
+  .home .route-stop + .route-stop { padding-left: 6px; }
+  .home .route-stop + .route-stop::before { display: none; }
 }
 @media (max-width: 640px) {
   .home-top { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -172,7 +183,12 @@
   text-decoration: none;
   border-bottom: 1px solid rgb(var(--sign-ink-rgb) / 0.3);
 }
+.sign-links a { position: relative; }
+/* A 44px hit area without moving the rule under the word. */
+.sign-links a::before { content: ""; position: absolute; inset: -6px -8px; }
 .sign-links a:hover { border-bottom-color: var(--sign-ink); }
+/* Keyboard focus is a palette swap, square, never a rounded ring. */
+.sign-links a:focus-visible { outline: none; border-radius: 0; background: rgb(var(--sign-ink-rgb)); color: var(--light); box-shadow: 0 0 0 3px rgb(var(--sign-ink-rgb)); border-bottom-color: transparent; }
 .sign-links svg { width: 16px; height: 16px; fill: currentColor; }
 
 .sign-project .sign-face {
@@ -182,7 +198,15 @@
   gap: 22px;
   padding: 14px 22px 14px 14px;
 }
-a.sign:focus-visible { outline: 3px solid var(--light); outline-offset: 6px; }
+/* Keyboard focus: the tab lights up (palette swap) with a square inner hairline. */
+a.sign:focus-visible { outline: none; }
+a.sign:focus-visible .sign-tab,
+.portal:focus-visible .portal-plate .sign-tab {
+  background: var(--light);
+  color: var(--sign-ink);
+  box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7);
+}
+a.sign:focus-visible .sign-face { box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14), inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
 .sign-screen {
   position: relative;
   display: grid;
@@ -237,8 +261,8 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: #fff;
-  transition: background-color var(--dur-2);
+  /* Dark glass until a slide is in: the projector's beat is black, never a flat colour. */
+  background: rgb(var(--void-rgb));
   /* The projector's light spills out of the doorway, in the slide's colour. */
   box-shadow: 0 0 22px 4px rgb(var(--door-rgb, var(--light-rgb)) / 0.5), 0 0 60px 10px rgb(var(--door-rgb, var(--light-rgb)) / 0.18);
 }
@@ -284,7 +308,7 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
 .portal-plate > .portal-count { margin-left: 2px; padding: 3px 6px; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .portal-plate > .portal-count:empty { display: none; }
 .portal:focus-visible { outline: none; }
-.portal:focus-visible .portal-window { outline: 2px solid var(--light); outline-offset: 2px; }
+.portal:focus-visible .portal-plate { background: var(--light); opacity: 1; }
 
 /* Without script: a plain, readable page. */
 .no-js .scene { display: none; }

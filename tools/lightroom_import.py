@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ORIGINALS = ROOT / "photos" / "originals"
 DETAILS = ROOT / "photos" / "details.csv"
 BASE = "https://lightroom.adobe.com/v2/"
-FIELDS = ["file", "frame", "title", "alt", "caption", "place", "country", "series", "tags", "medium", "date", "camera", "lens", "featured", "cover", "seq", "focus"]
+FIELDS = ["file", "frame", "title", "alt", "caption", "place", "country", "series", "tags", "medium", "date", "camera", "lens", "featured", "cover", "seq", "focus", "light", "og_focus"]
 
 
 def get(url: str) -> bytes:

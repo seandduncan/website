@@ -21,13 +21,14 @@
   <meta property="og:image" content="https://seanduncan.dev/photos/cover.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ballfield at dusk under floodlights, dust rising around two figures, violet sky">
   <meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="home">
   <a class="skip" href="#krisha-mapper">skip to projects</a>
 
   <header class="home-top">
-    <nav class="route" aria-label="Site">
+    <nav class="route is-floating" aria-label="Site">
       <a class="route-stop" href="/" data-stop="0"><span class="dot" data-dock="0"></span><span>sean duncan</span></a>
       <a class="route-stop" href="/#krisha-mapper" data-stop="1"><span class="docks"><span class="dot" data-dock="1"></span><span class="dot" data-dock="2"></span></span><span>projects</span></a>
       <a class="route-stop" href="/photos/" data-stop="3"><span class="dot" data-dock="3"></span><span>photographs</span></a>
@@ -41,7 +42,6 @@
   <div class="scene" aria-hidden="true">
     <canvas id="corridor"></canvas>
     <div class="scrim"></div>
-    <div class="blowout"></div>
   </div>
 
   <main class="signs" id="signs">
@@ -54,7 +54,7 @@
     </div>
 
     <div class="sign-group" id="projects">
-    <a class="sign sign-project" id="krisha-mapper" data-stop="1" data-z="8.5" data-w="1.25" data-y="0.2" data-x="-0.42" data-xp="-0.4" href="https://krisha-mapper.seanduncan.dev/">
+    <a class="sign sign-project" id="krisha-mapper" data-stop="1" data-z="8.5" data-w="1.25" data-y="0.2" data-x="-0.42" data-xp="-0.4" data-yp="0.3" href="https://krisha-mapper.seanduncan.dev/">
       <span class="sign-tab" aria-hidden="true">01</span>
       <span class="sign-face">
         <span class="sign-screen" aria-hidden="true"><canvas class="art-globe" width="220" height="220"></canvas></span>
@@ -84,6 +84,8 @@
       <span class="portal-window" aria-hidden="true"></span>
     </a>
   </main>
+
+  <div class="blowout" aria-hidden="true"></div>
 
   <script src="/assets/corridor.js" defer></script>
 </body>

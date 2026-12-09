@@ -15,14 +15,22 @@ no EXIF at all.
 
 details.csv columns (all optional except file):
     file, frame, title, alt, caption, place, country, series, tags, medium,
-    date, camera, lens, featured, cover, seq, focus
-`tags` is separated by semicolons. `medium` is Film or Digital. `date` is
+    date, camera, lens, featured, cover, seq, focus, light, og_focus
+`tags` is separated by semicolons; keep them to the shared list below. `medium` is Film or Digital. `date` is
 YYYY-MM-DD (or with a time) and overrides the camera date. For film it is the
 scan date, so it is published with `scanned: true` and no month or light.
 `featured` = yes marks a selected photo; `seq` (1, 2, ...) is its place in the
 hand-made order. `cover` = yes picks the one photo the site opens on. `focus`
-is "x,y" (0-1) and keeps the subject in view when a photo is cropped.
-`camera` overrides everything below ("unknown" keeps it blank).
+is "x,y" (0-1) and keeps the subject in view when a photo is cropped;
+`og_focus` does the same for the cover's 1200x630 link-preview crop (default:
+`focus`). `camera` overrides everything below ("unknown" keeps it blank).
+`light` overrides the derived `time` (day / evening / night), or blanks it
+("none") when the clock can't be trusted, e.g. a trip abroad on home time.
+
+Tags, one or more of: snow, rain, fog, street, night street, crowd, people,
+portrait, silhouette, dance, stairs, window, sign, subway, water, skyline,
+reflection, flowers, fair, motion (long exposure or camera movement),
+architecture. Others are kept but warned about.
 
 Derived, never from brightness:
 - `time` (day / evening / night) from the sun's elevation at the capture time,
@@ -33,6 +41,8 @@ Derived, never from brightness:
 - `camera` for IMG_nnnn frames without one: a run of rising counter numbers
   in date order takes the make of the frames in it that are known, when they
   all agree.
+- `roll` and `rollframe` for film: the lab roll and frame number from the
+  scan's name (000270530014 -> roll "00027053", frame 14).
 - `burst`: frames from the same camera (film: the same roll, neighbouring
   frame numbers) shot within 2 minutes of the previous one share the id of
   the run's first frame.
@@ -66,6 +76,10 @@ EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 # Where the photographs are taken, for the sun's position.
 HOME_LAT, HOME_LON, HOME_TZ = 40.71, -74.01, ZoneInfo("America/New_York")
 BURST_SECONDS = 120
+TAGS = {"snow", "rain", "fog", "street", "night street", "crowd", "people", "portrait", "silhouette", "dance",
+        "stairs", "window", "sign", "subway", "water", "skyline", "reflection", "flowers", "fair", "motion", "architecture"}
+LIGHTS = {"day", "evening", "night"}
+NO_LIGHT = {"none", "unknown", "-", "?"}
 SCANNERS = ("noritsu", "fuji frontier", "frontier", "epson", "plustek", "nikon scan", "pakon", "imacon", "hasselblad flextight")
 
 try:  # HEIC support if pillow-heif happens to be installed.
@@ -444,7 +458,18 @@ def main() -> int:
         film = (medium or "").lower() == "film"
         # Film dates are scan dates: no light, no month.
         light, sun = (None, None) if film else light_at(date)
-        tags = [t.strip() for t in (d.get("tags") or "").split(";") if t.strip()]
+        forced = (d.get("light") or "").lower()
+        if forced in LIGHTS and not film:
+            light = forced
+        elif forced in NO_LIGHT:
+            light, sun = None, None  # left unclassified until the clock is known
+        elif forced:
+            print(f"  {rel}: unknown light {forced!r}, ignored", file=sys.stderr)
+        tags = [t.strip().lower() for t in (d.get("tags") or "").split(";") if t.strip()]
+        for t in tags:
+            if t not in TAGS:
+                print(f"  {rel}: tag {t!r} is not in the shared list", file=sys.stderr)
+        roll = re.match(r"^(\d{8})(\d{4})", d.get("frame") or Path(rel).stem) if film else None
         ratio_ = w / h
         orientation = "Square" if 0.9 <= ratio_ <= 1.1 else "Landscape" if ratio_ > 1 else "Portrait"
         camera = d.get("camera") or meta.get("camera")
@@ -486,6 +511,9 @@ def main() -> int:
             "cover": (d.get("cover") or "").lower() in ("yes", "y", "true", "1"),
             "seq": int(d["seq"]) if (d.get("seq") or "").isdigit() else None,
             "focus": parse_focus(d.get("focus")),
+            "og_focus": parse_focus(d.get("og_focus")),
+            "roll": roll.group(1) if roll else None,
+            "rollframe": int(roll.group(2)) if roll else None,
             "src": src,
             **colours,
         }
@@ -511,8 +539,12 @@ def main() -> int:
     cover = next((p for p in photos if p.get("cover")), next((p for p in photos if p.get("featured")), photos[0] if photos else None))
     if cover:
         with Image.open(IMG / Path(cover["src"]["l"]).name) as im:
-            im = ImageOps.fit(im.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS, centering=tuple(cover.get("focus") or (0.5, 0.5)))
+            at = tuple(cover.get("og_focus") or cover.get("focus") or (0.5, 0.5))
+            im = ImageOps.fit(im.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS, centering=at)
             im.save(OUT / "cover.jpg", "JPEG", quality=84, optimize=True, progressive=True)
+
+    for p in photos:
+        p.pop("og_focus", None)  # only for the link-preview crop
 
     manifest = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

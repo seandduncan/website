@@ -1,6 +1,5 @@
 /* Photograph archive: the room behind the door. */
 
-html { overflow-x: clip; }
 .archive {
   position: relative;
   display: grid;
@@ -10,12 +9,14 @@ html { overflow-x: clip; }
   min-height: 100vh;
   min-height: 100svh;
   /* A ceiling of light panels receding toward the far wall, then fog. Painted
-     on the page itself so it never needs a layer of its own. */
+     on the page itself so it never needs a layer of its own. The rows start
+     below the deck (behind the bars they read as loading placeholders) and
+     dim with the scene. */
+  --ceil: calc(var(--exposure, 1) * 1);
   background:
-    linear-gradient(90deg, rgb(var(--light-rgb) / 0.055) 0 60px, transparent 60px 150px) calc(50% - 30px) 22px / 150px 18px repeat-x,
-    linear-gradient(90deg, rgb(var(--light-rgb) / 0.045) 0 44px, transparent 44px 110px) calc(50% - 22px) 62px / 110px 13px repeat-x,
-    linear-gradient(90deg, rgb(var(--light-rgb) / 0.035) 0 32px, transparent 32px 80px) calc(50% - 16px) 92px / 80px 9px repeat-x,
-    linear-gradient(90deg, rgb(var(--light-rgb) / 0.025) 0 22px, transparent 22px 58px) calc(50% - 11px) 114px / 58px 6px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.05 * var(--ceil))) 0 60px, transparent 60px 150px) calc(50% - 30px) 148px / 150px 14px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.038 * var(--ceil))) 0 44px, transparent 44px 110px) calc(50% - 22px) 180px / 110px 10px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.026 * var(--ceil))) 0 32px, transparent 32px 80px) calc(50% - 16px) 204px / 80px 7px repeat-x,
     linear-gradient(to bottom, rgb(var(--light-rgb) / 0.07), rgb(var(--light-rgb) / 0) 40vh),
     var(--bg);
 }
@@ -24,10 +25,13 @@ html { overflow-x: clip; }
    (a fixed overlay under the stage would force the stage onto its own layer). */
 .archive::after { position: absolute; z-index: 1; mix-blend-mode: normal; opacity: 0.035; }
 
-/* ---------- arrival: the tube flickers on; through the door, out of the white ---------- */
-.arrival { position: fixed; inset: 0; z-index: 1200; pointer-events: none; background: #fff; opacity: 0; }
-.from-door .arrival { animation: out-of-white var(--dur-3, 0.7s) ease-out backwards; }
-@keyframes out-of-white { from { opacity: 1; } to { opacity: 0; } }
+/* ---------- arrival: the tube flickers on; through the door, out of the dark ---------- */
+/* Through the door the home page hands over on the room's own dark, so the
+   archive starts from that dark (never white or grey) and the door's photograph
+   comes up out of it, already filling the view. */
+.arrival { position: fixed; inset: 0; z-index: 1200; pointer-events: none; background: var(--bg); opacity: 0; }
+.from-door .arrival { animation: out-of-dark var(--dur-2) ease-out backwards; }
+@keyframes out-of-dark { from { opacity: 1; } to { opacity: 0; } }
 
 /* ---------- top bar ---------- */
 .bar {
@@ -56,13 +60,15 @@ html { overflow-x: clip; }
   box-shadow: 0 8px 40px rgb(var(--light-rgb) / 0.12), 0 0 6px rgb(var(--light-rgb) / 0.5);
   animation: tube-on var(--dur-2, 0.24s) steps(1) 0.1s backwards;
 }
-/* Through the door the white-out would hide the flicker; wait for it. */
-.from-door .bar::after { animation-delay: 0.65s; }
+/* Through the door, the tube waits until the room has come up. */
+.from-door .bar::after { animation-delay: 0.3s; }
 @keyframes tube-on { 0% { opacity: 0; } 25% { opacity: 0.6; } 45% { opacity: 0.15; } 60% { opacity: 0.9; } 75% { opacity: 0.4; } 100% { opacity: 1; } }
 .bar .route { flex: none; min-width: 0; margin-right: auto; }
+/* One lamp per screen: the view station is lit, so "photographs" is lit hollow. */
+.bar .route-stop[aria-current] .dot { border-color: var(--light); background: none; box-shadow: none; }
 .route-count {
   margin-left: 2px;
-  font-size: var(--t-2xs, 11px);
+  font-size: var(--t-2xs);
   font-variant-numeric: tabular-nums;
   font-variation-settings: var(--narrow);
   letter-spacing: 0.04em;
@@ -85,7 +91,7 @@ html { overflow-x: clip; }
 }
 .search input {
   width: 100%;
-  height: 36px;
+  height: var(--h-2);
   padding: 0 12px 0 34px;
   border-radius: var(--r-1);
   border: 1px solid var(--line-strong);
@@ -124,7 +130,7 @@ html { overflow-x: clip; }
   border-radius: var(--r-1);
   background: var(--light);
   color: var(--sign-ink);
-  font-size: var(--t-2xs, 11px);
+  font-size: var(--t-2xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -177,12 +183,12 @@ html { overflow-x: clip; }
 @media (hover: hover) {
   .views button:hover { color: var(--ink); }
   /* The key for each station, shown on hover; never read aloud (aria-keyshortcuts says it). */
-  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: -2px; font-size: var(--t-2xs, 11px); font-variation-settings: var(--narrow); color: var(--ink2); opacity: 0; transition: opacity var(--dur-1); }
+  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: -2px; font-size: var(--t-2xs); font-variation-settings: var(--narrow); color: var(--ink2); opacity: 0; transition: opacity var(--dur-1); }
   .views button:hover::after, .views button:focus-visible::after { opacity: 0.8; }
 }
 .views button[aria-current="true"] { color: var(--ink); }
 .views button[aria-current="true"] .dot { background: var(--light); border-color: var(--light); box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55); }
-.sort { flex: none; height: 32px; padding: 0 10px; font-size: var(--t-xs); font-variation-settings: var(--narrow); gap: 6px; }
+.sort { flex: none; padding: 0 10px; font-size: var(--t-xs); font-variation-settings: var(--narrow); gap: 6px; }
 .sort svg { width: 15px; height: 15px; }
 .play { flex: none; }
 .play svg path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: miter; }
@@ -198,7 +204,7 @@ html { overflow-x: clip; }
   min-width: 0;
 }
 .status[hidden] { display: none; }
-.status-count { display: none; margin-left: auto; flex: none; font-size: var(--t-2xs, 11px); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); }
+.status-count { display: none; margin-left: auto; flex: none; font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); }
 .chips {
   list-style: none;
   margin: 0;
@@ -219,13 +225,13 @@ html { overflow-x: clip; }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
+  height: var(--h-3);
   padding: 0 16px;
-  border: 3px solid rgb(var(--steel2-rgb, 23 43 56));
+  border: 3px solid rgb(var(--steel2-rgb));
   border-radius: var(--r-1);
   outline-offset: 3px;
   background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 62%, var(--light)));
-  box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb, 81 106 124) / 0.6), inset 0 0 8px rgb(var(--light-rgb) / 0.35), 0 0 18px rgb(var(--light-rgb) / 0.12);
+  box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 8px rgb(var(--light-rgb) / 0.35), 0 0 18px rgb(var(--light-rgb) / 0.12);
   color: var(--sign-ink);
   font-size: var(--t-s);
   font-weight: 600;
@@ -234,7 +240,7 @@ html { overflow-x: clip; }
   letter-spacing: 0.02em;
   cursor: pointer;
 }
-.plate:disabled { background: rgb(var(--steel3-rgb, 11 31 44)); color: var(--ink2); box-shadow: none; cursor: default; }
+.plate:disabled { background: rgb(var(--steel3-rgb)); color: var(--ink2); box-shadow: none; cursor: default; }
 .plate[hidden] { display: none; }
 
 /* ---------- stage ---------- */
@@ -271,9 +277,9 @@ html { overflow-x: clip; }
 .drift-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .drift.is-over { cursor: pointer; }
 
-/* index: a light table. Opal, a little below white, and it dims with the scene. */
+/* index: a light table. Opal, near neutral (machine.js keeps its chroma at
+   0.03 or less, so b&w frames stay b&w), and it dims with the scene. */
 .lighttable {
-  --table: color-mix(in srgb, color-mix(in srgb, white 52%, var(--light)) calc(72% + 28% * var(--exposure, 1)), black);
   min-height: 100%;
   padding: 24px var(--gutter) 140px;
   background:
@@ -295,21 +301,23 @@ html { overflow-x: clip; }
   gap: 22px 26px;
 }
 .index::after { content: ""; flex: 1000 1 0; }
-.index > li { min-width: 0; max-width: 100%; }
-.index > li.rule { flex: 1 1 100%; height: 1px; margin: 2px 0; background: rgb(var(--sign-ink-rgb, 0 13 30) / 0.28); }
+/* A short row never blows its slides up: at most 1.35 times the row height. */
+.index > li { min-width: 0; max-width: min(100%, calc(var(--ar) * var(--row) * 1.35)); }
+.index > li.rule { flex: 1 1 100%; max-width: 100%; height: 1px; margin: 2px 0; background: rgb(var(--sign-ink-rgb) / 0.28); }
 .mount { appearance: none; display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; cursor: zoom-in; }
 .slide {
   position: relative;
   display: block;
   width: 100%;
   aspect-ratio: var(--ar);
-  background: rgb(var(--void-rgb, 2 18 30));
+  background: rgb(var(--void-rgb));
   /* The mount: a dark card frame drawn outside the picture, so it never changes the row. */
-  box-shadow: 0 0 0 var(--mount) color-mix(in srgb, rgb(var(--steel3-rgb, 11 31 44)) 50%, #0b0c0d), 0 1px 0 calc(var(--mount) + 0px) rgb(255 255 255 / 0.4), 0 6px 14px 4px rgb(0 0 0 / 0.22);
+  box-shadow: 0 0 0 var(--mount) rgb(var(--steel3-rgb)), 0 1px 0 var(--mount) rgb(var(--steel-hi-rgb) / 0.6), 0 6px 14px 4px rgb(0 0 0 / 0.22);
   transition: transform var(--dur-1), box-shadow var(--dur-1);
 }
 .slide img { width: 100%; height: 100%; object-fit: cover; }
-/* The selected: a lit tab on the mount, numbered like the signs in the corridor. */
+/* The picks: a tab on the mount, numbered like the signs in the corridor
+   (a dark tab with pale numerals: a lit tab vanished on the light table). */
 .tab {
   position: absolute;
   left: 8px;
@@ -319,10 +327,9 @@ html { overflow-x: clip; }
   padding: 0 5px;
   display: grid;
   place-items: center;
-  background: var(--light);
-  box-shadow: 0 0 10px rgb(var(--light-rgb) / 0.6), 0 0 0 1px rgb(var(--steel2-rgb, 23 43 56));
-  color: var(--sign-ink);
-  font-size: var(--t-2xs, 11px);
+  background: rgb(var(--void-rgb));
+  color: var(--flap-ink);
+  font-size: var(--t-2xs);
   font-weight: 600;
   line-height: 1;
   font-variation-settings: var(--narrow);
@@ -334,9 +341,7 @@ html { overflow-x: clip; }
 @media (hover: hover) {
   .mount:hover .slide { transform: translateY(-3px); }
 }
-.mount-label { display: flex; gap: 8px; margin-top: calc(var(--mount) + 6px); font-size: var(--t-2xs, 11px); line-height: 1.3; font-variation-settings: var(--narrow); white-space: nowrap; }
-.mount-label .frame { font-variant-numeric: tabular-nums; letter-spacing: 0.06em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 60%; }
-.mount-label .where { overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
+.mount-label { display: block; margin-top: calc(var(--mount) + 6px); font-size: var(--t-2xs); line-height: 1.3; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }
 .load-more { display: block; margin: 40px auto 0; }
 .load-more[hidden] { display: none; }
 
@@ -407,23 +412,27 @@ html { overflow-x: clip; }
 @media (hover: hover) { .hue-dot:hover { transform: translate(-50%, -50%) scale(1.6); z-index: 5; } }
 
 /* time: a calendar sized to the screen */
-.time { --cell: 64px; --cols: 12; --label: 64px; --gap: 6px; padding: 16px var(--gutter) 40px; display: grid; justify-content: center; align-content: start; }
+.time { --cell: 64px; --cell-h: var(--cell); --cols: 12; --label: 64px; --gap: 6px; padding: 16px var(--gutter) 40px; display: grid; justify-content: center; align-content: start; }
 .time-head, .time-year { display: grid; grid-template-columns: var(--label) auto; align-items: center; }
 .time-head { grid-template-columns: var(--label) repeat(12, var(--cell)); gap: 0 var(--gap); margin-bottom: 6px; }
-.time-head span { text-align: center; font-size: var(--t-2xs, 11px); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: var(--ink2); }
+.time-head span { text-align: center; font-size: var(--t-2xs); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: var(--ink2); }
 .time-year { margin-bottom: var(--gap); }
 .time-year h2 { margin: 0; font-size: var(--t-s); font-weight: 500; font-variant-numeric: tabular-nums; }
 .time-film { margin-top: 10px; }
 .time-film h2 { font-variation-settings: var(--narrow); color: var(--ink2); }
 .time-row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); gap: var(--gap); }
-.time-row li { width: var(--cell); height: var(--cell); position: relative; }
+.time-row li { width: var(--cell); height: var(--cell-h); position: relative; }
 .time-row .m-none { border: 1px solid var(--line); background: rgb(var(--bg2-rgb) / 0.4); display: grid; place-items: center; }
-.m-num { font-size: var(--t-2xs, 11px); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: rgb(var(--ink2-rgb) / 0.45); pointer-events: none; }
+.m-num { font-size: var(--t-2xs); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: rgb(var(--ink2-rgb) / 0.45); pointer-events: none; }
 .m-none .m-num { display: none; }
-.month { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--c); cursor: pointer; }
-.month img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.7; transition: opacity var(--dur-1); }
+/* A month: its frames as a contact strip, one above the other when the cell is tall. */
+.month { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--c); cursor: pointer; }
+.month img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: cover; opacity: 0.7; transition: opacity var(--dur-1); }
+.month img + img { display: none; }
+.is-strip .month img + img { display: block; }
+.is-strip .month { background: rgb(var(--void-rgb)); }
 .month .m-num { position: absolute; left: 4px; top: 2px; color: #fff; opacity: 0.8; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); display: none; }
-.month .m-n { position: absolute; right: 4px; bottom: 2px; font-size: var(--t-2xs, 11px); font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+.month .m-n { position: absolute; right: 4px; bottom: 2px; font-size: var(--t-2xs); font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
 .month:focus-visible, .month.is-on { outline: 2px solid var(--light); outline-offset: 2px; }
 .month.is-on img { opacity: 1; }
 .month:focus-visible img { opacity: 1; }
@@ -431,17 +440,15 @@ html { overflow-x: clip; }
 
 /* log: a departures board */
 .board-wrap { padding: 16px var(--gutter) 140px; overflow-x: auto; }
+/* The housing and the flaps are the shared ones in machine.css (.board-housing, .flap). */
 .board {
   border-collapse: separate;
   border-spacing: 0 6px;
   margin: 0 auto;
-  padding: 14px 20px 18px;
-  background: rgb(var(--void-rgb, 2 18 30));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 6px rgb(var(--steel2-rgb, 23 43 56)), 0 0 0 7px rgb(var(--steel-hi-rgb, 81 106 124) / 0.5), 0 30px 80px rgb(0 0 0 / 0.4);
 }
 .board thead th {
   text-align: left;
-  font-size: var(--t-2xs, 11px);
+  font-size: var(--t-2xs);
   font-weight: 500;
   font-variation-settings: var(--narrow);
   letter-spacing: 0.08em;
@@ -455,23 +462,7 @@ html { overflow-x: clip; }
 .board tbody tr { cursor: pointer; }
 .board-go { appearance: none; display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; }
 .board-go:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
-.flaps { display: inline-flex; gap: 2px; font-size: 14px; }
-/* Glyphs at 0.62 of the flap's height, so W and M stay inside. */
-.flap {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 1.05em;
-  height: 1.6em;
-  font-weight: 600;
-  font-variation-settings: var(--narrow);
-  line-height: 1;
-  color: var(--flap-ink, #f1efe6);
-  background: linear-gradient(180deg, rgb(var(--steel2-rgb, 27 31 34)) 0 50%, rgb(var(--steel3-rgb, 21 24 26)) 50%);
-  border-radius: 0;
-  overflow: hidden;
-}
-.flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #000; }
+.board .flaps { font-size: 14px; }
 .board tr.is-on .flap { color: rgb(var(--light-rgb)); }
 @media (hover: hover) { .board tbody tr:hover .flap { color: rgb(var(--light-rgb)); } }
 
@@ -570,7 +561,7 @@ html { overflow-x: clip; }
 .facet-list input:focus-visible { outline-offset: 4px; }
 .facet-list label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 22px; font-size: var(--t-s); cursor: pointer; min-width: 0; }
 .facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: lowercase; }
-.facet-count { color: var(--ink2); font-size: var(--t-2xs, 11px); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); white-space: pre; letter-spacing: 0.04em; }
+.facet-count { color: var(--ink2); font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); white-space: pre; letter-spacing: 0.04em; }
 .facet-list li:has(input:checked) .facet-value { color: var(--ink); }
 .facet-list .is-empty { opacity: 0.38; }
 /* colour: a row of swatches; shape: three glyphs */
@@ -588,7 +579,7 @@ html { overflow-x: clip; }
 .facet-more { margin: -4px 0 12px; font-size: var(--t-xs); }
 .filters-foot { padding: 12px 24px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .filters-foot .plate { width: 100%; height: 46px; }
-.rights { margin: 10px 0 0; font-size: var(--t-2xs, 11px); color: var(--ink2); }
+.rights { margin: 10px 0 0; font-size: var(--t-2xs); color: var(--ink2); }
 
 /* ---------- viewer ---------- */
 /* The photograph sits on a neutral surround; only the chrome takes the light. */
@@ -601,9 +592,10 @@ html { overflow-x: clip; }
   margin: 0;
   padding: 0;
   border: 0;
-  background: rgb(var(--surround-rgb, 13 14 15));
+  background: rgb(var(--surround-rgb));
   color: var(--ink);
   overflow: hidden;
+  overflow: clip;
 }
 .viewer[open] { display: block; }
 .viewer::backdrop { background: rgb(0 0 0 / 0.6); }
@@ -626,6 +618,10 @@ html { overflow-x: clip; }
 }
 .viewer-frame img { display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-2); }
 .viewer-frame img.in { opacity: 1; }
+/* Zoomed in: the photograph may pass the edges; the words under it step aside. */
+.viewer.is-zoomed .viewer-stage { cursor: grab; touch-action: none; }
+.viewer.is-zoomed .viewer-line { opacity: 0; }
+.viewer.is-zoomed .viewer-frame { cursor: zoom-out; }
 .viewer-line {
   position: absolute;
   left: 0;
@@ -648,7 +644,7 @@ html { overflow-x: clip; }
 .viewer-prev { left: 16px; }
 .viewer-next { right: 16px; }
 .viewer-top { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; display: flex; align-items: center; gap: 8px; z-index: 3; }
-.viewer-pos { font-size: var(--t-2xs, 11px); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); margin-right: 6px; }
+.viewer-pos { font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); margin-right: 6px; }
 .viewer-panel {
   position: absolute;
   top: 0;
@@ -706,36 +702,55 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 @media (hover: hover) { .near-thumb:hover { box-shadow: 0 0 0 2px var(--light); } }
 
 /* ---------- slideshow: a neutral dark, like a projection room ---------- */
-.ambient { position: fixed; inset: 0; z-index: 900; background: #050505; color: #eeeeec; touch-action: pinch-zoom; }
+/* The whole photograph, never cropped or moved; the words and controls live in
+   the dark band under it, with nothing laid over the picture. */
+.ambient { --band: calc(72px + env(safe-area-inset-bottom)); position: fixed; inset: 0; z-index: 900; background: var(--projection); color: var(--projection-ink); touch-action: pinch-zoom; }
 .ambient[hidden] { display: none; }
 .ambient-on { overflow: hidden; }
-.ambient-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-4, 1.6s) ease-in-out; }
-.ambient-img.on { opacity: 1; animation: drift-in 9s linear both; }
-@keyframes drift-in { from { transform: scale(1); } to { transform: scale(1.045); } }
+.ambient-img { --top: max(3vh, env(safe-area-inset-top)); --side: max(3vw, env(safe-area-inset-left), env(safe-area-inset-right)); position: absolute; top: var(--top); left: var(--side); width: calc(100% - 2 * var(--side)); height: calc(100% - var(--top) - var(--band)); max-width: none; object-fit: contain; opacity: 0; transition: opacity var(--dur-4) ease-in-out; }
+.ambient-img:not([src]) { visibility: hidden; }
+.ambient-img.on { opacity: 1; }
 .ambient-board {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  height: var(--band);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  padding: 18px var(--gutter) max(20px, env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgb(5 5 5 / 0.85), rgb(5 5 5 / 0));
+  padding: 0 var(--gutter) env(safe-area-inset-bottom);
+  transition: opacity var(--dur-3) ease;
 }
-.ambient-meta { margin: 0; flex: 1 1 300px; font-size: var(--t-s); font-variation-settings: var(--narrow); text-transform: lowercase; color: rgb(238 238 236 / 0.85); }
-.ambient-controls { display: flex; align-items: center; gap: 8px; }
-.ambient .icon-btn { color: #eeeeec; border-color: rgb(238 238 236 / 0.35); background: rgb(0 0 0 / 0.3); }
-.ambient .plate { height: 40px; margin-right: 8px; }
+/* Left alone, the controls go; a move or a key brings them back. */
+.ambient.is-idle { cursor: none; }
+.ambient.is-idle .ambient-board { opacity: 0; }
+.ambient-meta { margin: 0; flex: 1 1 0; min-width: 0; font-size: var(--t-s); font-variation-settings: var(--narrow); text-transform: lowercase; color: rgb(var(--projection-ink-rgb) / 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ambient-controls { display: flex; align-items: center; gap: 8px; flex: none; }
+.ambient .icon-btn { width: var(--h-3); height: var(--h-3); color: var(--projection-ink); border-color: rgb(var(--projection-ink-rgb) / 0.3); background: none; }
+.ambient .plate { margin-right: 8px; }
+
+/* Shape chips carry the facet's rectangle. */
+.chip-glyph { display: inline-grid; }
+.chip .chip-glyph svg { width: 14px; height: 14px; opacity: 1; }
 
 /* ---------- touch and phone ---------- */
 @media (pointer: coarse) {
-  .search input, #q { font-size: 16px; }
+  .search input, #q { font-size: 16px; height: var(--h-3); }
+  .search svg { top: 22px; }
+  .bar .route-stop { padding-top: 11px; padding-bottom: 11px; }
+  .filters-btn { height: var(--h-3); }
   .viewer-prev, .viewer-next { display: none; }
   .board-go { min-height: 44px; }
   .board { border-spacing: 0 1px; }
   .facet-list.swatches label { padding: 6px; }
+  /* 44px to touch, whatever the drawing's size. */
+  .spec-link { position: relative; }
+  .spec-link::before { content: ""; position: absolute; left: -6px; right: -6px; top: 50%; height: 44px; margin-top: -22px; }
+  .viewer-spec div { min-height: 44px; }
+  .hue-dot::before { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .hue-dot { overflow: visible; }
+  .hue-dot img { position: relative; }
 }
 /* Mid widths (small laptops, tablets on their side): the search gives way. */
 @media (max-width: 1180px) and (min-width: 901px) {
@@ -771,13 +786,14 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .views button { height: 48px; font-size: 13px; font-variation-settings: var(--narrow); padding-right: 10px; gap: 6px; }
   .views button + button { padding-left: 16px; }
   .views button + button::before { width: 10px; }
-  /* Too narrow to name every station: name the current one, show the rest as lamps on the line. */
-  .views.compact button { flex: 1 1 0; min-width: 0; padding: 0; gap: 0; }
-  .views.compact button:first-child { flex: none; }
-  .views.compact button[aria-current="true"] { flex-grow: 2.6; }
-  .views.compact button + button::before { position: static; display: block; flex: 1; width: auto; margin: 0 4px; }
-  .views.compact button:not([aria-current="true"]) .v-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .views.compact [aria-current="true"] .v-label { margin: 0 2px 0 6px; }
+  /* Too narrow to name every station: six equal slots, each at least 44px, lamps
+     on one line. The current station's name hangs under its lamp, so nothing
+     moves when the view changes and a tap lands where it did last time. */
+  .views.compact button { flex: 1 1 0; min-width: 44px; justify-content: center; padding: 0 0 12px; gap: 0; animation: none; }
+  .views.compact button + button { padding-left: 0; }
+  .views.compact button + button::before { position: absolute; left: calc(-50% + 9px); right: calc(50% + 9px); width: auto; top: calc(50% - 6px); }
+  .views.compact .v-label { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); font-size: var(--t-2xs); line-height: 1; white-space: nowrap; }
+  .views.compact button:not([aria-current="true"]) .v-label { width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .deck .sort { display: none; }
   .drawer-sort { display: block; }
   .play { width: 44px; height: 44px; padding: 0; flex: none; }
@@ -785,7 +801,11 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .status { padding-top: 8px; }
   .status-count { display: block; }
   .lighttable { padding: 16px 12px 140px; }
-  .index { --row: 96px; --mount: 4px; gap: 18px 16px; }
+  .index { --row: 96px; --mount: 4px; gap: 16px 16px; }
+  /* A phone row is short, so a slide alone on its row may grow to the width of the screen. */
+  .index > li { max-width: min(100%, calc(var(--ar) * var(--row) * 2.6)); }
+  /* On a phone the table reads as pictures; the first tap's peek gives the date. */
+  .mount-label { display: none; }
   .spectrum { width: min(100vw - 24px, 100svh - 230px); }
   .hue-dot { width: max(var(--thumb), 30px); }
   .time { --label: 44px; --gap: 4px; padding-top: 12px; padding-bottom: 24px; }
@@ -793,7 +813,6 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .time-year { margin-bottom: 10px; }
   .m-none .m-num { display: block; }
   .month .m-num { display: block; }
-  .flaps { font-size: 11px; }
   .board { padding: 8px 10px 12px; }
   .board td, .board tbody th, .board thead th { padding-right: 10px; }
   .zoom-bar { bottom: 12px; }
@@ -817,4 +836,45 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .viewer-near { grid-template-columns: repeat(4, 1fr); }
 }
 /* Phones: machine.css drops the route's count at <=430px; the search placeholder carries it ("search 107"). */
+/* The smallest phones: the deck gives up its margins so every station keeps 44px. */
+@media (max-width: 340px) {
+  .deck { gap: 4px; padding-left: 4px; padding-right: 4px; }
+}
+/* Phones upright: the words get their own line above the controls. */
+@media (max-width: 640px) {
+  .ambient { --band: calc(104px + env(safe-area-inset-bottom)); }
+  .ambient-board { flex-wrap: wrap; align-content: center; justify-content: flex-end; gap: 8px; }
+  .ambient-meta { flex: 1 1 100%; text-align: left; }
+}
+/* ---------- phones on their side: every pixel of height counts ---------- */
+@media (max-width: 900px) and (max-height: 500px) {
+  .archive { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .archive.fixed-view .stage { margin-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .bar { flex-wrap: nowrap; padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+  .bar .route { flex: none; }
+  .bar .route-stop { padding-top: 4px; padding-bottom: 4px; }
+  .search input, #q, .filters-btn { height: 40px; }
+  .search svg { top: 20px; }
+  .deck { padding-top: 2px; padding-bottom: max(2px, env(safe-area-inset-bottom)); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  .views button { height: 44px; }
+  .views.compact button { padding-bottom: 10px; }
+  .peek { bottom: calc(56px + env(safe-area-inset-bottom)); }
+  .spectrum { width: min(100vw - 24px, 100svh - 120px); }
+  /* The drawer scrolls as one piece, so the filters are always reachable. */
+  .filters { overflow-y: auto; overscroll-behavior: contain; }
+  .facets { flex: none; overflow: visible; }
+  .filters-foot .rights { display: none; }
+  .filters-head { padding-top: max(8px, env(safe-area-inset-top)); }
+  /* Viewer: the photograph takes the height; the details sit at the side. */
+  .viewer-stage { padding: 8px 60px; padding-left: max(60px, env(safe-area-inset-left)); padding-right: max(60px, env(safe-area-inset-right)); }
+  .viewer-frame { width: min(100%, calc((100dvh - 16px) * var(--ar, 1.5))); }
+  .viewer-line { display: none; }
+  .viewer-top { flex-direction: column; top: 8px; right: max(8px, env(safe-area-inset-right)); }
+  .viewer-pos { margin: 0; }
+  .viewer-panel { top: 0; bottom: 0; left: auto; width: min(340px, 48vw); max-height: none; padding: 16px 20px; border-top: 0; border-left: 1px solid var(--line); transform: translateX(102%); }
+  .viewer.info-open .viewer-stage { padding-bottom: 8px; padding-top: 8px; padding-right: calc(min(340px, 48vw) + 60px); }
+  .viewer.info-open .viewer-top { right: calc(min(340px, 48vw) + 8px); }
+  .handle { display: none; }
+  .ambient { --band: 52px; }
+}
 .archive-empty .deck, .archive-empty .status, .archive-empty .filters-btn { display: none; }

@@ -9,7 +9,12 @@
               --steel3 (plate, flap bottom)  --void (deepest recess, board)
               --screen (dark LCD glass)  --surround (photo surround, near-neutral)
               --sign-ink (ink on lit faces)  --flap-ink (split-flap characters)
-   Numbers:   --exposure (0.55-1, scene brightness)  --warmth (0 at 2700K, 1 at 7000K) */
+              --table (index light table: opal, chroma <= 0.02, dims with exposure)
+   Fixed:     --projection / --projection-ink (the slideshow room: neutral on
+              purpose, never under the camera)
+   Numbers:   --exposure (0.55-1, scene brightness)
+   Controls:  --h-1 28px (chip)  --h-2 36px (btn, search, icon-btn on fine pointers)
+              --h-3 44px (every control on coarse pointers, plates, segments) */
 
 :root {
   --bg-rgb: 4 22 37;
@@ -26,8 +31,10 @@
   --surround-rgb: 12 16 19;
   --sign-ink-rgb: 0 13 30;
   --flap-ink-rgb: 232 240 237;
+  --table-rgb: 215 232 238;
+  --projection-rgb: 5 5 5;
+  --projection-ink-rgb: 238 238 236;
   --exposure: 1;
-  --warmth: 0.116;
 
   --bg: rgb(var(--bg-rgb));
   --bg2: rgb(var(--bg2-rgb));
@@ -40,6 +47,9 @@
   --surround: rgb(var(--surround-rgb));
   --sign-ink: rgb(var(--sign-ink-rgb));
   --flap-ink: rgb(var(--flap-ink-rgb));
+  --table: rgb(var(--table-rgb));
+  --projection: rgb(var(--projection-rgb));
+  --projection-ink: rgb(var(--projection-ink-rgb));
 
   --sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --wide: "wdth" 125;
@@ -53,6 +63,11 @@
 
   --gutter: clamp(16px, 3vw, 36px);
   --r-1: 2px;
+
+  /* Control heights. The dial keeps its own 48px minimum. */
+  --h-1: 28px;
+  --h-2: 36px;
+  --h-3: 44px;
 
   /* Motion. machine.DUR carries the same numbers for scripts. */
   --dur-1: 120ms;   /* hover, press */
@@ -82,7 +97,8 @@ body {
 }
 
 /* Film grain. On fine pointers it runs at 12fps (four offsets of one tile,
-   moved on the compositor); on touch it holds still to save battery. */
+   moved on the compositor) and rests after 15s without input (machine.js sets
+   html[data-idle]); on touch it holds still to save battery. */
 body::after {
   content: "";
   position: fixed;
@@ -96,6 +112,7 @@ body::after {
 }
 @media (pointer: fine) and (prefers-reduced-motion: no-preference) {
   body::after { animation: grain 333ms steps(1, end) infinite; }
+  html[data-idle] body::after { animation-play-state: paused; }
 }
 @keyframes grain {
   0% { transform: translate(0, 0); }
@@ -154,7 +171,7 @@ button, input, select { font: inherit; color: inherit; }
   text-decoration: none;
   color: var(--ink2);
   white-space: nowrap;
-  transition: color 0.2s;
+  transition: color var(--dur-1);
 }
 .route-stop + .route-stop { padding-left: 22px; }
 .route-stop + .route-stop::before {
@@ -172,7 +189,7 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 50%;
   border: 1.5px solid currentColor;
   flex: none;
-  transition: background-color 0.2s, box-shadow 0.2s;
+  transition: background-color var(--dur-1), box-shadow var(--dur-1), border-color var(--dur-1);
 }
 .route-stop:hover { color: var(--ink); }
 .route-stop[aria-current] { color: var(--ink); }
@@ -182,6 +199,27 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55);
 }
 .route-stop:last-child { padding-right: 0; }
+/* Floating: the route as a frosted pill over a scene (home, 404). */
+.route.is-floating {
+  padding: 2px 12px;
+  border-radius: var(--r-1);
+  background: rgb(var(--bg-rgb) / 0.72);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+@media (pointer: coarse) {
+  .route.is-floating .route-stop { padding-top: 11px; padding-bottom: 11px; }
+}
+/* Very narrow phones (<=360px): no connector lines, tighter stops, so the
+   whole floating line fits a 320px screen. */
+@media (max-width: 360px) {
+  .route.is-floating { padding: 2px 8px; }
+  .route.is-floating .route-stop { gap: 5px; padding-right: 4px; }
+  .route.is-floating .route-stop + .route-stop { padding-left: 8px; }
+  .route.is-floating .route-stop + .route-stop::before { display: none; }
+  .route.is-floating .route-stop:last-child { padding-right: 0; }
+}
 /* Phones: the whole line fits a 360px screen with no sideways scroll. */
 @media (max-width: 640px) {
   .route-stop { padding-right: 8px; }
@@ -213,7 +251,7 @@ button, input, select { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   cursor: ew-resize;
-  touch-action: none;
+  touch-action: pan-y; /* vertical swipes stay with the page; machine.js decides after 8px */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -264,10 +302,12 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
 }
 .kelvin input:focus-visible { outline-offset: 4px; }
-/* Touch: a tall input too, for assistive tech that hit-tests the control. */
+/* Touch: a tall input too, for assistive tech that hit-tests the control.
+   Fingers land on the box, never on the input, so iOS can't start its own
+   thumb-only drag and a vertical swipe can still scroll. */
 @media (pointer: coarse) {
   .kelvin { min-height: 50px; }
-  .kelvin input { height: 44px; margin: -15px 0; }
+  .kelvin input { height: 44px; margin: -15px 0; pointer-events: none; }
 }
 .kelvin output {
   grid-column: 2;
@@ -288,7 +328,7 @@ button, input, select { font: inherit; color: inherit; }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 32px;
+  height: var(--h-2);
   padding: 0 12px;
   border-radius: var(--r-1);
   border: 1px solid var(--line-strong);
@@ -314,8 +354,8 @@ button, input, select { font: inherit; color: inherit; }
   appearance: none;
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--h-2);
+  height: var(--h-2);
   border-radius: var(--r-1);
   border: 1px solid var(--line-strong);
   background: rgb(var(--bg-rgb) / 0.55);
@@ -325,6 +365,10 @@ button, input, select { font: inherit; color: inherit; }
 }
 .icon-btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
 .icon-btn svg { width: 18px; height: 18px; }
+@media (pointer: coarse) {
+  .btn { height: var(--h-3); }
+  .icon-btn { width: var(--h-3); height: var(--h-3); }
+}
 
 /* Chip: a filter tag, removable or tappable. One style everywhere (archive bar, viewer). */
 .chip {
@@ -332,7 +376,7 @@ button, input, select { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--h-1);
   padding: 0 6px 0 10px;
   border-radius: var(--r-1);
   border: 1px solid rgb(var(--light-rgb) / 0.5);
@@ -347,6 +391,48 @@ button, input, select { font: inherit; color: inherit; }
 }
 .chip:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.14); }
 .chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; opacity: 0.75; }
+
+/* ---------- Departures board: a steel housing of split flaps (log, 404) ---------- */
+/* Size the flaps with font-size on .flaps (or any ancestor): a flap is 1.05em
+   wide and 1.6em tall, so the glyph is 0.62 of its height and W and M fit even
+   in the fallback font. The seam sits behind the glyph, so it never strikes
+   through small letters. */
+.board-housing {
+  padding: 14px 20px 18px;
+  background: rgb(var(--void-rgb));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    0 0 0 6px rgb(var(--steel2-rgb)),
+    0 0 0 7px rgb(var(--steel-hi-rgb) / 0.5),
+    0 30px 80px rgb(0 0 0 / 0.4);
+}
+.flaps { display: inline-flex; gap: 2px; }
+.flap {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  place-items: center;
+  width: 1.05em;
+  height: 1.6em;
+  font-weight: 600;
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--flap-ink);
+  background: linear-gradient(180deg, rgb(var(--steel2-rgb)) 0 50%, rgb(var(--steel3-rgb)) 50%);
+  border-radius: 0;
+  overflow: hidden;
+}
+.flap::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgb(var(--void-rgb) / 0.75);
+}
 
 /* ---------- Page transitions (where supported) ---------- */
 @view-transition { navigation: auto; }
