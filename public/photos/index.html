@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photographs | Sean Duncan</title>
+  <meta name="description" content="Photographs by Sean Duncan. Search by place, colour, camera or year.">
+  <meta name="theme-color" content="#133a5d">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
+  <script>
+    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/archive.css">
+</head>
+<body>
+  <a class="skip" href="#results">Skip to photographs</a>
+
+  <header class="bar frost">
+    <a class="home-link" href="/">Sean Duncan</a>
+    <h1 class="bar-title">Photographs</h1>
+    <div class="search">
+      <label class="visually-hidden" for="q">Search photographs</label>
+      <input id="q" type="search" placeholder="Search places, tags, cameras" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="views" role="group" aria-label="View">
+      <button type="button" class="text-button" data-view="table" aria-pressed="true">Light table</button>
+      <button type="button" class="text-button" data-view="spectrum" aria-pressed="false">Spectrum</button>
+      <button type="button" class="text-button" data-view="timeline" aria-pressed="false">Timeline</button>
+    </div>
+    <button type="button" class="text-button play-button" id="play">Play</button>
+    <button type="button" class="text-button filters-button" id="filters-open" aria-controls="filters" aria-expanded="false">Filters</button>
+    <button class="theme-toggle text-button" type="button" aria-pressed="false">Night</button>
+  </header>
+
+  <div class="layout">
+    <aside class="filters" id="filters" aria-labelledby="filters-h">
+      <div class="filters-head">
+        <h2 id="filters-h">Filters</h2>
+        <button type="button" class="quiet-button" id="clear-all" hidden>Clear all</button>
+      </div>
+      <div id="facets"></div>
+      <div class="filters-foot">
+        <button type="button" class="text-button" id="filters-done">Show photographs</button>
+      </div>
+    </aside>
+
+    <main class="results" id="results" tabindex="-1">
+      <div class="results-head">
+        <p class="count" id="count" aria-live="polite"></p>
+        <ul class="chips" id="chips" aria-label="Active filters"></ul>
+        <div class="results-tools">
+          <label>Sort
+            <select id="sort">
+              <option value="new">Newest first</option>
+              <option value="old">Oldest first</option>
+              <option value="colour">By colour</option>
+              <option value="shuffle">Shuffle</option>
+            </select>
+          </label>
+          <label>Treatment
+            <select id="fx">
+              <option value="none">As shot</option>
+              <option value="fluorescent">Fluorescent</option>
+              <option value="cross">Cross-processed</option>
+              <option value="bleach">Bleach bypass</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <dialog class="viewer" id="viewer" aria-label="Photograph">
+    <div class="viewer-stage">
+      <img id="viewer-img" alt="">
+    </div>
+    <div class="viewer-panel frost">
+      <div class="viewer-nav">
+        <button type="button" class="quiet-button" id="viewer-prev">Previous</button>
+        <span id="viewer-pos"></span>
+        <button type="button" class="quiet-button" id="viewer-next">Next</button>
+        <button type="button" class="text-button" id="viewer-close">Close</button>
+      </div>
+      <h2 id="viewer-title"></h2>
+      <p class="viewer-when" id="viewer-when"></p>
+      <p class="viewer-caption" id="viewer-caption"></p>
+      <dl class="viewer-spec" id="viewer-spec"></dl>
+      <div class="viewer-palette" id="viewer-palette"></div>
+      <div class="viewer-more" id="viewer-more"></div>
+    </div>
+  </dialog>
+
+  <div class="ambient" id="ambient" hidden role="dialog" aria-modal="true" aria-label="Slideshow">
+    <img class="ambient-img" alt="">
+    <img class="ambient-img" alt="">
+    <div class="ambient-board">
+      <p class="ambient-meta" id="ambient-meta" aria-live="polite"></p>
+      <div class="ambient-controls">
+        <button type="button" class="text-button" id="ambient-prev">Previous</button>
+        <button type="button" class="text-button" id="ambient-pause" aria-pressed="false">Pause</button>
+        <button type="button" class="text-button" id="ambient-next">Next</button>
+        <button type="button" class="text-button" id="ambient-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/theme.js" defer></script>
+  <script src="/assets/archive.js" defer></script>
+</body>
+</html>

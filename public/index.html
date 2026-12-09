@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sean Duncan</title>
+  <meta name="description" content="Sean Duncan builds small web apps and takes photographs.">
+  <meta name="theme-color" content="#133a5d">
+  <meta property="og:title" content="Sean Duncan">
+  <meta property="og:description" content="Web apps and photographs.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://seanduncan.dev/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
+  <script>
+    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/home.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="hero">
+    <canvas id="corridor" aria-hidden="true"></canvas>
+    <div class="wb-layer" aria-hidden="true"></div>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <nav class="top-nav" aria-label="Site">
+      <a href="#projects">Projects</a>
+      <a href="/photos/">Photographs</a>
+      <a href="https://github.com/seandduncan">GitHub</a>
+      <button class="theme-toggle" type="button" aria-pressed="false">Night</button>
+    </nav>
+
+    <div class="hero-text">
+      <h1 class="name">Sean<br>Duncan</h1>
+      <p class="intro">I build small web apps and take photographs.</p>
+    </div>
+
+    <div class="wb-control frost">
+      <label for="wb">White balance</label>
+      <div class="wb-row">
+        <input id="wb" type="range" min="2800" max="7000" step="100" value="3400">
+        <output id="wb-out" for="wb">3,400 K</output>
+      </div>
+      <p>This corridor is drawn live in your browser. Turn the dial down and it goes the blue of a shop interior shot in 2000.</p>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="projects" id="projects" aria-labelledby="projects-h">
+      <h2 id="projects-h" class="section-title">Projects</h2>
+
+      <article class="plate">
+        <figure class="plate-drawing" aria-hidden="true">
+          <svg class="globe" viewBox="0 0 220 220"></svg>
+        </figure>
+        <div class="plate-body">
+          <h3 class="plate-title"><a href="https://krisha-mapper.seanduncan1015.workers.dev/">Krisha Mapper</a></h3>
+          <p class="plate-desc">A geography game. Tap a place on the map and type its name: countries and capitals, US states, New York neighbourhoods, Philippine provinces. Name them all to clear the map.</p>
+          <dl class="spec">
+            <div><dt>Kind</dt><dd>Map game</dd></div>
+            <div><dt>Plays on</dt><dd>Phone and computer</dd></div>
+            <div><dt>Year</dt><dd>2026</dd></div>
+          </dl>
+          <p class="plate-links">
+            <a class="text-button" href="https://krisha-mapper.seanduncan1015.workers.dev/">Play Krisha Mapper</a>
+            <a class="quiet-link" href="https://github.com/seandduncan/krisha-mapper">Source on GitHub</a>
+          </p>
+        </div>
+      </article>
+
+      <article class="plate">
+        <figure class="plate-drawing" aria-hidden="true">
+          <svg class="bars" viewBox="0 0 220 220"></svg>
+        </figure>
+        <div class="plate-body">
+          <h3 class="plate-title"><a href="https://spotify-explorer.seanduncan1015.workers.dev/">Listening History Explorer</a></h3>
+          <p class="plate-desc">Load your Spotify extended streaming history and browse it by artist, album, song and year, filtered by when, where and how you listened. Your data never leaves your browser.</p>
+          <dl class="spec">
+            <div><dt>Kind</dt><dd>Data explorer</dd></div>
+            <div><dt>Works with</dt><dd>Spotify data export</dd></div>
+            <div><dt>Year</dt><dd>2026</dd></div>
+          </dl>
+          <p class="plate-links">
+            <a class="text-button" href="https://spotify-explorer.seanduncan1015.workers.dev/">Open the explorer</a>
+            <a class="quiet-link" href="https://github.com/seandduncan/spotify-explorer">Source on GitHub</a>
+          </p>
+        </div>
+      </article>
+    </section>
+
+    <section class="photographs" aria-labelledby="photos-h">
+      <div class="photographs-head">
+        <h2 id="photos-h" class="section-title">Photographs</h2>
+        <p>Search by place, colour, camera or year, lay the roll out on a light table, or let it play.</p>
+        <p><a class="text-button" href="/photos/">Open the archive</a></p>
+      </div>
+      <ol class="strip" id="strip" aria-label="Recent photographs"></ol>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Sean Duncan, 2026</p>
+    <p><a href="https://github.com/seandduncan">github.com/seandduncan</a></p>
+  </footer>
+
+  <script src="/assets/theme.js" defer></script>
+  <script src="/assets/corridor.js" defer></script>
+  <script src="/assets/home.js" defer></script>
+</body>
+</html>
