@@ -280,21 +280,41 @@ const stage = $("#stage");
 // Photographs float in a fogged room, arranged so that look-alikes sit
 // together; the selected ones hang nearest. Drag to turn, scroll or pinch
 // to move closer. Arrow keys move between frames.
+// The room is painted on one canvas. A DOM element per photograph meant a
+// compositing layer per photograph, and on phones that ran the tab out of
+// memory (iOS reloads the page when that happens).
 function renderDrift() {
   const field = h("div", { class: "drift", tabindex: "0", role: "group", "aria-label": "Photographs, use arrow keys to move between them and Enter to open" });
+  const canvas = h("canvas", { class: "drift-canvas", "aria-hidden": "true" });
+  // Screen readers get a plain list of buttons; it is never drawn.
+  const names = h("ul", { class: "visually-hidden" });
+  field.append(canvas, names);
   stage.append(field);
+  const ctx = canvas.getContext("2d");
   const n = list.length;
   const R = 560 + Math.sqrt(n) * 52;
+  const cache = new Map();
+  const picture = (p, size) => {
+    const key = `${p.id}|${size}`;
+    let im = cache.get(key);
+    if (!im) {
+      im = new Image();
+      im.decoding = "async";
+      im.onload = () => { im.ok = true; wake(); };
+      im.src = p.src[size];
+      cache.set(key, im);
+    }
+    return im;
+  };
   const items = list.map((p) => {
     const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)];
-    // Transformed slabs never look "in view" to lazy loading, so load them now.
-    const el = h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p) }, img(p, p.featured ? "m" : "s", { loading: "eager" }));
+    const el = h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p),
+      onclick: () => openViewer(p.id) });
+    names.append(h("li", {}, el));
     const r = ratio(p), base = p.featured ? 300 : 200;
-    el.style.width = `${(r >= 1 ? base : base * r).toFixed(0)}px`;
-    el.style.height = `${(r >= 1 ? base / r : base).toFixed(0)}px`;
-    field.append(el);
     const z = p.featured ? -R * (0.35 + rnd(p, 3) * 0.3) : (rnd(p, 3) - 0.4) * 1.5 * R;
-    return { el, p, x: (ux - 0.5) * 2 * R, y: (uy - 0.5) * 1.1 * R, z, sx: 0, sy: 0, depth: 0, s: 0, z0: -1 };
+    return { el, p, w: r >= 1 ? base : base * r, h: r >= 1 ? base / r : base, x: (ux - 0.5) * 2 * R, y: (uy - 0.5) * 1.1 * R, z,
+      sx: 0, sy: 0, depth: 0, s: 0, small: picture(p, "s"), big: null };
   });
   // Centre the room on whatever is showing.
   const mx = items.reduce((s, it) => s + it.x, 0) / items.length, my = items.reduce((s, it) => s + it.y, 0) / items.length, mz = items.reduce((s, it) => s + it.z, 0) / items.length;
@@ -304,36 +324,65 @@ function renderDrift() {
   // Face the cover photograph.
   let theta = cover ? -Math.atan2(cover.x, -cover.z) : 0.2;
   let phi = -0.06, target = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400)), dist = target;
-  let W = 1, H = 1, F = 1, raf = 0, last = performance.now(), idleSince = performance.now(), vx = 0;
-  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
-  // Arrive from far away so the depth announces itself.
+  let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = performance.now(), idleSince = performance.now(), vx = 0;
+  let hover = null, focused = null, picked = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
   // Through the door you step in close; otherwise the room arrives from far away.
   if (!reduce.matches) dist = document.documentElement.classList.contains("from-door") && !renderDrift.done ? target * 0.45 : target * 2.8;
   renderDrift.done = true;
-  const size = () => { W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25; };
+  let lightCol = "#8ab8ff";
+  const readLight = () => { lightCol = getComputedStyle(document.documentElement).getPropertyValue("--light").trim() || lightCol; };
+  readLight();
+  const size = () => {
+    W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+  };
   size();
   const ro = new ResizeObserver(() => { size(); wake(); });
   ro.observe(field);
+  // Soft shadow, blurred once and stretched under every frame.
+  const shadow = document.createElement("canvas");
+  shadow.width = shadow.height = 64;
+  { const g = shadow.getContext("2d"); g.filter = "blur(9px)"; g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(16, 18, 32, 32); }
+  const order = items.slice();
+  let bigCount = 0;
   function draw() {
     const ct = Math.cos(theta), st = Math.sin(theta), cp = Math.cos(phi), sp = Math.sin(phi);
-    let order = false;
     for (const it of items) {
       const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
       const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
       const depth = z2 + dist;
       it.depth = depth;
-      if (depth < 60) { if (it.el.style.visibility !== "hidden") it.el.style.visibility = "hidden"; it.s = 0; continue; }
+      if (depth < 60) { it.s = 0; continue; }
       const s = F / depth;
       it.sx = W / 2 + x1 * s; it.sy = H / 2 + y1 * s; it.s = s;
-      const fog = Math.min(1, Math.max(0, (depth - dist * 0.55) / (dist * 1.5)));
-      const lit = it === hover || it === focused;
-      it.el.style.visibility = "visible";
-      it.el.style.transform = `translate3d(${it.sx.toFixed(1)}px, ${it.sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${s.toFixed(4)}) rotateY(${(-x1 / R * 16).toFixed(1)}deg)`;
-      it.el.style.opacity = lit ? "1" : (1 - fog * 0.82).toFixed(2);
-      const zi = Math.round(10000 - depth);
-      if (zi !== it.z0) { it.z0 = zi; order = true; }
+      it.turn = Math.cos((x1 / R) * 0.28);
+      it.fog = Math.min(1, Math.max(0, (depth - dist * 0.55) / (dist * 1.5)));
     }
-    if (order) for (const it of items) it.el.style.zIndex = String(it.z0);
+    // Far to near; whatever is picked, hovered or focused comes to the front.
+    const front = (it) => it === hover || it === focused || it === picked;
+    order.sort((a, b) => (front(a) - front(b)) || (b.depth - a.depth));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.imageSmoothingQuality = "high";
+    for (const it of order) {
+      if (!it.s) continue;
+      const w = it.w * it.s * it.turn, hh = it.h * it.s;
+      const x = it.sx - w / 2, y = it.sy - hh / 2;
+      if (x > W || y > H || x + w < 0 || y + hh < 0) continue;
+      const lit = it === hover || it === focused || it === picked;
+      ctx.globalAlpha = lit ? 1 : 1 - it.fog * 0.82;
+      ctx.drawImage(shadow, x - w * 0.35, y - hh * 0.2, w * 1.7, hh * 1.7);
+      // Big on screen: swap in the larger file, keeping only a handful decoded.
+      if (!it.big && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
+      const im = it.big?.ok ? it.big : it.small.ok ? it.small : null;
+      if (im) ctx.drawImage(im, x, y, w, hh);
+      else { ctx.fillStyle = it.p.avg || "#1a2326"; ctx.fillRect(x, y, w, hh); }
+      ctx.lineWidth = lit ? 3 : 1;
+      ctx.strokeStyle = lit ? lightCol : "rgba(255,255,255,0.08)";
+      ctx.strokeRect(x - (lit ? 1.5 : 0.5), y - (lit ? 1.5 : 0.5), w + (lit ? 3 : 1), hh + (lit ? 3 : 1));
+    }
+    ctx.globalAlpha = 1;
   }
   function tick(now) {
     raf = 0;
@@ -344,13 +393,25 @@ function renderDrift() {
     if (Math.abs(target - dist) > 1) moving = true;
     if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
     const idle = now - idleSince;
-    if (!reduce.matches && !dragging && !hover && !focused && idle > 2500 && idle < 22000) { theta += 0.03 * dt; moving = true; }
+    if (!reduce.matches && !dragging && !hover && !focused && !picked && idle > 2500 && idle < 22000) { theta += 0.03 * dt; moving = true; }
     draw();
     if ((moving || dragging) && !document.hidden) raf = requestAnimationFrame(tick);
   }
   function wake() { idleSince = performance.now(); if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
   wake();
-  // Pointer: a press that doesn't travel is a click on the slab under it.
+  // The frontmost frame under a point.
+  function hit(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    const px = cx - r.left, py = cy - r.top;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const it = order[i];
+      if (!it.s) continue;
+      const w = it.w * it.s * it.turn, hh = it.h * it.s;
+      if (Math.abs(px - it.sx) <= w / 2 && Math.abs(py - it.sy) <= hh / 2) return it;
+    }
+    return null;
+  }
+  // Pointer: a press that doesn't travel is a click on the frame under it.
   const touches = new Map(); let pinch0 = 0, target0 = target;
   field.addEventListener("pointerdown", (e) => {
     touches.set(e.pointerId, e);
@@ -365,8 +426,8 @@ function renderDrift() {
       moved = 99; wake(); return;
     }
     if (!dragging) {
-      const b = e.target.closest?.(".slab");
-      const nh = b ? items.find((it) => it.el === b) : null;
+      const nh = e.pointerType === "mouse" ? hit(e.clientX, e.clientY) : null;
+      field.classList.toggle("is-over", !!nh);
       if (nh !== hover) { hover = nh; wake(); }
       return;
     }
@@ -381,25 +442,28 @@ function renderDrift() {
     if (touches.size < 2) pinch0 = 0;
     if (touches.size) return;
     dragging = false; field.classList.remove("is-dragging");
-    if (moved <= 6 && e.type === "pointerup") {
-      const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".slab");
-      const it = b && items.find((x) => x.el === b);
-      if (it) select1(it.p, it.el);
-    }
     wake();
   };
+  // Open on click, not pointerup: a viewer opened on pointerup would receive
+  // the tap's click and close again.
+  field.addEventListener("click", (e) => {
+    if (e.target !== canvas || moved > 6) return;
+    const it = hit(e.clientX, e.clientY);
+    if (it) select1(it.p, it.el);
+  });
   field.addEventListener("pointerup", up);
   field.addEventListener("pointercancel", up);
-  field.addEventListener("pointerleave", () => { if (hover) { hover = null; wake(); } });
+  field.addEventListener("pointerleave", () => { field.classList.remove("is-over"); if (hover) { hover = null; wake(); } });
   field.addEventListener("wheel", (e) => {
     e.preventDefault();
     target = Math.max(R * 0.55, Math.min(R * 3.4, target * Math.exp(e.deltaY * 0.0012)));
     wake();
   }, { passive: false });
+  const onPick = (e) => { picked = items.find((it) => it.p.id === e.detail) || null; wake(); };
+  stage.addEventListener("pick", onPick);
   // Keyboard: one tab stop; arrows move to the nearest frame in that direction.
   function focusItem(it) {
     focused = it;
-    items.forEach((x) => x.el.classList.toggle("is-focused", x === it));
     if (it) {
       $("#announce").textContent = ariaName(it.p);
       const want = -Math.atan2(it.x, -it.z);
@@ -408,16 +472,18 @@ function renderDrift() {
     }
     wake();
   }
-  field.addEventListener("focus", () => { if (!focused) focusItem(cover); });
+  field.addEventListener("focus", (e) => { if (e.target === field && !focused && field.matches(":focus-visible")) focusItem(cover); });
   field.addEventListener("blur", () => focusItem(null));
   field.addEventListener("keydown", (e) => {
+    if (e.target !== field) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key === "Enter" && focused) { e.preventDefault(); openViewer(focused.p.id); return; }
     if (e.key === "+" || e.key === "=") { target = Math.max(R * 0.55, target * 0.8); wake(); return; }
     if (e.key === "-") { target = Math.min(R * 3.4, target * 1.25); wake(); return; }
     const d = dirs[e.key];
-    if (!d || !focused) return;
+    if (!d) return;
     e.preventDefault();
+    if (!focused) { focusItem(cover); return; }
     let best = null, bs = Infinity;
     for (const it of items) {
       if (it === focused || !it.s) continue;
@@ -430,8 +496,18 @@ function renderDrift() {
     if (best) focusItem(best);
   });
   const onVis = () => { if (!document.hidden) wake(); };
+  const onKelvin = () => { readLight(); wake(); };
   document.addEventListener("visibilitychange", onVis);
-  return () => { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+  window.addEventListener("kelvin", onKelvin);
+  return () => {
+    cancelAnimationFrame(raf); ro.disconnect();
+    document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener("kelvin", onKelvin);
+    stage.removeEventListener("pick", onPick);
+    for (const im of cache.values()) { im.onload = null; im.src = ""; }
+    cache.clear();
+    canvas.width = canvas.height = 0;
+  };
 }
 
 // ---------- view: index (a light table) ----------
@@ -931,7 +1007,7 @@ document.addEventListener("keydown", (e) => {
   const n = Number(e.key);
   if (n >= 1 && n <= VIEWS.length) go(() => { state.view = VIEWS[n - 1]; });
 });
-stage.addEventListener("click", (e) => { if (!peek.hidden && !e.target.closest("button")) hidePeek(); });
+stage.addEventListener("click", (e) => { if (!peek.hidden && !e.target.closest("button, .drift")) hidePeek(); });
 // On phones the dial lives in the filters drawer, so the stage keeps its height.
 const mqPhone = window.matchMedia("(max-width: 900px)");
 function placeDial() {

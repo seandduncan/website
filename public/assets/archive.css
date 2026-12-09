@@ -242,22 +242,8 @@
   pointer-events: none;
 }
 .drift:focus-visible { box-shadow: inset 0 0 0 2px rgb(var(--light-rgb) / 0.5); }
-.slab {
-  position: absolute;
-  left: 0;
-  top: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  overflow: hidden;
-  cursor: pointer;
-  visibility: hidden;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 14px 40px rgb(0 0 0 / 0.45);
-}
-.slab img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.slab.is-focused, .slab.is-picked { box-shadow: 0 0 0 3px var(--light), 0 14px 40px rgb(0 0 0 / 0.45); }
-@media (hover: hover) { .slab:hover { box-shadow: 0 0 0 2px var(--light), 0 14px 40px rgb(0 0 0 / 0.45); } }
+.drift-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.drift.is-over { cursor: pointer; }
 
 /* index: a light table */
 .lighttable {
