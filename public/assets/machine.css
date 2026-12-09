@@ -1,53 +1,71 @@
 /* seanduncan.dev: shared system.
    Colour comes from one place: machine.js mixes a palette from the white
-   balance dial and writes --*-rgb triplets onto :root. */
+   balance dial and writes --*-rgb triplets onto :root (values below are the
+   3200K defaults for the first paint). Use them as rgb(var(--x-rgb) / a).
+
+   Palette:   --bg --bg2 --ink --ink2 --light
+   Materials (painted surfaces under the same camera):
+              --steel-hi (bevel, tab)  --steel (sign frame)  --steel2 (cap, flap top)
+              --steel3 (plate, flap bottom)  --void (deepest recess, board)
+              --screen (dark LCD glass)  --surround (photo surround, near-neutral)
+              --sign-ink (ink on lit faces)  --flap-ink (split-flap characters)
+   Numbers:   --exposure (0.55-1, scene brightness)  --warmth (0 at 2700K, 1 at 7000K) */
 
 :root {
-  --bg-rgb: 3 9 15;
-  --bg2-rgb: 9 22 33;
-  --ink-rgb: 214 237 252;
-  --ink2-rgb: 140 178 201;
-  --light-rgb: 140 210 255;
-  --accent-rgb: 96 196 255;
-  --tint-rgb: 132 192 255;
-  --warmth: 0.1;
+  --bg-rgb: 4 22 37;
+  --bg2-rgb: 10 39 57;
+  --ink-rgb: 216 241 251;
+  --ink2-rgb: 140 186 208;
+  --light-rgb: 128 212 248;
+  --steel-hi-rgb: 81 106 124;
+  --steel-rgb: 51 73 89;
+  --steel2-rgb: 23 43 56;
+  --steel3-rgb: 11 31 44;
+  --void-rgb: 2 18 30;
+  --screen-rgb: 3 24 38;
+  --surround-rgb: 12 16 19;
+  --sign-ink-rgb: 0 13 30;
+  --flap-ink-rgb: 232 240 237;
+  --exposure: 1;
+  --warmth: 0.116;
 
   --bg: rgb(var(--bg-rgb));
   --bg2: rgb(var(--bg2-rgb));
   --ink: rgb(var(--ink-rgb));
   --ink2: rgb(var(--ink2-rgb));
   --light: rgb(var(--light-rgb));
-  --accent: rgb(var(--accent-rgb));
   --line: rgb(var(--ink-rgb) / 0.13);
   --line-strong: rgb(var(--ink-rgb) / 0.26);
-  --glass: rgb(var(--bg2-rgb) / 0.72);
-  --sign-ink: #06121a;
+  --steel: rgb(var(--steel-rgb));
+  --surround: rgb(var(--surround-rgb));
+  --sign-ink: rgb(var(--sign-ink-rgb));
+  --flap-ink: rgb(var(--flap-ink-rgb));
 
   --sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --wide: "wdth" 125;
   --narrow: "wdth" 70;
 
+  --t-2xs: 11px;
   --t-xs: 0.75rem;
   --t-s: 0.875rem;
   --t-m: 1rem;
   --t-l: 1.3125rem;
-  --t-xl: 2.25rem;
 
   --gutter: clamp(16px, 3vw, 36px);
-  --r-0: 0;
   --r-1: 2px;
-  --r-2: 4px;
-  --r-s: 2px;
-  --r-m: 2px;
-  --dur-1: 120ms;
-  --dur-2: 240ms;
-  --dur-3: 700ms;
+
+  /* Motion. machine.DUR carries the same numbers for scripts. */
+  --dur-1: 120ms;   /* hover, press */
+  --dur-2: 240ms;   /* small moves, fades (0.2-0.45s) */
+  --dur-3: 700ms;   /* scene moves, the auto-WB hunt (0.5-0.9s) */
+  --dur-4: 1600ms;  /* ambient and scene fades */
   --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4); /* blowouts */
   color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); overflow-x: clip; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -59,20 +77,31 @@ body {
   font-variation-settings: "wdth" 100;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
-  transition: background-color 0.2s linear, color 0.2s linear;
+  overflow-x: clip; /* no scroll container, so sticky still works */
+  transition: background-color var(--dur-2) linear, color var(--dur-2) linear;
 }
 
-/* Film grain, static. */
+/* Film grain. On fine pointers it runs at 12fps (four offsets of one tile,
+   moved on the compositor); on touch it holds still to save battery. */
 body::after {
   content: "";
   position: fixed;
-  inset: 0;
+  inset: -64px;
   pointer-events: none;
   z-index: 1000;
-  opacity: 0.06;
-  mix-blend-mode: overlay;
+  opacity: 0.18;
+  mix-blend-mode: soft-light;
   background-size: 180px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body::after { animation: grain 333ms steps(1, end) infinite; }
+}
+@keyframes grain {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-37px, 23px); }
+  50% { transform: translate(29px, -41px); }
+  75% { transform: translate(-13px, -19px); }
 }
 
 img { display: block; max-width: 100%; }
@@ -83,7 +112,7 @@ button, input, select { font: inherit; color: inherit; }
 :focus-visible {
   outline: 2px solid var(--light);
   outline-offset: 3px;
-  border-radius: 3px;
+  border-radius: var(--r-1);
 }
 
 .visually-hidden {
@@ -102,7 +131,7 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--light);
   color: var(--sign-ink);
   padding: 8px 12px;
-  border-radius: var(--r-s);
+  border-radius: var(--r-1);
   text-decoration: none;
 }
 .skip:focus { top: 12px; }
@@ -152,21 +181,45 @@ button, input, select { font: inherit; color: inherit; }
   border-color: var(--light);
   box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55);
 }
+.route-stop:last-child { padding-right: 0; }
+/* Phones: the whole line fits a 360px screen with no sideways scroll. */
+@media (max-width: 640px) {
+  .route-stop { padding-right: 8px; }
+  .route-stop + .route-stop { padding-left: 16px; }
+  .route-stop + .route-stop::before { width: 10px; }
+}
+@media (max-width: 430px) {
+  .route { font-size: 13px; }
+  .route-stop { gap: 6px; }
+  .route-stop + .route-stop { padding-left: 14px; }
+  .route-stop + .route-stop::before { width: 8px; }
+  .route-count { display: none; }
+}
 
 /* ---------- White balance dial: a camera's WB ruler ---------- */
+/* The whole box is the handle (machine.js reads the value from x), so it is
+   at least 48px tall and never scrolls or selects under a finger. */
 .kelvin {
   display: inline-grid;
   grid-template-columns: 180px auto;
   grid-template-rows: 22px 14px;
   align-items: center;
   column-gap: 10px;
+  min-height: 48px;
   padding: 6px 10px 6px 12px;
   border-radius: var(--r-1);
   background: rgb(var(--bg-rgb) / 0.72);
   border: 1px solid var(--line);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+  cursor: ew-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
+.kelvin.is-dragging .kelvin-scale { stroke: var(--ink); }
 .kelvin-scale {
   grid-column: 1;
   grid-row: 1;
@@ -177,6 +230,7 @@ button, input, select { font: inherit; color: inherit; }
   stroke-width: 1;
   stroke-linecap: square;
   overflow: visible;
+  transition: stroke var(--dur-1);
 }
 .kelvin input {
   grid-column: 1;
@@ -189,8 +243,8 @@ button, input, select { font: inherit; color: inherit; }
   background: transparent;
   cursor: ew-resize;
 }
-.kelvin input::-webkit-slider-runnable-track { height: 3px; background: var(--track, linear-gradient(90deg, #8ab8ff, #a4e8e1, #e8f3ef, #ffe0b0, #ffad55)); }
-.kelvin input::-moz-range-track { height: 3px; background: var(--track, linear-gradient(90deg, #8ab8ff, #a4e8e1, #e8f3ef, #ffe0b0, #ffad55)); }
+.kelvin input::-webkit-slider-runnable-track { height: 3px; background: var(--track, linear-gradient(90deg, #7b98ff, #80d4f8, #dcf5e4, #ffdcaa, #ffad55)); }
+.kelvin input::-moz-range-track { height: 3px; background: var(--track, linear-gradient(90deg, #7b98ff, #80d4f8, #dcf5e4, #ffdcaa, #ffad55)); }
 .kelvin input::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 3px;
@@ -210,10 +264,15 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
 }
 .kelvin input:focus-visible { outline-offset: 4px; }
+/* Touch: a tall input too, for assistive tech that hit-tests the control. */
+@media (pointer: coarse) {
+  .kelvin { min-height: 50px; }
+  .kelvin input { height: 44px; margin: -15px 0; }
+}
 .kelvin output {
   grid-column: 2;
   grid-row: 1 / 3;
-  font-size: 11px;
+  font-size: var(--t-2xs);
   font-variant-numeric: tabular-nums;
   font-variation-settings: var(--narrow);
   letter-spacing: 0.06em;
@@ -267,10 +326,32 @@ button, input, select { font: inherit; color: inherit; }
 .icon-btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
 .icon-btn svg { width: 18px; height: 18px; }
 
+/* Chip: a filter tag, removable or tappable. One style everywhere (archive bar, viewer). */
+.chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--r-1);
+  border: 1px solid rgb(var(--light-rgb) / 0.5);
+  background: rgb(var(--light-rgb) / 0.08);
+  color: var(--ink);
+  font-size: var(--t-xs);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--dur-1), background-color var(--dur-1);
+}
+.chip:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.14); }
+.chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; opacity: 0.75; }
+
 /* ---------- Page transitions (where supported) ---------- */
 @view-transition { navigation: auto; }
-::view-transition-old(root) { animation: 360ms var(--ease) both walk-out; }
-::view-transition-new(root) { animation: 520ms var(--ease) both walk-in; }
+::view-transition-old(root) { animation: var(--dur-2) var(--ease-in) both walk-out; }
+::view-transition-new(root) { animation: var(--dur-3) var(--ease) both walk-in; }
 @keyframes walk-out { to { opacity: 0; transform: scale(1.06); filter: blur(6px) brightness(1.4); } }
 @keyframes walk-in { from { opacity: 0; transform: scale(0.97); filter: brightness(1.6); } }
 

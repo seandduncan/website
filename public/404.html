@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>lost | sean duncan</title>
-  <meta name="theme-color" content="#081a1f">
+  <meta name="theme-color" content="#041625">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,12 +12,53 @@
   <script src="/assets/machine.js"></script>
   <link rel="stylesheet" href="/assets/machine.css">
   <style>
-    body { display: grid; grid-template-rows: auto 1fr; min-height: 100svh; background: radial-gradient(ellipse 60% 50% at 50% 55%, rgb(var(--light-rgb) / 0.12), transparent 70%), var(--bg); }
+    body {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      min-height: 100svh;
+      background:
+        radial-gradient(ellipse 60% 50% at 50% 55%, rgb(var(--light-rgb) / calc(0.14 * var(--exposure))), transparent 70%),
+        var(--bg);
+    }
     header { padding: 12px var(--gutter); }
     main { display: grid; place-items: center; padding: 24px var(--gutter) 15vh; }
-    .board { display: inline-flex; gap: 3px; padding: 14px 16px; background: color-mix(in srgb, var(--bg) 45%, black); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 30px 80px rgb(0 0 0 / 0.4); }
-    .flap { position: relative; display: inline-grid; place-items: center; width: 0.82em; height: 1.4em; font-size: clamp(18px, 5vw, 34px); font-weight: 600; font-variation-settings: var(--narrow); color: #f1efe6; background: linear-gradient(180deg, #1b1f22 0 50%, #15181a 50%); }
-    .flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #000; }
+
+    /* A departures board: steel housing, split flaps, the platform number on the right. */
+    .board {
+      --flap: clamp(16px, 4.2vw, 34px);
+      display: flex;
+      align-items: stretch;
+      gap: 0.6em;
+      margin: 0;
+      padding: 14px 16px;
+      font-size: var(--flap);
+      font-weight: 600;
+      line-height: 1;
+      background: rgb(var(--void-rgb));
+      box-shadow:
+        inset 0 0 0 1px rgb(var(--steel-rgb) / 0.6),
+        inset 0 1px rgb(var(--steel-hi-rgb) / 0.5),
+        0 30px 80px rgb(0 0 0 / 0.45);
+    }
+    .cells { display: flex; gap: 3px; }
+    .platform { padding-left: 0.6em; border-left: 1px solid rgb(var(--steel-rgb)); }
+    /* Tiles 0.9em of the board wide so W and M fit even in the fallback font. */
+    .flap {
+      position: relative;
+      display: inline-grid;
+      place-items: center;
+      font-size: 0.9em;               /* glyph = 0.62 x flap height */
+      width: 1em;                     /* = 0.9em of the board */
+      height: calc(1em / 0.62);
+      border-radius: 0;
+      font-variation-settings: var(--narrow);
+      font-variant-numeric: tabular-nums;
+      color: var(--flap-ink);
+      background: linear-gradient(180deg, rgb(var(--steel2-rgb)) 0 50%, rgb(var(--steel3-rgb)) 50%);
+      overflow: hidden;
+    }
+    .flap::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgb(var(--void-rgb)); }
+    .platform .flap { color: var(--light); }
   </style>
 </head>
 <body>
@@ -29,7 +70,36 @@
     </nav>
   </header>
   <main>
-    <h1 class="board" aria-label="wrong platform"><span class="flap" aria-hidden="true">W</span><span class="flap" aria-hidden="true">R</span><span class="flap" aria-hidden="true">O</span><span class="flap" aria-hidden="true">N</span><span class="flap" aria-hidden="true">G</span><span class="flap" aria-hidden="true">&nbsp;</span><span class="flap" aria-hidden="true">P</span><span class="flap" aria-hidden="true">L</span><span class="flap" aria-hidden="true">A</span><span class="flap" aria-hidden="true">T</span><span class="flap" aria-hidden="true">F</span><span class="flap" aria-hidden="true">O</span><span class="flap" aria-hidden="true">R</span><span class="flap" aria-hidden="true">M</span></h1>
+    <h1 class="board" aria-label="Wrong platform"><span class="cells" aria-hidden="true" data-text="WRONG PLATFORM"></span><span class="cells platform" aria-hidden="true" data-text="04"></span></h1>
   </main>
+  <script>
+    // Build the flaps, then let them clatter into place once (not under reduced motion).
+    (() => {
+      const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const step = (window.machine && machine.DUR[1] / 2) || 60;
+      let i = 0;
+      for (const row of document.querySelectorAll(".cells")) {
+        for (const ch of row.dataset.text) {
+          const f = document.createElement("span");
+          f.className = "flap";
+          f.textContent = ch === " " ? " " : ch;
+          row.append(f);
+          if (still || ch === " ") { i++; continue; }
+          let n = 3 + ((i * 7) % 6);
+          const start = performance.now() + i * 35;
+          f.textContent = CHARS[(i * 11) % CHARS.length];
+          const tick = (now) => {
+            if (now < start) return requestAnimationFrame(tick);
+            if (n-- <= 0) { f.textContent = ch; return; }
+            f.textContent = CHARS[(Math.random() * CHARS.length) | 0];
+            setTimeout(() => requestAnimationFrame(tick), step);
+          };
+          requestAnimationFrame(tick);
+          i++;
+        }
+      }
+    })();
+  </script>
 </body>
 </html>

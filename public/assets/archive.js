@@ -19,51 +19,66 @@ const h = (tag, attrs = {}, ...kids) => {
 const icon = (d) => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = d; return s; };
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarse = window.matchMedia("(pointer: coarse)");
+const mqPhone = window.matchMedia("(max-width: 900px)");
+const mqNarrow = window.matchMedia("(max-width: 430px)");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const lc = (s) => String(s ?? "").toLowerCase();
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const mon = (i) => lc(MONTHS[i]).slice(0, 3);
+const plural = (n) => `${n} photograph${n === 1 ? "" : "s"}`;
+const BW = "b&w";
+// Colour families as swatches. Black-and-white frames are one family of their own.
 const FAMILY = {
-  Red: "#c4544a", Orange: "#d98b4a", Yellow: "#dbc261", Green: "#6f9a6a", Cyan: "#5fb3bd",
-  Blue: "#2e6590", Purple: "#7a68a8", Pink: "#c98aa6", Grey: "#9aa5a8", Black: "#1d2326", White: "#f4f6f6",
+  [BW]: "linear-gradient(135deg, #0d0d0d 0 50%, #ededed 50% 100%)",
+  red: "#c4544a", orange: "#d98b4a", yellow: "#dbc261", green: "#6f9a6a", cyan: "#5fb3bd",
+  blue: "#2e6590", purple: "#7a68a8", pink: "#c98aa6", grey: "#9aa5a8", black: "#1d2326", white: "#f4f6f6",
 };
 const VIEWS = ["drift", "index", "constellation", "spectrum", "timeline", "departures"];
 // URL names match what the buttons say; the internal names still work.
 const URL_NAME = { drift: "drift", index: "index", constellation: "similar", spectrum: "colour", timeline: "time", departures: "log" };
-const FROM_URL = { ...Object.fromEntries(Object.entries(URL_NAME).map(([k, v]) => [v, k])), places: "departures", ...Object.fromEntries(VIEWS.map((v) => [v, v])) };
-const lc = (s) => String(s).toLowerCase();
+const FROM_URL = { ...Object.fromEntries(Object.entries(URL_NAME).map(([k, v]) => [v, k])), places: "departures", days: "departures", color: "spectrum", ...Object.fromEntries(VIEWS.map((v) => [v, v])) };
+
+// ---------- what a photograph is ----------
+const isFilm = (p) => !!p.scanned || lc(p.medium) === "film";
+const family = (p) => { const f = lc(p.family); return f === "black and white" || lc(p.tone) === BW ? BW : f; };
+const neutral = (p) => [BW, "grey", "black", "white"].includes(family(p));
 
 // ---------- facets: only what the photographs really carry ----------
-const SHAPES = { Landscape: '<rect x="3" y="7" width="18" height="10"/>', Portrait: '<rect x="7" y="3" width="10" height="18"/>', Square: '<rect x="5" y="5" width="14" height="14"/>' };
+const SHAPES = { landscape: '<rect x="3" y="7" width="18" height="10"/>', portrait: '<rect x="7" y="3" width="10" height="18"/>', square: '<rect x="5" y="5" width="14" height="14"/>' };
 const FACETS = [
-  { key: "year", label: "year", get: (p) => (p.year ? [String(p.year)] : []), order: (a, b) => b.value - a.value },
-  { key: "time", label: "light", get: (p) => (p.time ? [p.time] : []), fixed: ["day", "evening", "night"] },
-  { key: "colour", label: "colour", get: (p) => (p.family ? [p.family] : []), fixed: Object.keys(FAMILY), swatch: true },
-  { key: "shape", label: "shape", get: (p) => (p.orientation ? [p.orientation] : []), fixed: ["Landscape", "Portrait", "Square"], glyph: true },
+  // A film frame's date is the day it was scanned, so it has no year of its own.
+  { key: "year", label: "year", get: (p) => (p.year && !isFilm(p) ? [String(p.year)] : []), order: (a, b) => b.value - a.value },
+  { key: "light", label: "light", get: (p) => (p.time && !isFilm(p) ? [lc(p.time)] : []), fixed: ["day", "evening", "night"] },
+  { key: "colour", label: "colour", get: (p) => (p.family ? [family(p)] : []), fixed: Object.keys(FAMILY), swatch: true },
+  { key: "shape", label: "shape", get: (p) => (p.orientation ? [lc(p.orientation)] : []), fixed: Object.keys(SHAPES), glyph: true },
   { key: "medium", label: "medium", get: (p) => (p.medium ? [lc(p.medium)] : []) },
   { key: "camera", label: "camera", get: (p) => (p.camera ? [lc(p.camera)] : []) },
-  { key: "place", label: "place", get: (p) => (p.place ? [p.place] : []) },
-  { key: "series", label: "series", get: (p) => (p.series ? [p.series] : []) },
-  { key: "tag", label: "tags", get: (p) => p.tags || [] },
-  { key: "tone", label: "tone", get: (p) => (p.tone ? [lc(p.tone)] : []) },
+  { key: "place", label: "place", get: (p) => (p.place ? [lc(p.place)] : []) },
+  { key: "series", label: "series", get: (p) => (p.series ? [lc(p.series)] : []) },
+  { key: "tag", label: "tags", get: (p) => (p.tags || []).map(lc) },
 ];
-const OPEN = new Set(["year", "time", "colour", "medium", "place"]);
+const OPEN = new Set(["year", "light", "colour", "medium", "place"]);
+const LEGACY = { light: ["time"] };
 
 const state = {
   q: "", view: "drift", sort: "selected", month: null, day: null, photo: null,
   sel: Object.fromEntries(FACETS.map((f) => [f.key, new Set()])),
 };
 const SORTS = ["selected", "newest", "oldest", "colour"];
-let all = [], list = [], byId = new Map();
+let all = [], list = [], byId = new Map(), rank = new Map();
 const facetOpen = {}, facetMore = {};
 
-// ---------- URL ----------
+// ---------- URL: lower case, typeable by hand ----------
 function readURL() {
   const u = new URLSearchParams(location.search);
   state.q = u.get("q") || "";
-  state.view = FROM_URL[u.get("view")] || "drift";
-  state.sort = SORTS.includes(u.get("sort")) ? u.get("sort") : "selected";
+  state.view = FROM_URL[lc(u.get("view"))] || "drift";
+  state.sort = SORTS.includes(lc(u.get("sort"))) ? lc(u.get("sort")) : "selected";
   state.month = /^\d{4}-\d{2}$/.test(u.get("month") || "") ? u.get("month") : null;
   state.day = /^\d{4}-\d{2}-\d{2}$/.test(u.get("day") || "") ? u.get("day") : null;
   state.photo = u.get("photo");
-  for (const f of FACETS) state.sel[f.key] = new Set(u.getAll(f.key));
+  for (const f of FACETS) state.sel[f.key] = new Set([f.key, ...(LEGACY[f.key] || [])].flatMap((k) => u.getAll(k)).map(lc));
+  if (u.get("color")) u.getAll("color").forEach((v) => state.sel.colour.add(lc(v)));
 }
 function urlFor() {
   const u = new URLSearchParams();
@@ -77,38 +92,51 @@ function urlFor() {
   const qs = u.toString();
   return qs ? `?${qs}` : location.pathname;
 }
-const writeURL = () => history.replaceState(history.state, "", urlFor());
+const here = () => location.pathname + location.search;
+const writeURL = () => { if (urlFor() !== here() && urlFor() !== location.search) history.replaceState(history.state, "", urlFor()); };
 // Moves between views and drill-downs are places you can go Back to.
-const pushURL = () => { if (urlFor() !== location.pathname + location.search) history.pushState(null, "", urlFor()); };
-function go(mutate) { mutate(); pushURL(); update(); }
+const pushURL = () => { if (urlFor() !== here() && urlFor() !== location.search) history.pushState(null, "", urlFor()); };
+function go(mutate, { drill = false } = {}) {
+  const view = state.view;
+  mutate(); pushURL(); update();
+  // A new place starts at its top, with the station line and the filter in sight.
+  if (drill || state.view !== view) {
+    window.scrollTo(0, 0);
+    if (drill) stage.focus({ preventScroll: true });
+  }
+}
 
 // ---------- data ----------
 const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const SEASON = (m) => (m ? ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"][m - 1] : "");
+// Words a visitor might type that the data doesn't carry literally.
+const SYNONYMS = { [BW]: "b&w bw mono monochrome black white", colour: "colour color", evening: "evening dusk twilight", night: "night dark", day: "day daylight", film: "film analogue analog scan" };
 function prepare(p) {
   p._values = Object.fromEntries(FACETS.map((f) => [f.key, f.get(p)]));
-  p._month = p.year && p.month ? `${p.year}-${String(p.month).padStart(2, "0")}` : null;
-  p._day = p.date ? p.date.slice(0, 10) : null;
+  p._month = !isFilm(p) && p.year && p.month ? `${p.year}-${String(p.month).padStart(2, "0")}` : null;
+  p._day = !isFilm(p) && p.date ? p.date.slice(0, 10) : null;
+  const tone = lc(p.tone) === BW || family(p) === BW ? BW : "colour";
   p._text = norm([p.title, p.caption, p.alt, p.place, p.country, p.series, ...(p.tags || []), p.camera, p.frame,
-    p.year, p.month ? MONTHS[p.month - 1] : "", SEASON(p.month), p.family, p.medium, p.tone, p.orientation, p.time].filter(Boolean).join(" "));
+    isFilm(p) ? "" : p.year, p.month ? MONTHS[p.month - 1] : "", SEASON(p.month), family(p), p.medium, SYNONYMS[tone],
+    isFilm(p) ? SYNONYMS.film : "", p.orientation, p.time, SYNONYMS[lc(p.time)]].filter(Boolean).join(" "));
   let hash = 2166136261;
   for (const c of p.id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0;
   p._hash = hash;
   return p;
 }
 const rnd = (p, salt) => (((p._hash ^ Math.imul(salt, 2654435761)) >>> 0) % 10000) / 10000;
-const neutral = (p) => ["Grey", "Black", "White"].includes(p.family);
 const colourKey = (p) => (neutral(p) ? 1000 + (1 - (p.light || 0)) * 100 : ((p.hue || 0) + 345) % 360);
 const dist = (a, b) => (a.xy && b.xy ? Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) : 0.5);
 
-// A sequence that reads like an edit: start at the cover, then step to a frame
-// that is related but not repetitive, never two of the same shape three times running.
-function sequence(arr) {
-  if (arr.length < 3) return arr.slice();
+// A sequence that reads like an edit: step to a frame that is related but not
+// repetitive, never the same shape three times running.
+function sequence(arr, from) {
+  if (!arr.length) return [];
+  if (arr.length < 3 && !from) return arr.slice();
   const left = new Set(arr);
-  let cur = arr.find((p) => p.cover) || arr.find((p) => p.featured) || arr[0];
-  const out = [cur];
-  left.delete(cur);
+  let cur = from || arr.find((p) => p.cover) || arr.find((p) => p.featured) || arr[0];
+  const out = [];
+  if (!from) { out.push(cur); left.delete(cur); }
   while (left.size) {
     const cands = [...left];
     const ds = cands.map((p) => dist(cur, p)).sort((a, b) => a - b);
@@ -118,17 +146,34 @@ function sequence(arr) {
     for (const p of cands) {
       let s = Math.abs(dist(cur, p) - target);
       if (last2.length === 2 && last2[0] === last2[1] && p.orientation === last2[0]) s += 0.3;
-      if (p.featured) s -= 0.08;
       if (s < bestScore) { bestScore = s; best = p; }
     }
     out.push(best); left.delete(best); cur = best;
   }
   return out;
 }
+// "selected": the edit Sean chose, in his order, then everything else as a sequence.
+function selectedOrder(arr) {
+  const feat = arr.filter((p) => p.featured);
+  const f = feat.some((p) => p.seq != null) ? feat.sort((a, b) => (a.seq ?? 99) - (b.seq ?? 99)) : sequence(feat);
+  return f.concat(sequence(arr.filter((p) => !p.featured), f.at(-1)));
+}
+// Two frames of one run never play back to back.
+function spaceBursts(arr) {
+  const out = arr.slice();
+  for (let i = 1; i < out.length; i++) {
+    if (!out[i].burst || out[i].burst !== out[i - 1].burst) continue;
+    const j = out.findIndex((q, k) => k > i && q.burst !== out[i].burst && (!out[k + 1] || out[k + 1].burst !== out[i].burst));
+    if (j > 0) [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function matchesText(p) {
   const words = norm(state.q).split(/\s+/).filter(Boolean);
-  return words.every((w) => p._text.split(/[\s,./()-]+/).some((t) => t.startsWith(w)) || p._text.includes(w));
+  if (!words.length) return true;
+  const toks = p._text.split(/[\s,./()-]+/);
+  return words.every((w) => toks.some((t) => t.startsWith(w)) || p._text.includes(w));
 }
 function matches(p, skip) {
   if (state.month && skip !== "month" && p._month !== state.month) return false;
@@ -141,10 +186,12 @@ function matches(p, skip) {
   return true;
 }
 function sortList(arr) {
-  if (state.sort === "selected") return sequence(arr);
+  if (state.sort === "selected") return selectedOrder(arr);
+  // Film dates are scan dates, so film goes to the end of a date sort.
+  const d = (p) => (isFilm(p) ? "" : String(p.date || ""));
   const by = {
-    newest: (a, b) => String(b.date || "").localeCompare(String(a.date || "")),
-    oldest: (a, b) => String(a.date || "9999").localeCompare(String(b.date || "9999")),
+    newest: (a, b) => isFilm(a) - isFilm(b) || d(b).localeCompare(d(a)),
+    oldest: (a, b) => isFilm(a) - isFilm(b) || d(a).localeCompare(d(b)),
     colour: (a, b) => colourKey(a) - colourKey(b),
   }[state.sort];
   return arr.sort(by);
@@ -155,25 +202,27 @@ const listSkipping = (key) => all.filter((p) => matchesText(p) && matches(p, key
 function compute() {
   const hits = all.filter(matchesText);
   list = sortList(hits.filter((p) => matches(p)));
+  rank = new Map();
+  if (state.sort === "selected") list.filter((p) => p.featured).forEach((p, i) => rank.set(p.id, i + 1));
   return hits;
 }
 
 // ---------- words for a photograph ----------
-const shortDate = (p) => {
-  if (!p.date) return "";
-  const d = new Date(p.date);
-  return Number.isNaN(+d) ? "" : `${d.getDate()} ${lc(MONTHS[d.getMonth()]).slice(0, 3)} ${d.getFullYear()}`;
-};
-const clock = (p) => (p.date && p.date.length >= 16 && lc(p.medium || "") !== "film" ? p.date.slice(11, 16) : "");
-const label = (p) => p.title || p.place || shortDate(p) || lc(p.frame || "photograph");
-const altText = (p) => p.alt || p.title || ["Photograph", p.place, shortDate(p), p.time].filter(Boolean).join(", ");
-const ariaName = (p) => [label(p), p.time, p.frame].filter(Boolean).join(", ");
+const dayWords = (iso, pad) => { const [y, m, d] = iso.split("-").map(Number); return `${pad ? String(d).padStart(2, "0") : d} ${mon(m - 1)} ${y}`; };
+const shortDate = (p) => (p.date && !isFilm(p) ? dayWords(p.date.slice(0, 10)) : "");
+const scanWords = (p) => (p.date ? `scanned ${mon(Number(p.date.slice(5, 7)) - 1)} ${p.date.slice(0, 4)}` : "scanned");
+const clock = (p) => (p.date && p.date.length >= 16 && !isFilm(p) ? p.date.slice(11, 16) : "");
+const label = (p) => p.title || p.place || (isFilm(p) ? "film" : shortDate(p)) || lc(p.frame || "photograph");
+const altText = (p) => p.alt || p.title || [p.place, isFilm(p) ? "film" : shortDate(p), p.time].filter(Boolean).join(", ") || "photograph";
+// What a screen reader hears for a frame: what it shows if written, else when and in what light.
+const ariaName = (p) => (p.alt ? cap(p.alt) : [label(p), clock(p), p.time].filter(Boolean).join(", "));
 const ratio = (p) => (p.w && p.h ? p.w / p.h : 1.5);
+const focusPos = (p) => (Array.isArray(p.focus) ? `${(p.focus[0] * 100).toFixed(1)}% ${(p.focus[1] * 100).toFixed(1)}%` : "50% 50%");
 function img(p, size = "s", extra = {}) {
   return h("img", {
     src: p.src[size] || p.src.s, alt: "", loading: "lazy", decoding: "async",
     width: p.thumb ? p.thumb[0] : 480, height: p.thumb ? p.thumb[1] : 320,
-    style: `background-color:${p.avg || "transparent"}`, draggable: "false", ...extra,
+    style: `background-color:${p.avg || "transparent"};object-position:${focusPos(p)}`, draggable: "false", ...extra,
   });
 }
 
@@ -200,16 +249,17 @@ function renderFacets(hits) {
     const det = h("details", { class: "facet", open, ontoggle: (e) => (facetOpen[f.key] = e.target.open) },
       h("summary", {}, h("span", { text: f.label }), sel.size ? h("span", { class: "badge", text: String(sel.size) }) : null));
     const ul = h("ul", { class: f.swatch ? "facet-list swatches" : f.glyph ? "facet-list glyphs" : "facet-list" });
+    const width = String(Math.max(...values.map((v) => counts.get(v) || 0), 0)).length;
     for (const v of shown) {
       const n = counts.get(v) || 0;
       const id = `f-${f.key}-${String(v).replace(/[^a-z0-9]+/gi, "-")}`;
-      const name = `${lc(v)}, ${n} photograph${n === 1 ? "" : "s"}`;
+      const name = `${cap(v === BW ? "black & white" : v)}, ${plural(n)}`;
       const input = h("input", { type: "checkbox", id, checked: sel.has(v), disabled: !n && !sel.has(v), "aria-label": f.swatch || f.glyph ? name : null,
         onchange: (e) => { e.target.checked ? sel.add(v) : sel.delete(v); update(); } });
       let lab;
-      if (f.swatch) lab = h("label", { for: id, title: name }, h("span", { class: "swatch", style: `background:${FAMILY[v]}` }));
-      else if (f.glyph) lab = h("label", { for: id, title: name }, icon(SHAPES[v]), h("span", { class: "facet-count", text: String(n) }));
-      else lab = h("label", { for: id }, h("span", { class: "facet-value", text: v }), h("span", { class: "facet-count", text: String(n) }));
+      if (f.swatch) lab = h("label", { for: id, title: `${v}, ${n}` }, h("span", { class: "swatch", style: `background:${FAMILY[v]}` }));
+      else if (f.glyph) lab = h("label", { for: id, title: `${v}, ${n}` }, icon(SHAPES[v]), h("span", { class: "facet-count", text: String(n) }));
+      else lab = h("label", { for: id }, h("span", { class: "facet-value", text: v }), h("span", { class: "facet-count", text: String(n).padStart(width, " ") }));
       ul.append(h("li", { class: n || sel.has(v) ? "" : "is-empty" }, input, lab));
     }
     det.append(ul);
@@ -227,10 +277,10 @@ function renderChips() {
   ul.replaceChildren();
   const chips = [];
   const chip = (text, remove) => chips.push({ text, remove });
-  if (state.month) { const [y, m] = state.month.split("-"); chip(`${lc(MONTHS[m - 1])} ${y}`, () => { state.month = null; }); }
-  if (state.day) chip(state.day, () => { state.day = null; });
-  for (const f of FACETS) for (const v of state.sel[f.key]) chip(lc(v), () => state.sel[f.key].delete(v));
-  chips.forEach((c, i) => ul.append(h("li", {}, h("button", { type: "button", class: "chip", "aria-label": `Remove ${c.text}`,
+  if (state.month) { const [y, m] = state.month.split("-"); chip(`${mon(m - 1)} ${y}`, () => { state.month = null; }); }
+  if (state.day) chip(dayWords(state.day), () => { state.day = null; });
+  for (const f of FACETS) for (const v of state.sel[f.key]) chip(v, () => state.sel[f.key].delete(v));
+  chips.forEach((c, i) => ul.append(h("li", {}, h("button", { type: "button", class: "chip", "aria-label": `Remove ${c.text === BW ? "black & white" : c.text}`,
     onclick: () => {
       c.remove(); update();
       const next = $("#chips").querySelectorAll(".chip")[Math.min(i, chips.length - 2)];
@@ -241,10 +291,16 @@ function renderChips() {
   const badge = $("#filter-count");
   badge.hidden = !n;
   badge.textContent = String(n);
-  const sortBtn = $("#sort");
-  sortBtn.hidden = state.view !== "index";
-  sortBtn.textContent = state.sort;
-  $("#status").hidden = !chips.length && sortBtn.hidden;
+  $("#status").hidden = !chips.length;
+}
+function renderSort() {
+  $("#sort-label").textContent = state.sort;
+  $("#sort").setAttribute("aria-label", `Sort: ${state.sort}`);
+  const seg = $("#sort-seg");
+  if (!seg.childElementCount) {
+    for (const s of SORTS) seg.append(h("button", { type: "button", "data-sort": s, text: s, onclick: () => { state.sort = s; update(); } }));
+  }
+  seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === state.sort)));
 }
 function clearAll() {
   state.q = ""; $("#q").value = ""; state.month = null; state.day = null;
@@ -255,26 +311,62 @@ function clearAll() {
 // ---------- selection for touch: first tap peeks, second opens ----------
 let peeked = null;
 const peek = $("#peek");
-function select1(p, el) {
-  if (!coarse.matches) { openViewer(p.id); return; }
+function select1(p, el, e) {
+  // A mouse, a key or a screen reader's double tap (detail 0) opens straight away.
+  if (!coarse.matches || (e && e.detail === 0)) { openViewer(p.id); return; }
   if (peeked === p.id) { hidePeek(); openViewer(p.id); return; }
   peeked = p.id;
   stage.querySelectorAll(".is-picked").forEach((x) => x.classList.remove("is-picked"));
   el?.classList.add("is-picked");
   $("#peek-img").src = p.src.s;
+  $("#peek-img").style.objectPosition = focusPos(p);
   $("#peek-text").textContent = [label(p), p.time].filter(Boolean).join(" · ");
   peek.hidden = false;
+  document.body.classList.add("peeking");
   stage.dispatchEvent(new CustomEvent("pick", { detail: p.id }));
 }
 function hidePeek() {
+  if (peeked == null && peek.hidden) return;
   peeked = null; peek.hidden = true;
+  document.body.classList.remove("peeking");
   stage.querySelectorAll(".is-picked").forEach((x) => x.classList.remove("is-picked"));
   stage.dispatchEvent(new CustomEvent("pick", { detail: null }));
 }
 $("#peek-open").addEventListener("click", () => { const id = peeked; hidePeek(); if (id) openViewer(id); });
 
+// ---------- keyboard: one tab stop per field, arrows move between frames ----------
+function rove(host, els, xy, onMove) {
+  let cur = null;
+  const set = (el) => { if (cur && cur !== el) cur.tabIndex = -1; cur = el; if (el) el.tabIndex = 0; };
+  els.forEach((el) => (el.tabIndex = -1));
+  set(els[0]);
+  host.dataset.rove = "";
+  host.addEventListener("focusin", (e) => { if (els.includes(e.target)) set(e.target); });
+  host.addEventListener("keydown", (e) => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    const from = document.activeElement;
+    if (!d || !els.includes(from)) return;
+    e.preventDefault();
+    const [x0, y0] = xy(from);
+    let best = null, bs = Infinity;
+    for (const el of els) {
+      if (el === from) continue;
+      const [x, y] = xy(el);
+      const dx = x - x0, dy = y - y0, along = dx * d[0] + dy * d[1];
+      if (along <= 1) continue;
+      const s = along + Math.abs(dx * d[1] + dy * d[0]) * 2;
+      if (s < bs) { bs = s; best = el; }
+    }
+    if (best) { set(best); best.focus({ preventScroll: true }); onMove?.(best); }
+  });
+  const api = { set };
+  host._rove = api;
+  return api;
+}
+
 let teardown = null;
 const stage = $("#stage");
+let driftLast = null, driftRestore = null;
 
 // ---------- view: drift ----------
 // Photographs float in a fogged room, arranged so that look-alikes sit
@@ -284,7 +376,7 @@ const stage = $("#stage");
 // compositing layer per photograph, and on phones that ran the tab out of
 // memory (iOS reloads the page when that happens).
 function renderDrift() {
-  const field = h("div", { class: "drift", tabindex: "0", role: "group", "aria-label": "Photographs, use arrow keys to move between them and Enter to open" });
+  const field = h("div", { class: "drift", tabindex: "0", role: "group", "aria-label": "Photographs. Arrow keys move between them, Enter opens one" });
   const canvas = h("canvas", { class: "drift-canvas", "aria-hidden": "true" });
   // Screen readers get a plain list of buttons; it is never drawn.
   const names = h("ul", { class: "visually-hidden" });
@@ -294,13 +386,16 @@ function renderDrift() {
   const n = list.length;
   const R = 560 + Math.sqrt(n) * 52;
   const cache = new Map();
+  let loaded = 0, arrived = false;
+  const now0 = () => performance.now();
   const picture = (p, size) => {
     const key = `${p.id}|${size}`;
     let im = cache.get(key);
     if (!im) {
       im = new Image();
       im.decoding = "async";
-      im.onload = () => { im.ok = true; wake(); };
+      im.onload = () => { im.ok = true; im.t = reduce.matches ? 0 : now0(); loaded++; if (!arrived && loaded >= Math.min(40, n)) arrive(); kick(); };
+      im.onerror = () => { loaded++; };
       im.src = p.src[size];
       cache.set(key, im);
     }
@@ -312,33 +407,108 @@ function renderDrift() {
       onclick: () => openViewer(p.id) });
     names.append(h("li", {}, el));
     const r = ratio(p), base = p.featured ? 300 : 200;
-    const z = p.featured ? -R * (0.35 + rnd(p, 3) * 0.3) : (rnd(p, 3) - 0.4) * 1.5 * R;
+    // Spread in depth: the selected hang near, the rest recede through the fog.
+    const z = p.featured ? -R * (0.3 + rnd(p, 3) * 0.35) : (rnd(p, 3) - 0.35) * 1.7 * R;
     return { el, p, w: r >= 1 ? base : base * r, h: r >= 1 ? base / r : base, x: (ux - 0.5) * 2 * R, y: (uy - 0.5) * 1.1 * R, z,
-      sx: 0, sy: 0, depth: 0, s: 0, small: picture(p, "s"), big: null };
+      sx: 0, sy: 0, depth: 0, s: 0, small: null, big: null, rest: 0 };
   });
   // Centre the room on whatever is showing.
-  const mx = items.reduce((s, it) => s + it.x, 0) / items.length, my = items.reduce((s, it) => s + it.y, 0) / items.length, mz = items.reduce((s, it) => s + it.z, 0) / items.length;
+  const mx = items.reduce((s, it) => s + it.x, 0) / n, my = items.reduce((s, it) => s + it.y, 0) / n, mz = items.reduce((s, it) => s + it.z, 0) / n;
   let spread = 0;
   for (const it of items) { it.x -= mx; it.y -= my; it.z -= mz; spread = Math.max(spread, Math.hypot(it.x, it.y, it.z)); }
   const cover = items.find((it) => it.p.cover) || items.find((it) => it.p.featured) || items[0];
   // Face the cover photograph.
-  let theta = cover ? -Math.atan2(cover.x, -cover.z) : 0.2;
-  let phi = -0.06, target = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400)), dist = target;
-  let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = performance.now(), idleSince = performance.now(), vx = 0;
+  const theta0 = cover ? -Math.atan2(cover.x, -cover.z) : 0.2, phi0 = -0.06;
+  const restD = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400));
+  let theta = theta0, phi = phi0, camD = restD, target = restD, centringY = false;
+  let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = now0(), idleSince = now0(), vx = 0;
   let hover = null, focused = null, picked = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
-  // Through the door you step in close; otherwise the room arrives from far away.
-  if (!reduce.matches) dist = document.documentElement.classList.contains("from-door") && !renderDrift.done ? target * 0.45 : target * 2.8;
-  renderDrift.done = true;
-  let lightCol = "#8ab8ff";
-  const readLight = () => { lightCol = getComputedStyle(document.documentElement).getPropertyValue("--light").trim() || lightCol; };
+  let fadeTop = null, fadeBottom = null;
+  let lightCol = "#8ab8ff", mountCol = "#0d1114";
+  const readLight = () => {
+    const cs = getComputedStyle(document.documentElement);
+    lightCol = cs.getPropertyValue("--light").trim() || lightCol;
+    const steel = cs.getPropertyValue("--steel3-rgb").trim();
+    mountCol = steel ? `rgb(${steel.split(/\s+/).join(",")})` : mountCol;
+  };
   readLight();
+  const FADE = 48;
   const size = () => {
     W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+    fadeTop = ctx.createLinearGradient(0, 0, 0, FADE);
+    fadeTop.addColorStop(0, "rgba(0,0,0,1)"); fadeTop.addColorStop(1, "rgba(0,0,0,0)");
+    fadeBottom = ctx.createLinearGradient(0, H - FADE, 0, H);
+    fadeBottom.addColorStop(0, "rgba(0,0,0,0)"); fadeBottom.addColorStop(1, "rgba(0,0,0,1)");
   };
   size();
-  const ro = new ResizeObserver(() => { size(); wake(); });
+
+  // At rest nothing hides anything: frames are pushed apart on screen, for the
+  // pose the room arrives at, and the push is carried back into the room.
+  (function relax() {
+    const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
+    const P = items.map((it) => {
+      const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
+      const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
+      const s = F / Math.max(120, z2 + restD);
+      const turn = Math.cos((x1 / R) * 0.28);
+      return { it, s, x: x1 * s, y: y1 * s, ox: x1 * s, oy: y1 * s, hw: (it.w * s * turn) / 2, hh: (it.h * s) / 2, m: it.p.featured ? 0.3 : 1 };
+    });
+    const gap = Math.max(8, Math.min(14, W / 70));
+    for (let k = 0; k < 140; k++) {
+      let worst = 0;
+      for (let i = 0; i < P.length; i++) {
+        const a = P[i];
+        for (let j = i + 1; j < P.length; j++) {
+          const b = P[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          // Frames at very different depths may tuck a little behind one another, which keeps the room deep.
+          const g = Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
+          const ox = a.hw + b.hw + g - Math.abs(dx), oy = a.hh + b.hh + g - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          worst = Math.max(worst, Math.min(ox, oy));
+          const wa = a.m / (a.m + b.m), wb = 1 - wa;
+          if (ox / (a.hw + b.hw) < oy / (a.hh + b.hh)) {
+            const sg = dx > 0 ? 1 : dx < 0 ? -1 : (i % 2 ? 1 : -1);
+            a.x -= sg * ox * wa * 0.5; b.x += sg * ox * wb * 0.5;
+          } else {
+            const sg = dy > 0 ? 1 : dy < 0 ? -1 : (j % 2 ? 1 : -1);
+            a.y -= sg * oy * wa * 0.5; b.y += sg * oy * wb * 0.5;
+          }
+        }
+      }
+      if (worst < 0.5) break;
+    }
+    // Recentre on screen, then move each frame in the room by its screen push.
+    const cx = P.reduce((s, q) => s + q.x, 0) / P.length, cy = P.reduce((s, q) => s + q.y, 0) / P.length;
+    for (const q of P) {
+      q.x -= cx; q.y -= cy;
+      const dx1 = (q.x - q.ox) / q.s, dy1 = (q.y - q.oy) / q.s;
+      const dz1 = -dy1 * sp;
+      q.it.y += dy1 * cp;
+      q.it.x += dx1 * ct + dz1 * st;
+      q.it.z += -dx1 * st + dz1 * ct;
+      q.it.rest = Math.hypot(q.x, q.y * 1.4);
+    }
+  })();
+
+  // Through the door you step in close; otherwise the room arrives from far away,
+  // once the frames nearest the eye have loaded.
+  if (!reduce.matches) camD = target = document.documentElement.classList.contains("from-door") && !renderDrift.done ? restD * 0.45 : restD * 2.8;
+  renderDrift.done = true;
+  const byNear = items.slice().sort((a, b) => (b.p.featured - a.p.featured) || (a.rest - b.rest));
+  byNear.slice(0, 40).forEach((it) => (it.small = picture(it.p, "s")));
+  function arrive() {
+    if (arrived) return;
+    arrived = true;
+    target = restD;
+    byNear.slice(40).forEach((it) => (it.small = picture(it.p, "s")));
+    wake();
+  }
+  const arriveTimer = setTimeout(arrive, 1600);
+
+  const ro = new ResizeObserver(() => { size(); kick(); });
   ro.observe(field);
   // Soft shadow, blurred once and stretched under every frame.
   const shadow = document.createElement("canvas");
@@ -346,23 +516,38 @@ function renderDrift() {
   { const g = shadow.getContext("2d"); g.filter = "blur(9px)"; g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(16, 18, 32, 32); }
   const order = items.slice();
   let bigCount = 0;
-  function draw() {
-    const ct = Math.cos(theta), st = Math.sin(theta), cp = Math.cos(phi), sp = Math.sin(phi);
+  function project(it, th, ph) {
+    const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), sp = Math.sin(ph);
+    const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
+    const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
+    return { x1, y1, depth: z2 + camD };
+  }
+  // Before its picture arrives a frame is a dark slide mount holding the photo's average colour.
+  function mount(it, x, y, w, hh, a) {
+    ctx.fillStyle = mountCol;
+    ctx.fillRect(x, y, w, hh);
+    const i = Math.min(w, hh) * 0.08;
+    ctx.globalAlpha = a * 0.25;
+    ctx.fillStyle = it.p.avg || "#445";
+    ctx.fillRect(x + i, y + i, w - 2 * i, hh - 2 * i);
+    ctx.globalAlpha = a;
+  }
+  function draw(now) {
+    let fading = false;
     for (const it of items) {
-      const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
-      const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
-      const depth = z2 + dist;
+      const { x1, y1, depth } = project(it, theta, phi);
       it.depth = depth;
       if (depth < 60) { it.s = 0; continue; }
       const s = F / depth;
       it.sx = W / 2 + x1 * s; it.sy = H / 2 + y1 * s; it.s = s;
       it.turn = Math.cos((x1 / R) * 0.28);
-      it.fog = Math.min(1, Math.max(0, (depth - dist * 0.55) / (dist * 1.5)));
+      it.fog = Math.min(1, Math.max(0, (depth - camD * 0.55) / (camD * 1.5)));
     }
     // Far to near; whatever is picked, hovered or focused comes to the front.
     const front = (it) => it === hover || it === focused || it === picked;
     order.sort((a, b) => (front(a) - front(b)) || (b.depth - a.depth));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, W, H);
     ctx.imageSmoothingQuality = "high";
     for (const it of order) {
@@ -370,34 +555,69 @@ function renderDrift() {
       const w = it.w * it.s * it.turn, hh = it.h * it.s;
       const x = it.sx - w / 2, y = it.sy - hh / 2;
       if (x > W || y > H || x + w < 0 || y + hh < 0) continue;
-      const lit = it === hover || it === focused || it === picked;
-      ctx.globalAlpha = lit ? 1 : 1 - it.fog * 0.82;
+      const lit = front(it);
+      const a = lit ? 1 : 1 - it.fog * 0.82;
+      ctx.globalAlpha = a;
       ctx.drawImage(shadow, x - w * 0.35, y - hh * 0.2, w * 1.7, hh * 1.7);
       // Big on screen: swap in the larger file, keeping only a handful decoded.
-      if (!it.big && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
-      const im = it.big?.ok ? it.big : it.small.ok ? it.small : null;
-      if (im) ctx.drawImage(im, x, y, w, hh);
-      else { ctx.fillStyle = it.p.avg || "#1a2326"; ctx.fillRect(x, y, w, hh); }
+      if (!it.big && it.small?.ok && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
+      const fa = (im) => (im?.ok ? Math.min(1, (now - im.t) / 200) : 0);
+      const fs = fa(it.small), fb = fa(it.big);
+      if (fs < 1 && fb < 1) mount(it, x, y, w, hh, a);
+      if (fs > 0) { ctx.globalAlpha = a * fs; ctx.drawImage(it.small, x, y, w, hh); }
+      if (fb > 0) { ctx.globalAlpha = a * fb; ctx.drawImage(it.big, x, y, w, hh); }
+      if ((fs > 0 && fs < 1) || (fb > 0 && fb < 1)) fading = true;
+      ctx.globalAlpha = a;
       ctx.lineWidth = lit ? 3 : 1;
-      ctx.strokeStyle = lit ? lightCol : "rgba(255,255,255,0.08)";
+      ctx.strokeStyle = lit ? lightCol : "rgba(255,255,255,0.1)";
       ctx.strokeRect(x - (lit ? 1.5 : 0.5), y - (lit ? 1.5 : 0.5), w + (lit ? 3 : 1), hh + (lit ? 3 : 1));
     }
     ctx.globalAlpha = 1;
+    // Frames fade out under the bars instead of being cut off by them.
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = fadeTop; ctx.fillRect(0, 0, W, FADE);
+    ctx.fillStyle = fadeBottom; ctx.fillRect(0, H - FADE, W, FADE);
+    ctx.globalCompositeOperation = "source-over";
+    return fading;
   }
   function tick(now) {
     raf = 0;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     let moving = false;
-    dist += (target - dist) * Math.min(1, dt * 3.2);
-    if (Math.abs(target - dist) > 1) moving = true;
+    camD += (target - camD) * Math.min(1, dt * 3.2);
+    if (Math.abs(target - camD) > 1) moving = true;
     if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
+    // Keep the focused frame in the middle band of the screen.
+    if (focused && !dragging && focused.s) {
+      const sy = focused.sy;
+      if (sy < H * 0.2 || sy > H * 0.8) centringY = true;
+      if (centringY) {
+        if (Math.abs(sy - H / 2) < H * 0.12) centringY = false;
+        else {
+          const p2 = project(focused, theta, phi + 0.01);
+          const sy2 = H / 2 + p2.y1 * (F / Math.max(60, p2.depth));
+          const d = (sy2 - sy) / 0.01;
+          if (Math.abs(d) > 1) {
+            const step = Math.max(-0.03, Math.min(0.03, ((H / 2 - sy) / d) * Math.min(1, dt * 5)));
+            const np = Math.max(-0.6, Math.min(0.6, phi + step));
+            if (np === phi) centringY = false;
+            phi = np; moving = true;
+          } else centringY = false;
+        }
+      }
+    }
+    // Left alone, the room sways a little, like air moving through it.
     const idle = now - idleSince;
-    if (!reduce.matches && !dragging && !hover && !focused && !picked && idle > 2500 && idle < 22000) { theta += 0.03 * dt; moving = true; }
-    draw();
-    if ((moving || dragging) && !document.hidden) raf = requestAnimationFrame(tick);
+    if (!reduce.matches && arrived && !dragging && !hover && !focused && !picked && idle > 2500 && idle < 24000) {
+      theta += 0.035 * 0.45 * Math.cos(((idle - 2500) / 1000) * 0.45) * dt;
+      moving = true;
+    }
+    const fading = draw(now);
+    if ((moving || dragging || fading) && !document.hidden) raf = requestAnimationFrame(tick);
   }
-  function wake() { idleSince = performance.now(); if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
+  function kick() { if (!raf) { last = now0(); raf = requestAnimationFrame(tick); } }
+  function wake() { idleSince = now0(); kick(); }
   wake();
   // The frontmost frame under a point.
   function hit(cx, cy) {
@@ -416,7 +636,7 @@ function renderDrift() {
   field.addEventListener("pointerdown", (e) => {
     touches.set(e.pointerId, e);
     if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); target0 = target; }
-    dragging = true; moved = 0; captured = false; lastX = e.clientX; lastY = e.clientY; vx = 0; wake();
+    dragging = true; moved = 0; captured = false; lastX = e.clientX; lastY = e.clientY; vx = 0; centringY = false; wake();
   });
   field.addEventListener("pointermove", (e) => {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
@@ -449,7 +669,7 @@ function renderDrift() {
   field.addEventListener("click", (e) => {
     if (e.target !== canvas || moved > 6) return;
     const it = hit(e.clientX, e.clientY);
-    if (it) select1(it.p, it.el);
+    if (it) select1(it.p, it.el, e);
   });
   field.addEventListener("pointerup", up);
   field.addEventListener("pointercancel", up);
@@ -465,14 +685,22 @@ function renderDrift() {
   function focusItem(it) {
     focused = it;
     if (it) {
+      driftLast = it.p.id;
       $("#announce").textContent = ariaName(it.p);
       const want = -Math.atan2(it.x, -it.z);
       const d = ((want - theta + Math.PI * 3) % (2 * Math.PI)) - Math.PI;
       vx = d * 0.08;
+      centringY = it.s ? it.sy < H * 0.2 || it.sy > H * 0.8 : true;
     }
     wake();
   }
-  field.addEventListener("focus", (e) => { if (e.target === field && !focused && field.matches(":focus-visible")) focusItem(cover); });
+  const find = (id) => (id ? items.find((it) => it.p.id === id) : null);
+  field.addEventListener("focus", (e) => {
+    if (e.target !== field || focused || !field.matches(":focus-visible")) return;
+    const back = find(driftRestore) || find(driftLast);
+    driftRestore = null;
+    focusItem(back || cover);
+  });
   field.addEventListener("blur", () => focusItem(null));
   field.addEventListener("keydown", (e) => {
     if (e.target !== field) return;
@@ -483,7 +711,7 @@ function renderDrift() {
     const d = dirs[e.key];
     if (!d) return;
     e.preventDefault();
-    if (!focused) { focusItem(cover); return; }
+    if (!focused) { focusItem(find(driftLast) || cover); return; }
     let best = null, bs = Infinity;
     for (const it of items) {
       if (it === focused || !it.s) continue;
@@ -495,12 +723,12 @@ function renderDrift() {
     }
     if (best) focusItem(best);
   });
-  const onVis = () => { if (!document.hidden) wake(); };
-  const onKelvin = () => { readLight(); wake(); };
+  const onVis = () => { if (!document.hidden) kick(); };
+  const onKelvin = () => { readLight(); kick(); };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("kelvin", onKelvin);
   return () => {
-    cancelAnimationFrame(raf); ro.disconnect();
+    cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer);
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("kelvin", onKelvin);
     stage.removeEventListener("pick", onPick);
@@ -511,20 +739,25 @@ function renderDrift() {
 }
 
 // ---------- view: index (a light table) ----------
+// Slides in justified rows: every slide in a row shares one height, and its
+// frame number sits right under it. The selected twelve carry a lit tab.
 function renderIndex() {
   const table = h("div", { class: "lighttable" });
   const grid = h("ol", { class: "index" });
   table.append(grid);
   stage.append(table);
+  const lastFeat = state.sort === "selected" ? Math.max(0, ...rank.values()) : 0;
   let shown = 0;
   const more = () => {
     for (const p of list.slice(shown, shown + 96)) {
-      const r = ratio(p);
-      grid.append(h("li", {}, h("button", { type: "button", class: "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
-        h("span", { class: "slot" }, h("span", { class: "slide", style: `aspect-ratio:${r.toFixed(3)};${r >= 1 ? "width:100%" : "height:100%"}` }, img(p))),
-        h("span", { class: "mount-label" },
-          h("span", { class: "frame", text: p.frame || "" }),
-          h("span", { class: "where", text: label(p) })))));
+      const r = ratio(p), k = rank.get(p.id);
+      grid.append(h("li", { style: `flex:${r.toFixed(3)} 1 calc(${r.toFixed(3)} * var(--row));--ar:${r.toFixed(3)}` },
+        h("button", { type: "button", class: k ? "mount is-featured" : "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
+          h("span", { class: "slide" }, img(p), k ? h("span", { class: "tab", "aria-hidden": "true", text: String(p.seq ?? k).padStart(2, "0") }) : null),
+          h("span", { class: "mount-label" },
+            h("span", { class: "frame", text: p.frame || "" }),
+            h("span", { class: "where", text: label(p) })))));
+      if (k && k === lastFeat && list.length > lastFeat) grid.append(h("li", { class: "rule", "aria-hidden": "true" }));
     }
     shown = Math.min(list.length, shown + 96);
     sentinel.hidden = shown >= list.length;
@@ -538,14 +771,16 @@ function renderIndex() {
 }
 
 // ---------- view: similar ----------
-// The build lays photographs out by how they look; neighbours are joined.
+// The build lays photographs out by how they look; each is joined to its two
+// nearest look-alikes by a faint line.
 function renderConstellation() {
-  const wrap = h("div", { class: "constellation" });
+  const wrap = h("div", { class: "constellation", role: "group", "aria-label": "Photographs by likeness. Arrow keys move between them" });
   const plane = h("div", { class: "plane" });
   const n = list.length;
   const S = Math.max(1400, Math.sqrt(n) * 330);
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "links");
+  svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("width", S); svg.setAttribute("height", S);
   svg.setAttribute("viewBox", `0 0 ${S} ${S}`);
   plane.style.width = plane.style.height = `${S}px`;
@@ -561,28 +796,33 @@ function renderConstellation() {
   for (const p of list) { const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)]; pos.set(p.id, [ux * S, uy * S]); }
   const seen = new Set();
   for (const p of list) {
-    for (const q of (p.near || []).slice(0, 3)) {
+    for (const q of (p.near || []).filter((id) => ids.has(id)).slice(0, 2)) {
       const key = p.id < q ? `${p.id}|${q}` : `${q}|${p.id}`;
-      if (!ids.has(q) || seen.has(key)) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
       const [x1, y1] = pos.get(p.id), [x2, y2] = pos.get(q);
+      // Long lines across the field read as a network diagram; only near neighbours are joined.
+      if (Math.hypot(x2 - x1, y2 - y1) > S * 0.16) continue;
       const l = document.createElementNS(NS, "line");
       l.setAttribute("x1", x1); l.setAttribute("y1", y1); l.setAttribute("x2", x2); l.setAttribute("y2", y2);
       l.dataset.a = p.id; l.dataset.b = q;
       svg.append(l);
     }
   }
+  const stars = [];
   for (const p of list) {
     const [x, y] = pos.get(p.id);
     const r = ratio(p), base = p.featured ? 200 : 150;
     const w = r >= 1 ? base : base * r, hh = r >= 1 ? base / r : base;
-    plane.append(h("button", {
+    const b = h("button", {
       type: "button", class: "star", "data-id": p.id, "aria-label": ariaName(p),
       style: `left:${(x - w / 2).toFixed(0)}px;top:${(y - hh / 2).toFixed(0)}px;width:${w.toFixed(0)}px;height:${hh.toFixed(0)}px`,
-      onclick: (e) => { if (!wrap._dragged) select1(p, e.currentTarget); },
+      onclick: (e) => { if (!wrap._dragged) select1(p, e.currentTarget, e); },
       onpointerenter: (e) => { if (e.pointerType === "mouse") light(p.id); }, onpointerleave: (e) => { if (e.pointerType === "mouse") light(null); },
-      onfocus: () => light(p.id), onblur: () => light(null),
-    }, img(p)));
+      onfocus: (e) => { light(p.id); if (e.currentTarget.matches(":focus-visible")) show(e.currentTarget); }, onblur: () => light(null),
+    }, img(p));
+    stars.push(b);
+    plane.append(b);
   }
   function light(id) {
     plane.classList.toggle("is-tracing", !!id);
@@ -595,15 +835,36 @@ function renderConstellation() {
       plane.querySelector(`.star[data-id="${l.dataset.a === id ? l.dataset.b : l.dataset.a}"]`)?.classList.add("near");
     });
   }
-  const onPick = (e) => light(e.detail);
+  const onPick = (e) => {
+    light(e.detail);
+    // The peek strip must never sit on the zoom buttons.
+    zoomBar.style.transform = "";
+    if (e.detail && !peek.hidden) {
+      const over = zoomBar.getBoundingClientRect().bottom - peek.getBoundingClientRect().top + 12;
+      if (over > 0) zoomBar.style.transform = `translateY(${-over}px)`;
+    }
+  };
   stage.addEventListener("pick", onPick);
+  let kNow = 1;
   const z = d3zoom().scaleExtent([0.1, 3]).on("zoom", (e) => {
+    kNow = e.transform.k;
     plane.style.transform = `translate(${e.transform.x}px, ${e.transform.y}px) scale(${e.transform.k})`;
     wrap.style.setProperty("--k", e.transform.k);
+    // Close up, the lines have done their job: they fade above 1.5x.
+    wrap.style.setProperty("--edge", String(Math.max(0, Math.min(1, (2 - e.transform.k) / 0.5))));
     if (e.sourceEvent && /move/.test(e.sourceEvent.type)) wrap._dragged = true;
   }).on("start", () => { wrap._dragged = false; });
   const sel = select(wrap).call(z).on("dblclick.zoom", null);
+  // Keep a keyboard-focused frame on screen.
+  function show(el) {
+    const [x, y] = pos.get(el.dataset.id);
+    const r = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    if (r.left < wr.left + 40 || r.right > wr.right - 40 || r.top < wr.top + 40 || r.bottom > wr.bottom - 40) {
+      (reduce.matches ? sel : sel.transition().duration(300)).call(z.translateTo, x, y);
+    }
+  }
   // Open close enough that frames are big enough to pick, centred on the densest cluster.
+  let centre = list[0]?.id;
   function fit(whole) {
     const W = wrap.clientWidth, H = wrap.clientHeight;
     const kFit = Math.min(W / S, H / S) * 0.98;
@@ -615,24 +876,31 @@ function renderConstellation() {
         const [x, y] = pos.get(p.id);
         let c = 0;
         for (const q of list) { const [x2, y2] = pos.get(q.id); if (Math.abs(x - x2) < W / k / 2 && Math.abs(y - y2) < H / k / 2) c++; }
-        if (c > best) { best = c; cx = x; cy = y; }
+        if (c > best) { best = c; cx = x; cy = y; centre = p.id; }
       }
     }
     const t = zoomIdentity.translate(W / 2 - cx * k, H / 2 - cy * k).scale(k);
     (whole && !reduce.matches ? sel.transition().duration(350) : sel).call(z.transform, t);
   }
   fit(false);
-  return () => { sel.on(".zoom", null); stage.removeEventListener("pick", onPick); };
+  const rv = rove(wrap, stars, (el) => pos.get(el.dataset.id));
+  rv.set(stars.find((b) => b.dataset.id === centre) || stars[0]);
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "+" || e.key === "=") sel.transition().duration(200).call(z.scaleBy, 1.4);
+    if (e.key === "-") sel.transition().duration(200).call(z.scaleBy, 1 / 1.4);
+  });
+  return () => { sel.on(".zoom", null); stage.removeEventListener("pick", onPick); void kNow; };
 }
 
 // ---------- view: colour wheel ----------
 function renderSpectrum() {
   const n = list.length;
   const size = Math.max(4.6, Math.min(13, 44 / Math.sqrt(n + 1)));
-  const wheel = h("div", { class: "spectrum", style: `--thumb:${size}%` });
+  const wheel = h("div", { class: "spectrum", style: `--thumb:${size}%`, role: "group", "aria-label": "Photographs by colour. Arrow keys move between them" });
   const ordered = list.slice().sort((a, b) => colourKey(a) - colourKey(b));
   const neutrals = ordered.filter(neutral);
   const spiral = new Map(neutrals.map((p, i) => [p.id, i]));
+  const at = new Map(), dots = [];
   for (const p of ordered) {
     let x, y;
     if (neutral(p)) {
@@ -643,108 +911,163 @@ function renderSpectrum() {
       const r = 0.36 + 0.55 * Math.min(1, (p.sat || 0) / 0.6) + (rnd(p, 5) - 0.5) * 0.08;
       x = 50 + 50 * r * Math.cos(a); y = 50 + 50 * r * Math.sin(a);
     }
-    wheel.append(h("button", { type: "button", class: "hue-dot", "data-id": p.id, "aria-label": ariaName(p),
-      style: `left:${x.toFixed(2)}%;top:${y.toFixed(2)}%`, onclick: (e) => select1(p, e.currentTarget) }, img(p)));
+    const b = h("button", { type: "button", class: "hue-dot", "data-id": p.id, "aria-label": ariaName(p),
+      style: `left:${x.toFixed(2)}%;top:${y.toFixed(2)}%`, onclick: (e) => select1(p, e.currentTarget, e) }, img(p));
+    at.set(b, [x, y]);
+    dots.push(b);
+    wheel.append(b);
   }
   stage.append(h("div", { class: "spectrum-wrap" }, wheel));
+  rove(wheel, dots, (el) => at.get(el));
 }
 
 // ---------- view: time ----------
+// A calendar of months, sized to fill the screen. Film has its own row: a
+// scan date is not the day a frame was taken.
 function renderTimeline() {
+  const pool = listSkipping("month");
   const byMonth = new Map();
-  for (const p of listSkipping("month")) {
+  for (const p of pool) {
     if (!p._month) continue;
     const e = byMonth.get(p._month) || { n: 0, ps: [] };
     e.n++; e.ps.push(p);
     byMonth.set(p._month, e);
   }
-  const years = [...new Set(all.filter((p) => p.year).map((p) => p.year))].sort((a, b) => b - a);
+  const film = listSkipping("medium").filter((p) => isFilm(p) && matches(p, "month"));
+  const hasFilm = all.some(isFilm);
+  const years = [...new Set(all.filter((p) => p.year && !isFilm(p) && p._month).map((p) => p.year))].sort((a, b) => b - a);
   const wrap = h("div", { class: "time" });
   wrap.append(h("div", { class: "time-head", "aria-hidden": "true" }, h("span"), ...MONTHS.map((m, i) => h("span", { text: String(i + 1).padStart(2, "0") }))));
   const central = (ps) => ps.slice().sort((a, b) => ps.reduce((s, q) => s + dist(a, q), 0) - ps.reduce((s, q) => s + dist(b, q), 0))[0];
+  const rep = (ps) => ps.find((p) => p.cover) || ps.slice().sort((a, b) => (a.seq ?? 99) - (b.seq ?? 99)).find((p) => p.featured) || central(ps);
+  const cell = (p, n, on, aria, num, onclick) => h("li", {}, h("button", { type: "button", class: on ? "month is-on" : "month", style: `--c:${p.avg || "#888"}`,
+    "aria-label": aria, "aria-pressed": on ? "true" : "false", onclick },
+    h("img", { src: p.src.s, alt: "", loading: "lazy", decoding: "async", style: `object-position:${focusPos(p)}` }),
+    num ? h("span", { class: "m-num", "aria-hidden": "true", text: num }) : null,
+    h("span", { class: "m-n", "aria-hidden": "true", text: String(n) })));
   for (const y of years) {
     const row = h("ol", { class: "time-row", "aria-label": String(y) });
     for (let m = 1; m <= 12; m++) {
       const key = `${y}-${String(m).padStart(2, "0")}`;
       const e = byMonth.get(key);
-      if (!e) { row.append(h("li", { class: "m-none" })); continue; }
-      // Represent the month by its selected frame, or its most central one.
-      const rep = e.ps.find((p) => p.cover) || e.ps.find((p) => p.featured) || central(e.ps);
-      row.append(h("li", {}, h("button", { type: "button", class: state.month === key ? "month is-on" : "month", style: `--c:${rep.avg || "#888"}`,
-        "aria-label": `${MONTHS[m - 1]} ${y}, ${e.n} photograph${e.n === 1 ? "" : "s"}`, "aria-pressed": state.month === key ? "true" : "false",
-        onclick: () => { go(() => { state.month = key; state.view = "index"; }); stage.focus(); } },
-        h("img", { src: rep.src.s, alt: "", loading: "lazy", decoding: "async" }),
-        h("span", { text: String(e.n) }))));
+      const num = String(m).padStart(2, "0");
+      if (!e) { row.append(h("li", { class: "m-none" }, h("span", { class: "m-num", "aria-hidden": "true", text: num }))); continue; }
+      row.append(cell(rep(e.ps), e.n, state.month === key, `${MONTHS[m - 1]} ${y}, ${plural(e.n)}`, num,
+        () => go(() => { state.month = key; state.view = "index"; }, { drill: true })));
     }
-    wrap.append(h("div", { class: "time-year" }, h("h3", { text: String(y) }), row));
+    wrap.append(h("section", { class: "time-year" }, h("h2", { text: String(y) }), row));
+  }
+  if (hasFilm) {
+    const on = state.sel.medium.has("film") && state.sel.medium.size === 1;
+    const row = h("ol", { class: "time-row", "aria-label": "Film" });
+    if (film.length) row.append(cell(rep(film), film.length, on, `Film, ${plural(film.length)}`, "",
+      () => go(() => { state.sel.medium.clear(); state.sel.medium.add("film"); state.view = "index"; }, { drill: true })));
+    else row.append(h("li", { class: "m-none" }));
+    wrap.append(h("section", { class: "time-year time-film" }, h("h2", { text: "film" }), row));
   }
   stage.append(wrap);
+  // Cells as large as the screen allows: every year in view on a desktop.
+  const fitCells = () => {
+    const phone = mqPhone.matches, cols = phone ? 6 : 12, gap = phone ? 4 : 6, labelW = phone ? 44 : 64;
+    const rows = years.length * (phone ? 2 : 1) + (hasFilm ? 1 : 0);
+    const top = stage.getBoundingClientRect().top + window.scrollY;
+    const avW = wrap.clientWidth - parseFloat(getComputedStyle(wrap).paddingLeft) * 2 - labelW;
+    const avH = window.innerHeight - top - (phone ? 80 : 40) - (phone ? 0 : 24) - (years.length + 1) * (phone ? 10 : 8);
+    const c = Math.floor(Math.max(phone ? 40 : 44, Math.min((avW - gap * (cols - 1)) / cols, (avH - gap * rows) / rows, 160)));
+    wrap.style.setProperty("--cell", `${c}px`);
+    wrap.style.setProperty("--cols", String(cols));
+  };
+  fitCells();
+  const ro = new ResizeObserver(fitCells);
+  ro.observe(stage);
+  return () => ro.disconnect();
 }
 
 // ---------- view: log (a departures board) ----------
-// By place when places are known; otherwise one row per day out shooting.
-function boardKey() { return all.length && all.filter((p) => p.place).length >= all.length * 0.6 ? "place" : "day"; }
+// By place when places are known; until then one row per month out shooting.
+function boardKey() { return all.length && all.filter((p) => p.place).length >= all.length * 0.6 ? "place" : "month"; }
 function renderDepartures() {
   const key = boardKey();
   const rows = new Map();
-  for (const p of listSkipping(key === "place" ? "place" : "day")) {
-    const v = key === "place" ? p.place : p._day;
-    if (!v) continue;
-    const r = rows.get(v) || { v, n: 0, ps: [], years: new Set() };
-    r.n++; r.ps.push(p); if (p.year) r.years.add(p.year);
+  const add = (v, p, extra) => {
+    const r = rows.get(v) || { v, n: 0, ps: [], years: new Set(), days: new Set(), ...extra };
+    r.n++; r.ps.push(p); if (p.year) r.years.add(p.year); if (p._day) r.days.add(p._day);
     rows.set(v, r);
+  };
+  if (key === "place") for (const p of listSkipping("place")) { if (p.place) add(lc(p.place), p); }
+  else {
+    for (const p of listSkipping("month")) if (p._month) add(p._month, p);
+    for (const p of listSkipping("medium").filter((q) => isFilm(q) && matches(q, "month"))) add("film", p, { film: true });
   }
-  const sorted = [...rows.values()].sort(key === "place" ? (a, b) => b.n - a.n || a.v.localeCompare(b.v) : (a, b) => b.v.localeCompare(a.v));
+  const sorted = [...rows.values()].sort(key === "place" ? (a, b) => b.n - a.n || a.v.localeCompare(b.v) : (a, b) => (!!a.film - !!b.film) || b.v.localeCompare(a.v));
   const wrap = h("div", { class: "board-wrap" });
   stage.append(wrap);
-  const avail = Math.min(wrap.clientWidth || window.innerWidth, 980) - 40;
-  const flapPx = window.innerWidth < 600 ? 13 : 16;
+  const phone = window.innerWidth < 600;
+  const flapPx = phone ? 11 : 14;
+  const nw = Math.max(2, String(Math.max(0, ...sorted.map((r) => r.n))).length);
+  const pad = (n) => String(n).padStart(nw, "0");
   const lightOf = (r) => { const c = {}; r.ps.forEach((p) => p.time && (c[p.time] = (c[p.time] || 0) + 1)); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || ""; };
+  const camerasOf = (r) => { const c = [...new Set(r.ps.map((p) => lc(p.camera)).filter(Boolean))].sort(); return c.length ? c.join("/") : "—"; };
+  // [name, value, width, right-aligned]
   const cols = key === "place"
-    ? [["place", (r) => r.v, 18], ["years", (r) => { const y = [...r.years].sort(); return y.length ? (y[0] === y.at(-1) ? `${y[0]}` : `${y[0]}-${String(y.at(-1)).slice(2)}`) : ""; }, 7], ["frames", (r) => String(r.n), 3]]
-    : [["date", (r) => { const d = new Date(`${r.v}T12:00`); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; }, 11],
-       ["light", lightOf, 7],
-       ["camera", (r) => r.ps[0].camera || (lc(r.ps[0].medium || "") === "film" ? "film" : ""), 8], ["frames", (r) => String(r.n), 3]];
-  // Fit the board to the screen: shorten columns, then drop the least useful.
-  const per = flapPx * 0.82 + 2;
-  const width = () => cols.reduce((s, c) => s + c[2], 0) * per + cols.length * 14 + 60;
-  while (width() > avail) {
-    const c = cols.filter((x) => x[0] !== "frames" && x !== cols[0]).sort((a, b) => b[2] - a[2])[0];
-    if (!c) break;
-    if (c[2] > 6) c[2]--; else cols.splice(cols.indexOf(c), 1);
+    ? [["place", (r) => r.v, 18], ["years", (r) => { const y = [...r.years].sort(); return y.length ? (y[0] === y.at(-1) ? `${y[0]}` : `${y[0]}-${String(y.at(-1)).slice(2)}`) : ""; }, 7], ["frames", (r) => pad(r.n), nw, true]]
+    : [["month", (r) => (r.film ? "film" : `${mon(Number(r.v.slice(5)) - 1)} ${r.v.slice(0, 4)}`), 8],
+       ["frames", (r) => pad(r.n), nw, true],
+       ["days", (r) => (r.film ? "" : String(r.days.size).padStart(2, "0")), 2, true],
+       ["camera", (r) => (r.film ? "—" : camerasOf(r)), Math.max(1, ...sorted.map((r) => (r.film ? 1 : camerasOf(r).length)))],
+       ["light", (r) => (r.film ? "" : lightOf(r)), 7]];
+  // Fit the board to the screen: drop the least useful columns first.
+  // The board's own frame and padding, and the page gutters, come off the width.
+  const gutter = parseFloat(getComputedStyle(wrap).paddingLeft) || 16;
+  const avail = Math.min((wrap.clientWidth || window.innerWidth) - 2 * gutter, 980) - (phone ? 34 : 54);
+  const per = flapPx * 1.05 + 2, colGap = phone ? 10 : 18;
+  const width = () => cols.reduce((s, c) => s + Math.max(c[2] * per, c[0].length * 7), 0) + (cols.length - 1) * colGap;
+  for (const drop of ["light", "days", "years", "camera"]) {
+    if (width() <= avail) break;
+    const i = cols.findIndex((c) => c[0] === drop);
+    if (i > 0) cols.splice(i, 1);
   }
   const GLYPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const flaps = (text, w, seed) => {
-    const s = String(text).toUpperCase().padEnd(w).slice(0, w);
+  const timers = [];
+  const flaps = (text, w, seed, right) => {
+    const t = String(text).toUpperCase();
+    const s = (right ? t.padStart(w) : t.padEnd(w)).slice(0, w);
     return h("span", { class: "flaps", "aria-hidden": "true" }, [...s].map((ch, i) => {
-      const el = h("span", { class: "flap", text: ch === " " ? " " : ch });
+      const el = h("span", { class: "flap", text: ch === " " ? " " : ch });
       if (!reduce.matches && ch !== " ") {
         let k = 3 + ((i + seed) % 4);
         el.textContent = GLYPH[(i * 11 + seed) % GLYPH.length];
         const t = setInterval(() => { if (--k <= 0) { el.textContent = ch; clearInterval(t); } else el.textContent = GLYPH[(k * 13 + i + seed) % GLYPH.length]; }, 42);
+        timers.push(t);
       }
       return el;
     }));
   };
   const board = h("table", { class: "board" },
-    h("caption", { class: "visually-hidden", text: key === "place" ? "Places" : "Days out shooting" }),
-    h("thead", {}, h("tr", {}, ...cols.map(([name], i) => h("th", { scope: "col", class: i === cols.length - 1 ? "c-n" : "", text: name })))));
+    h("caption", { class: "visually-hidden", text: key === "place" ? "Places" : "Months out shooting" }),
+    h("thead", {}, h("tr", {}, ...cols.map(([name, , , right]) => h("th", { scope: "col", class: right ? "c-n" : "", text: name })))));
   const tb = h("tbody");
   sorted.slice(0, 80).forEach((r, ri) => {
-    const pick = () => {
-      go(() => { if (key === "place") { state.sel.place.clear(); state.sel.place.add(r.v); } else state.day = r.v; state.view = "index"; });
-      stage.focus();
-    };
-    const on = key === "place" ? state.sel.place.has(r.v) : state.day === r.v;
-    const cells = cols.map(([, fn, w], i) => {
+    const pick = () => go(() => {
+      if (key === "place") { state.sel.place.clear(); state.sel.place.add(r.v); }
+      else if (r.film) { state.sel.medium.clear(); state.sel.medium.add("film"); }
+      else state.month = r.v;
+      state.view = "index";
+    }, { drill: true });
+    const on = key === "place" ? state.sel.place.has(r.v) : r.film ? state.sel.medium.has("film") && state.sel.medium.size === 1 : state.month === r.v;
+    const cells = cols.map(([, fn, w, right], i) => {
       const text = fn(r);
-      if (i === 0) return h("th", { scope: "row" }, h("button", { type: "button", class: on ? "board-go is-on" : "board-go", onclick: pick, "aria-pressed": on ? "true" : "false", "aria-label": `${text}, ${r.n} photograph${r.n === 1 ? "" : "s"}` }, flaps(text, w, ri * 3)));
-      return h("td", { class: i === cols.length - 1 ? "c-n" : "" }, flaps(text, w, ri * 3 + i), h("span", { class: "visually-hidden", text }));
+      if (i === 0) {
+        const spoken = r.film ? "Film" : key === "place" ? cap(text) : `${MONTHS[Number(r.v.slice(5)) - 1]} ${r.v.slice(0, 4)}`;
+        return h("th", { scope: "row" }, h("button", { type: "button", class: on ? "board-go is-on" : "board-go", onclick: pick, "aria-pressed": on ? "true" : "false", "aria-label": `${spoken}, ${plural(r.n)}` }, flaps(text, w, ri * 3)));
+      }
+      return h("td", { class: right ? "c-n" : "" }, flaps(text, w, ri * 3 + i, right), h("span", { class: "visually-hidden", text }));
     });
-    tb.append(h("tr", {}, ...cells));
+    tb.append(h("tr", { class: on ? "is-on" : "", onclick: (e) => { if (!e.target.closest("button")) pick(); } }, ...cells));
   });
   board.append(tb);
   wrap.append(board);
+  return () => timers.forEach(clearInterval);
 }
 
 function renderView() {
@@ -755,6 +1078,7 @@ function renderView() {
   document.body.dataset.view = state.view;
   document.body.classList.toggle("fixed-view", ["drift", "constellation", "spectrum"].includes(state.view));
   document.querySelectorAll(".views [data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === state.view ? "true" : "false"));
+  fitViews();
   document.body.classList.toggle("archive-empty", !all.length);
   if (!all.length) { stage.append(h("div", { class: "nothing" }, h("p", { text: "no photographs yet" }))); return; }
   if (!list.length) {
@@ -770,23 +1094,44 @@ let lastKey = "";
 function update() {
   const hits = compute();
   const total = all.length;
-  $("#count").textContent = total ? (list.length === total ? `${total}` : `${list.length}/${total}`) : "";
-  $("#announce").textContent = total ? `${list.length} of ${total} photographs` : "";
+  const count = total ? (list.length === total ? `${total}` : `${list.length}/${total}`) : "";
+  $("#count").textContent = count;
+  $("#status-count").textContent = list.length === total ? "" : count;
+  $("#q").placeholder = mqNarrow.matches && total ? `search ${total}` : "search";
+  $("#announce").textContent = total ? `${list.length} of ${plural(total)}` : "";
   const done = $("#filters-done");
   done.textContent = list.length ? `show ${list.length}` : "no matches";
   done.disabled = !list.length;
   $("#play").disabled = !list.length;
   renderFacets(hits);
   renderChips();
-  const key = `${state.view}|${state.sort}|${list.map((p) => p.id).join(",")}`;
+  renderSort();
+  const key = `${state.view}|${state.sort}|${list.map((p) => p.id).join(",")}|${state.month}|${state.day}|${[...state.sel.medium].join()}`;
   if (key !== lastKey) { lastKey = key; renderView(); }
   writeURL();
 }
 
 // ---------- viewer ----------
 const viewer = $("#viewer");
-let current = -1, viewList = [], pushed = false;
+let current = -1, viewList = [];
 const exposure = (p) => [p.focal ? `${p.focal} mm` : null, p.aperture ? `f/${p.aperture}` : null, p.shutter, p.iso ? `iso ${p.iso}` : null].filter(Boolean).join("  ");
+// Choosing a fact in the viewer filters the archive by it. The filtered archive
+// takes the viewer's place in history, so Back doesn't land on a closed viewer.
+let afterPop = null;
+function viewerFilter(mutate) {
+  // With the details open, first step back to the viewer's own entry, then replace that.
+  if (history.state?.layer === "details") { afterPop = () => viewerFilter(mutate); history.back(); return; }
+  const layered = !!history.state?.layer;
+  quietClose = "filter";
+  viewer.close();
+  state.photo = null;
+  mutate();
+  if (layered) history.replaceState(null, "", urlFor()); else pushURL();
+  update();
+  window.scrollTo(0, 0);
+  ($("#chips").querySelector(".chip") || stage).focus({ preventScroll: true });
+}
+const specLink = (text, spoken, mutate, extra) => h("button", { type: "button", class: "spec-link", "aria-label": spoken, onclick: () => viewerFilter(mutate) }, extra || null, text);
 function showPhoto(i) {
   if (!viewList.length) return;
   current = (i + viewList.length) % viewList.length;
@@ -804,28 +1149,33 @@ function showPhoto(i) {
   im.alt = altText(p);
   if (im.complete) im.classList.add("in");
   $("#viewer-pos").textContent = `${current + 1}/${viewList.length}`;
-  const line = [shortDate(p), clock(p), p.time, p.camera && lc(p.camera), lc(p.medium || "") === "film" ? "film" : null].filter(Boolean);
-  $("#viewer-line").textContent = [p.title || p.place, ...line].filter(Boolean).join("  ·  ");
-  $("#viewer-title").textContent = label(p);
-  $("#viewer-when").textContent = [p.place && p.title ? p.place : null, p.country, p.title || p.place ? shortDate(p) : null, clock(p)].filter(Boolean).join("  ·  ");
+  const film = isFilm(p);
+  const when = film ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
+  // Under the photo: one line. In the details: each fact once, each one a way in.
+  $("#viewer-line").textContent = [p.title || p.place, when, p.time, p.camera && lc(p.camera)].filter(Boolean).join("  ·  ");
+  const title = $("#viewer-title");
+  title.replaceChildren();
+  if (p.title || p.place) title.append(p.title || p.place);
+  else if (film) title.append(specLink("film", "Show film photographs", () => { state.sel.medium.clear(); state.sel.medium.add("film"); }), `, ${scanWords(p)}`);
+  else if (p._day) title.append(specLink(shortDate(p), `Show photographs from ${dayWords(p._day)}`, () => { state.day = p._day; state.view = "index"; }), clock(p) ? `, ${clock(p)}` : "");
+  else title.append(label(p));
   $("#viewer-caption").textContent = p.caption || "";
   $("#viewer-caption").hidden = !p.caption;
   const spec = $("#viewer-spec");
   spec.replaceChildren();
-  const row = (k, v) => v && spec.append(h("div", {}, h("dt", { text: k }), h("dd", { text: v })));
-  row("frame", p.frame); row("light", p.time); row("camera", p.camera && lc(p.camera)); row("lens", p.lens); row("exposure", exposure(p)); row("medium", p.medium && lc(p.medium));
+  const row = (k, v) => v && spec.append(h("div", {}, h("dt", { text: k }), h("dd", {}, v)));
+  const fam = family(p);
+  if ((p.title || p.place) && !film && p._day) row("date", specLink(`${shortDate(p)}${clock(p) ? `, ${clock(p)}` : ""}`, `Show photographs from ${dayWords(p._day)}`, () => { state.day = p._day; state.view = "index"; }));
+  if (p.place && p.title) row("place", specLink(lc(p.place), `Show photographs from ${p.place}`, () => state.sel.place.add(lc(p.place))));
+  if (p.time && !film) row("light", specLink(lc(p.time), `Show ${lc(p.time)} photographs`, () => state.sel.light.add(lc(p.time))));
+  if (fam) row("colour", specLink(fam, `Show ${fam === BW ? "black & white" : fam} photographs`, () => state.sel.colour.add(fam), h("span", { class: "spec-swatch", style: `background:${FAMILY[fam] || p.avg}` })));
+  if (p.camera) row("camera", specLink(lc(p.camera), `Show photographs from the ${lc(p.camera)}`, () => state.sel.camera.add(lc(p.camera))));
+  if (p.medium && !(film && !(p.title || p.place))) row("medium", specLink(lc(p.medium), `Show ${lc(p.medium)} photographs`, () => state.sel.medium.add(lc(p.medium))));
+  if (p.series) row("series", specLink(lc(p.series), `Show the series ${p.series}`, () => state.sel.series.add(lc(p.series))));
+  if (p.tags?.length) row("tags", h("span", { class: "spec-tags" }, ...p.tags.map((t) => specLink(lc(t), `Show photographs tagged ${t}`, () => state.sel.tag.add(lc(t))))));
+  row("lens", p.lens); row("exposure", exposure(p));
+  row("frame", p.frame);
   $("#viewer-palette").replaceChildren(...(p.palette || []).map((col) => h("span", { style: `background:${col}` })));
-  const tags = $("#viewer-tags");
-  tags.replaceChildren();
-  const tag = (text, apply) => tags.append(h("button", { type: "button", class: "chip", text: lc(text), onclick: () => {
-    viewer.close(); pushed = false; apply(); pushURL(); update(); $("#chips").querySelector(".chip")?.focus();
-  } }));
-  if (p.place) tag(p.place, () => state.sel.place.add(p.place));
-  if (p.series) tag(p.series, () => state.sel.series.add(p.series));
-  for (const t of p.tags || []) tag(t, () => state.sel.tag.add(t));
-  if (p.time) tag(p.time, () => state.sel.time.add(p.time));
-  if (p.family) tag(p.family, () => state.sel.colour.add(p.family));
-  if (p._day) tag(shortDate(p), () => { state.day = p._day; state.view = "index"; });
   const near = $("#viewer-near");
   near.replaceChildren(...(p.near || []).map((id) => byId.get(id)).filter(Boolean).map((q) =>
     h("button", { type: "button", class: "near-thumb", "aria-label": ariaName(q), onclick: () => jumpTo(q.id) }, img(q))));
@@ -839,54 +1189,99 @@ function jumpTo(id) {
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
   if (i >= 0) showPhoto(i);
 }
-function openViewer(id) {
+// Every layer (filters, photograph, details) is a history entry: Back folds
+// away the top one, Forward brings it back.
+function openViewer(id, { push = true } = {}) {
   viewList = list.length ? list.slice() : all.slice();
   let i = viewList.findIndex((p) => p.id === id);
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
   if (i < 0) return;
   if (!viewer.open) {
-    viewer.classList.remove("info-open");
-    $("#viewer-info").setAttribute("aria-expanded", "false");
+    setInfo(false, true);
     viewer.showModal();
-    // Back closes the photograph rather than leaving the archive.
-    history.pushState({ viewer: true }, "", location.href);
-    pushed = true;
+    if (push) { state.photo = id; history.pushState({ layer: "viewer" }, "", urlFor()); }
   }
   showPhoto(i);
   $("#viewer-close").focus();
 }
 function closeViewer() {
   if (!viewer.open) return;
-  if (pushed && history.state?.viewer) { history.back(); return; }
+  const L = history.state?.layer;
+  if (L === "details") { history.go(-2); return; }
+  if (L === "viewer") { history.back(); return; }
   viewer.close();
 }
-window.addEventListener("popstate", () => {
-  if (viewer.open) { pushed = false; viewer.close(); return; }
-  if (document.body.classList.contains("filters-open")) setFilters(false);
-  readURL(); $("#q").value = state.q; update();
+function setInfo(open, quiet) {
+  if (!quiet && open !== viewer.classList.contains("info-open")) {
+    if (open) history.pushState({ layer: "details" }, "", urlFor());
+    else if (history.state?.layer === "details") { history.back(); return; }
+  }
+  viewer.classList.toggle("info-open", open);
+  $("#viewer-info").setAttribute("aria-expanded", String(open));
+  $("#viewer-panel").style.transform = "";
+}
+// How the viewer was closed: by a filter chosen in it, by history, or by hand.
+let quietClose = "";
+window.addEventListener("popstate", (e) => {
+  if (afterPop) { const f = afterPop; afterPop = null; f(); return; }
+  const L = e.state?.layer || null;
+  const drawerOpen = document.body.classList.contains("filters-open");
+  // Back from a layer folds it away and keeps what was done there.
+  if (drawerOpen && L !== "drawer") {
+    setFilters(false, true);
+    history.replaceState(e.state, "", urlFor());
+    return;
+  }
+  if (viewer.open) {
+    if (L === "details") { setInfo(true, true); return; }
+    if (L === "viewer") { setInfo(false, true); history.replaceState(e.state, "", urlFor()); return; }
+    quietClose = "history";
+    viewer.close();
+    state.photo = null;
+    history.replaceState(e.state, "", urlFor());
+    if (L === "drawer") setFilters(true, true);
+    return;
+  }
+  // Otherwise this is a move between places, or Forward into a layer.
+  readURL(); $("#q").value = state.q;
+  const photo = state.photo;
+  if (!(L === "viewer" || L === "details")) state.photo = null;
+  update();
+  if ((L === "viewer" || L === "details") && photo && byId.has(photo)) {
+    openViewer(photo, { push: false });
+    if (L === "details") setInfo(true, true);
+  } else if (L === "drawer") setFilters(true, true);
 });
-viewer.addEventListener("cancel", (e) => { e.preventDefault(); closeViewer(); });
+viewer.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  if (viewer.classList.contains("info-open")) setInfo(false); else closeViewer();
+});
 viewer.addEventListener("close", () => {
-  const id = state.photo;
+  const id = viewList[current]?.id || state.photo;
+  const how = quietClose;
+  quietClose = "";
   state.photo = null;
-  if (pushed && history.state?.viewer) { pushed = false; history.back(); }
-  writeURL();
-  const el = stage.querySelector(`[data-id="${CSS.escape(id || "")}"]`);
-  if (el && el.tabIndex >= 0) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
-  else (stage.querySelector(".drift") || stage).focus({ preventScroll: true });
+  if (how === "filter") return;
+  if (!how) writeURL();
+  const drift = stage.querySelector(".drift");
+  if (drift) { driftRestore = id; drift.focus({ preventScroll: true }); return; }
+  const el = id && stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (el) {
+    el.closest("[data-rove]")?._rove?.set(el);
+    el.focus({ preventScroll: true });
+    if (!document.body.classList.contains("fixed-view")) el.scrollIntoView({ block: "nearest" });
+  } else stage.focus({ preventScroll: true });
 });
 viewer.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".viewer-panel") && /^Arrow/.test(e.key) && e.target.matches("input, textarea")) return;
   if (e.key === "ArrowRight") { e.preventDefault(); showPhoto(current + 1); }
   if (e.key === "ArrowLeft") { e.preventDefault(); showPhoto(current - 1); }
-  if (e.key === "i") $("#viewer-info").click();
+  if (e.key === "i") setInfo(!viewer.classList.contains("info-open"));
 });
 $("#viewer-prev").addEventListener("click", () => showPhoto(current - 1));
 $("#viewer-next").addEventListener("click", () => showPhoto(current + 1));
 $("#viewer-close").addEventListener("click", closeViewer);
-$("#viewer-info").addEventListener("click", (e) => {
-  const open = viewer.classList.toggle("info-open");
-  e.currentTarget.setAttribute("aria-expanded", String(open));
-});
+$("#viewer-info").addEventListener("click", () => setInfo(!viewer.classList.contains("info-open")));
 // Swipe: the photograph follows the finger; sideways for the next, down to close.
 function swipe(el, { next, prev, close, follow }) {
   let x0 = 0, y0 = 0, active = false;
@@ -909,27 +1304,62 @@ function swipe(el, { next, prev, close, follow }) {
 }
 swipe($("#viewer-stage"), { next: () => showPhoto(current + 1), prev: () => showPhoto(current - 1), close: closeViewer, follow: $("#viewer-frame") });
 $("#viewer-stage").addEventListener("click", (e) => { if (e.target.id === "viewer-stage") closeViewer(); });
+// The details sheet's handle: drag it down to put the sheet away.
+{
+  const panel = $("#viewer-panel"), grip = $("#viewer-handle");
+  let y0 = null, dy = 0;
+  grip.addEventListener("pointerdown", (e) => { if (!mqPhone.matches) return; y0 = e.clientY; dy = 0; grip.setPointerCapture(e.pointerId); panel.style.transition = "none"; });
+  grip.addEventListener("pointermove", (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); panel.style.transform = `translateY(${dy}px)`; });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null; panel.style.transition = "";
+    if (dy > 60) setInfo(false); else panel.style.transform = "";
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+}
 
 // ---------- slideshow ----------
+// In "selected" it plays the twelve, then offers the rest.
 const amb = $("#ambient");
 const ambImgs = amb.querySelectorAll(".ambient-img");
-let ai = 0, layer = 0, timer = 0, paused = false, ambList = [];
+let ai = 0, layer = 0, timer = 0, paused = false, ambList = [], ambRest = [];
 function ambShow(i) {
   if (!ambList.length) return;
+  if (i >= ambList.length && ambRest.length) { offerRest(); return; }
   ai = (i + ambList.length) % ambList.length;
+  $("#ambient-more").hidden = true;
   const p = ambList[ai];
   layer ^= 1;
   const a = ambImgs[layer], b = ambImgs[layer ^ 1];
   a.onload = () => { a.classList.add("on"); b.classList.remove("on"); };
   a.src = p.src.l; a.alt = altText(p); b.alt = "";
-  $("#ambient-meta").textContent = [label(p), clock(p), p.time, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
-  new Image().src = ambList[(ai + 1) % ambList.length].src.l;
+  a.style.objectPosition = "50% 50%";
+  const when = isFilm(p) ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
+  $("#ambient-meta").textContent = [p.title || p.place, when, p.time, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
+  const nx = ambList[ai + 1] || ambRest[0] || ambList[0];
+  if (nx) new Image().src = nx.src.l;
   schedule();
 }
+function offerRest() {
+  clearTimeout(timer);
+  const more = $("#ambient-more");
+  more.textContent = `all ${ambList.length + ambRest.length}`;
+  more.hidden = false;
+  more.focus();
+}
+$("#ambient-more").addEventListener("click", () => {
+  const at = ambList.length;
+  ambList = ambList.concat(ambRest); ambRest = [];
+  ambShow(at);
+  $("#ambient-next").focus();
+});
 function schedule() { clearTimeout(timer); if (!paused) timer = setTimeout(() => ambShow(ai + 1), 7000); }
 function ambOpen() {
   if (!list.length) return;
-  ambList = state.sort === "selected" ? list.slice() : sequence(list.slice());
+  const feat = state.sort === "selected" ? list.filter((p) => p.featured) : [];
+  if (feat.length && feat.length < list.length) { ambList = feat.slice(); ambRest = spaceBursts(list.filter((p) => !p.featured)); }
+  else { ambList = spaceBursts(list); ambRest = []; }
   amb.hidden = false;
   document.body.classList.add("ambient-on");
   paused = reduce.matches;
@@ -939,12 +1369,16 @@ function ambOpen() {
   $("#ambient-close").focus();
 }
 function ambClose() {
+  if (amb.hidden) return;
   clearTimeout(timer);
   amb.hidden = true;
   document.body.classList.remove("ambient-on");
+  $("#ambient-more").hidden = true;
   ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); });
-  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  $("#play").focus();
+  const back = () => $("#play").focus();
+  // Leaving full screen steals focus, so give it back once that has happened.
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}).finally(back);
+  else back();
 }
 function setPause() {
   const b = $("#ambient-pause");
@@ -962,35 +1396,82 @@ amb.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); ambClose(); }
   if (e.key === "ArrowRight") ambShow(ai + 1);
   if (e.key === "ArrowLeft") ambShow(ai - 1);
-  if (e.key === " ") { e.preventDefault(); paused = !paused; setPause(); schedule(); }
+  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); paused = !paused; setPause(); schedule(); }
   if (e.key === "Tab") {
-    const f = [...amb.querySelectorAll("button")];
+    const f = [...amb.querySelectorAll("button:not([hidden])")];
     const i = f.indexOf(document.activeElement);
     if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); }
     else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
   }
 });
-document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !amb.hidden) ambClose(); });
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) return;
+  if (!amb.hidden) ambClose(); else if (document.activeElement === document.body) $("#play").focus();
+});
+
+// ---------- search: an empty box offers a few ways in ----------
+const sugg = $("#suggest");
+function suggestions() {
+  const have = (key, v) => all.some((p) => p._values[key].includes(v));
+  const years = [...new Set(all.flatMap((p) => p._values.year))].sort();
+  const picks = [["light", "night"], ["medium", "film"], ["camera", "canon"], ["year", years[0]], ["colour", BW], ["shape", "portrait"]]
+    .filter(([k, v]) => v && have(k, v) && !state.sel[k].has(v)).slice(0, 6);
+  sugg.replaceChildren(...picks.map(([k, v]) => h("button", { type: "button", class: "chip", text: v, "aria-label": `Show ${v === BW ? "black & white" : v} photographs`,
+    onpointerdown: (e) => e.preventDefault(),
+    onclick: () => { hideSuggest(); go(() => state.sel[k].add(v)); } })));
+  return picks.length;
+}
+function hideSuggest() { sugg.hidden = true; }
+const q = $("#q");
+q.addEventListener("focus", () => { if (!q.value && all.length && suggestions()) sugg.hidden = false; });
+q.addEventListener("blur", () => setTimeout(() => { if (!sugg.contains(document.activeElement)) hideSuggest(); }, 0));
+sugg.addEventListener("focusout", (e) => { if (!sugg.contains(e.relatedTarget) && e.relatedTarget !== q) hideSuggest(); });
+q.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !sugg.hidden) { e.preventDefault(); e.stopPropagation(); hideSuggest(); }
+  if (e.key === "ArrowDown" && !sugg.hidden) { e.preventDefault(); sugg.querySelector("button")?.focus(); }
+});
+sugg.addEventListener("keydown", (e) => {
+  const bs = [...sugg.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
+  if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); (i <= 0 ? q : bs[i - 1]).focus(); }
+  if (e.key === "Escape") { hideSuggest(); q.focus(); }
+});
 
 // ---------- controls ----------
 let qt = 0;
-$("#q").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; update(); }, 140); });
+q.addEventListener("input", (e) => {
+  if (e.target.value) hideSuggest(); else if (suggestions()) sugg.hidden = false;
+  clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; update(); }, 140);
+});
 document.querySelectorAll(".views [data-view]").forEach((b, i) => {
   b.dataset.key = String(i + 1);
+  b.setAttribute("aria-keyshortcuts", String(i + 1));
   b.addEventListener("click", () => go(() => { state.view = b.dataset.view; }));
 });
 $("#sort").addEventListener("click", () => { state.sort = SORTS[(SORTS.indexOf(state.sort) + 1) % SORTS.length]; update(); });
 $("#clear-all").addEventListener("click", () => { clearAll(); $("#facets").querySelector("summary")?.focus(); });
+// "photographs" in the route, from inside the archive: back to the start, no reload.
+$("#route-here").addEventListener("click", (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  go(() => { state.q = ""; q.value = ""; state.month = null; state.day = null; state.sort = "selected"; for (const f of FACETS) state.sel[f.key].clear(); state.view = "drift"; });
+  window.scrollTo(0, 0);
+});
 const panel = $("#filters"), veil = $("#veil"), openBtn = $("#filters-open");
 const behind = () => [$(".bar"), $(".deck"), $("#status"), stage];
-function setFilters(open) {
+function setFilters(open, fromHistory) {
+  if (open === document.body.classList.contains("filters-open")) return;
+  if (!fromHistory) {
+    if (open) history.pushState({ layer: "drawer" }, "", urlFor());
+    else if (history.state?.layer === "drawer") { history.back(); return; }
+  }
   document.body.classList.toggle("filters-open", open);
   openBtn.setAttribute("aria-expanded", String(open));
   veil.hidden = !open;
   panel.inert = !open;
   behind().forEach((el) => (el.inert = open));
   if (open) panel.querySelector(":is(summary, input, button):not([hidden]):not(:disabled)")?.focus();
-  else openBtn.focus();
+  else openBtn.focus({ preventScroll: true });
 }
 panel.inert = true;
 openBtn.addEventListener("click", () => setFilters(!document.body.classList.contains("filters-open")));
@@ -1002,20 +1483,31 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !peek.hidden) hidePeek();
   const typing = /input|select|textarea/i.test(document.activeElement?.tagName || "");
   if (typing || viewer.open || !amb.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
+  if (document.body.classList.contains("filters-open")) return;
+  if (e.key === "/") { e.preventDefault(); q.focus(); }
   if (e.key === "p") ambOpen();
   const n = Number(e.key);
   if (n >= 1 && n <= VIEWS.length) go(() => { state.view = VIEWS[n - 1]; });
 });
 stage.addEventListener("click", (e) => { if (!peek.hidden && !e.target.closest("button, .drift")) hidePeek(); });
-// On phones the dial lives in the filters drawer, so the stage keeps its height.
-const mqPhone = window.matchMedia("(max-width: 900px)");
+
+// Phones: the dial lives in the filters drawer, so the stage keeps its height.
 function placeDial() {
   const dial = document.querySelector(".kelvin");
   const target = mqPhone.matches ? $(".drawer-kelvin") : $(".bar-tools");
   if (dial && dial.parentElement !== target) target.append(dial);
 }
-mqPhone.addEventListener?.("change", placeDial);
+// Phones: when every station's name can't fit, only the current one is named.
+const views = $(".views");
+function fitViews() {
+  views.classList.remove("compact");
+  if (mqPhone.matches && views.scrollWidth > views.clientWidth + 1) views.classList.add("compact");
+}
+const onLayout = () => { placeDial(); fitViews(); if (all.length) $("#q").placeholder = mqNarrow.matches ? `search ${all.length}` : "search"; };
+mqPhone.addEventListener?.("change", onLayout);
+mqNarrow.addEventListener?.("change", onLayout);
+window.addEventListener("resize", fitViews);
+document.fonts?.ready.then(fitViews);
 placeDial();
 
 // ---------- start ----------
@@ -1024,7 +1516,7 @@ const setBar = () => document.documentElement.style.setProperty("--bar-offset", 
 if ("ResizeObserver" in window) new ResizeObserver(setBar).observe(bar);
 setBar();
 readURL();
-$("#q").value = state.q;
+q.value = state.q;
 fetch("/photos/manifest.json", { cache: "no-cache" })
   .then((r) => (r.ok ? r.json() : { photos: [] }))
   .catch(() => ({ photos: [] }))
@@ -1032,7 +1524,11 @@ fetch("/photos/manifest.json", { cache: "no-cache" })
     all = (data.photos || []).map(prepare);
     byId = new Map(all.map((p) => [p.id, p]));
     $("#log-label").textContent = boardKey() === "place" ? "places" : "log";
+    // A photograph in the address opens over the archive; Back returns to the archive.
+    const photo = state.photo && byId.has(state.photo) ? state.photo : null;
+    state.photo = null;
     update();
+    history.replaceState(null, "", urlFor());
     document.body.classList.add("is-ready");
-    if (state.photo) openViewer(state.photo);
+    if (photo) openViewer(photo);
   });

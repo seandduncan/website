@@ -19,19 +19,22 @@
   <link rel="stylesheet" href="/assets/machine.css">
   <link rel="stylesheet" href="/assets/home.css">
   <meta property="og:image" content="https://seanduncan.dev/photos/cover.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
 </head>
 <body class="home">
-  <a class="skip" href="#signs">skip to projects</a>
+  <a class="skip" href="#krisha-mapper">skip to projects</a>
 
   <header class="home-top">
     <nav class="route" aria-label="Site">
-      <a class="route-stop" href="/" data-stop="0"><span class="dot"></span><span>sean duncan</span></a>
-      <a class="route-stop" href="/#projects" data-stop="1"><span class="dot"></span><span>projects</span></a>
-      <a class="route-stop" href="/photos/" data-stop="3"><span class="dot"></span><span>photographs</span></a>
+      <a class="route-stop" href="/" data-stop="0"><span class="dot" data-dock="0"></span><span>sean duncan</span></a>
+      <a class="route-stop" href="/#krisha-mapper" data-stop="1"><span class="docks"><span class="dot" data-dock="1"></span><span class="dot" data-dock="2"></span></span><span>projects</span></a>
+      <a class="route-stop" href="/photos/" data-stop="3"><span class="dot" data-dock="3"></span><span>photographs</span></a>
     </nav>
     <div class="kelvin" role="group" aria-label="Colour temperature">
-      <input type="range" min="2700" max="7000" step="50" value="3200" aria-label="Colour temperature">
-      <output>3200K</output>
+      <input type="range" min="2700" max="7000" step="100" value="3200" aria-label="Colour temperature">
+      <output aria-hidden="true">3200K</output>
     </div>
   </header>
 
@@ -42,18 +45,19 @@
   </div>
 
   <main class="signs" id="signs">
-    <div class="sign sign-name" data-stop="0" data-w="1.55" data-y="0.34">
+    <div class="sign sign-name" id="top" data-stop="0" data-w="1.55" data-y="0.34" data-yp="1">
       <div class="sign-face">
-        <h1>sean duncan</h1>
+        <h1 tabindex="-1">sean duncan</h1>
         <p>software engineer &amp; hobby photographer</p>
         <p class="sign-links"><a href="https://github.com/seandduncan" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.7c-2.7.6-3.3-1.2-3.3-1.2-.4-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.4-1.1-4.4-4.8 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.6 0 3.7-2.3 4.6-4.4 4.8.3.3.6.8.6 1.6v2.4c0 .3.2.6.7.5A9.5 9.5 0 0 0 12 2.5z"/></svg>github</a></p>
       </div>
     </div>
 
-    <a class="sign sign-project" data-stop="1" data-z="8.5" data-w="1.25" data-y="0.2" data-x="-0.42" href="https://krisha-mapper.seanduncan.dev/">
+    <div class="sign-group" id="projects">
+    <a class="sign sign-project" id="krisha-mapper" data-stop="1" data-z="8.5" data-w="1.25" data-y="0.2" data-x="-0.42" data-xp="-0.4" href="https://krisha-mapper.seanduncan.dev/">
       <span class="sign-tab" aria-hidden="true">01</span>
       <span class="sign-face">
-        <span class="sign-screen" aria-hidden="true"><svg class="art-globe" viewBox="0 0 220 220"></svg></span>
+        <span class="sign-screen" aria-hidden="true"><canvas class="art-globe" width="220" height="220"></canvas></span>
         <span class="sign-text">
           <span class="sign-title">krisha mapper</span>
           <span class="sign-sub">geography game</span>
@@ -62,10 +66,10 @@
       </span>
     </a>
 
-    <a class="sign sign-project" data-stop="2" data-z="14.5" data-w="1.25" data-y="0.2" data-x="0.42" href="https://spotify-explorer.seanduncan.dev/">
+    <a class="sign sign-project" id="spotify-explorer" data-stop="2" data-z="14.5" data-w="1.25" data-y="0.32" data-x="0.3" data-xp="0.4" data-yp="0.3" href="https://spotify-explorer.seanduncan.dev/">
       <span class="sign-tab" aria-hidden="true">02</span>
       <span class="sign-face">
-        <span class="sign-screen" aria-hidden="true"><svg class="art-bars" viewBox="0 0 220 220"></svg></span>
+        <span class="sign-screen" aria-hidden="true"><canvas class="art-bars" width="220" height="220"></canvas></span>
         <span class="sign-text">
           <span class="sign-title">spotify explorer</span>
           <span class="sign-sub">listening history</span>
@@ -73,19 +77,13 @@
         <svg class="sign-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
       </span>
     </a>
+    </div>
 
-    <a class="portal" data-stop="3" href="/photos/" aria-label="photographs">
+    <a class="portal" id="door" data-stop="3" href="/photos/" aria-label="photographs">
       <span class="portal-plate" aria-hidden="true"><span class="sign-tab">03</span><span>photographs</span><span class="portal-count"></span></span>
       <span class="portal-window" aria-hidden="true"></span>
     </a>
   </main>
-
-  <div class="stops" aria-hidden="true">
-    <section class="stop" id="top"></section>
-    <section class="stop" id="projects"></section>
-    <section class="stop"></section>
-    <section class="stop" id="door"></section>
-  </div>
 
   <script src="/assets/corridor.js" defer></script>
 </body>

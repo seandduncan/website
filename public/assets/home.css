@@ -2,8 +2,8 @@
 
 .home { background: var(--bg); }
 /* The corridor is walked, not scrolled: one input moves one stop. */
-.js:has(.home), .js .home { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; }
-.js .home .stops { display: none; }
+/* Pinch-zoom stays with the browser; one-finger swipes walk. */
+.js:has(.home), .js .home { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pinch-zoom; }
 
 .scene { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
 .scene canvas {
@@ -12,7 +12,7 @@
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 1.4s ease-out;
+  transition: opacity var(--dur-4) ease-out;
 }
 .scene canvas.is-ready { opacity: 1; }
 .scene .scrim {
@@ -26,11 +26,11 @@
   inset: 0;
   background: rgb(255 255 255);
   opacity: 0;
-  transition: opacity 0.5s ease-in;
+  transition: opacity var(--dur-3) var(--ease-in);
   pointer-events: none;
 }
 .is-entering .scene .blowout { opacity: 1; }
-.is-entering .signs, .is-entering .home-top { opacity: 0; transition: opacity 0.3s; }
+.is-entering .signs, .is-entering .home-top { opacity: 0; transition: opacity var(--dur-2); }
 
 .home-top {
   position: fixed;
@@ -55,28 +55,31 @@
 }
 .home .route { position: relative; }
 .home .route-stop.is-here { color: var(--ink); }
-/* A lit marker slides along the line as you walk. */
+/* "projects" has a dock for each sign: the train parks on the first or the second. */
+.home .route .docks { display: inline-flex; align-items: center; gap: 4px; }
+.home .route .docks .dot { width: 7px; height: 7px; }
+/* The train is the only lamp on the line: it parks on the dots, never on a label. */
 .route-train {
   position: absolute;
   left: 0;
   top: 50%;
-  width: 11px;
-  height: 11px;
-  margin: -5.5px 0 0 -6.5px;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
   border-radius: 50%;
   background: var(--light);
   box-shadow: 0 0 6px 1px rgb(var(--light-rgb) / 0.6);
   pointer-events: none;
 }
-.home .route-stop.is-next .dot { animation: pulse 0.8s ease-in-out 2; }
-@keyframes pulse { 50% { background: rgb(var(--light-rgb) / 0.6); box-shadow: 0 0 12px 3px rgb(var(--light-rgb) / 0.5); } }
-.home .route-stop.is-here .dot { border-color: var(--light); }
+.home .route-stop[aria-current] .dot { background: none; box-shadow: none; border-color: rgb(var(--light-rgb) / 0.55); }
+.home .route-stop.is-next .dot { animation: pulse var(--dur-3) ease-in-out 2; }
+@keyframes pulse { 50% { border-color: var(--light); box-shadow: 0 0 8px 2px rgb(var(--light-rgb) / 0.45); } }
+@media (pointer: coarse) {
+  .home .route-stop { padding-top: 11px; padding-bottom: 11px; }
+}
 @media (max-width: 640px) {
   .home-top { flex-direction: column; align-items: stretch; gap: 8px; }
-  .home .route { align-self: flex-start; }
-  .home .route-stop { padding-right: 8px; }
-  .home .route-stop + .route-stop { padding-left: 16px; }
-  .home .route-stop + .route-stop::before { width: 10px; }
+  .home .route { align-self: flex-start; max-width: 100%; }
   .home-top .kelvin {
     position: fixed;
     left: 50%;
@@ -87,12 +90,10 @@
   .home-top .kelvin { bottom: calc(env(safe-area-inset-bottom) + 12px); }
 }
 
-.stop { height: 100vh; height: 100svh; }
-.stops { position: relative; z-index: 1; pointer-events: none; }
-
 /* ---------- lightbox signs ---------- */
 .js .signs { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
 .js .sign { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 50% 50%; pointer-events: auto; }
+.js .portal { visibility: hidden; }
 .sign {
   display: flex;
   width: 600px;
@@ -100,8 +101,8 @@
   color: var(--sign-ink);
   /* anodised frame, and the dark underside we see from below */
   padding: 10px;
-  background: linear-gradient(#3a4247, #1d2326);
-  box-shadow: 0 8px 0 #12171a, 0 0 70px rgb(var(--light-rgb) / 0.22);
+  background: linear-gradient(rgb(var(--steel-rgb)), rgb(var(--steel2-rgb)));
+  box-shadow: 0 8px 0 rgb(var(--steel3-rgb)), 0 0 70px rgb(var(--light-rgb) / 0.22);
 }
 /* Cables and ferrules. */
 .sign::before {
@@ -125,8 +126,8 @@
   top: -10px;
   height: 10px;
   background:
-    linear-gradient(#5a6469, #2b3236) left / 6px 10px no-repeat,
-    linear-gradient(#5a6469, #2b3236) right / 6px 10px no-repeat;
+    linear-gradient(rgb(var(--steel-hi-rgb)), rgb(var(--steel2-rgb))) left / 6px 10px no-repeat,
+    linear-gradient(rgb(var(--steel-hi-rgb)), rgb(var(--steel2-rgb))) right / 6px 10px no-repeat;
   pointer-events: none;
 }
 .sign-face {
@@ -141,9 +142,9 @@
   flex: none;
   width: 44px;
   margin-right: 10px;
-  background: #0a0d0f;
-  color: #f2f2ee;
-  font-size: 15px;
+  background: rgb(var(--void-rgb));
+  color: var(--flap-ink);
+  font-size: 16px;
   font-weight: 600;
   font-variation-settings: var(--narrow);
   font-variant-numeric: tabular-nums;
@@ -159,6 +160,7 @@
   letter-spacing: -0.03em;
   line-height: 0.92;
 }
+.sign-name h1:focus { outline: none; }
 .sign-name p { margin: 12px 0 0; font-size: 18px; font-weight: 500; opacity: 0.75; }
 .sign-links { display: flex; justify-content: center; gap: 18px; font-size: 14px !important; }
 .sign-links a {
@@ -168,7 +170,7 @@
   min-height: 32px;
   color: var(--sign-ink);
   text-decoration: none;
-  border-bottom: 1px solid rgb(6 18 26 / 0.3);
+  border-bottom: 1px solid rgb(var(--sign-ink-rgb) / 0.3);
 }
 .sign-links a:hover { border-bottom-color: var(--sign-ink); }
 .sign-links svg { width: 16px; height: 16px; fill: currentColor; }
@@ -188,7 +190,7 @@ a.sign:focus-visible { outline: 3px solid var(--light); outline-offset: 6px; }
   width: 132px;
   height: 132px;
   overflow: hidden;
-  background: #071016;
+  background: rgb(var(--screen-rgb));
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 0 26px rgb(0 0 0 / 0.7);
 }
 .sign-screen::after {
@@ -198,13 +200,7 @@ a.sign:focus-visible { outline: 3px solid var(--light); outline-offset: 6px; }
   background: repeating-linear-gradient(to bottom, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 3px);
   pointer-events: none;
 }
-.sign-screen svg { width: 86%; height: 86%; filter: drop-shadow(0 0 5px rgb(var(--light-rgb) / 0.75)); }
-.art-globe .land { fill: rgb(var(--light-rgb)); }
-.art-globe .sea { fill: rgb(var(--light-rgb) / 0.5); }
-.art-globe .rim { fill: none; stroke: rgb(var(--light-rgb) / 0.25); stroke-width: 1; }
-.art-bars .bar { fill: rgb(var(--light-rgb) / 0.6); }
-.art-bars .peak { fill: rgb(var(--light-rgb)); }
-.art-bars .axis { fill: rgb(var(--light-rgb) / 0.4); }
+.sign-screen canvas { display: block; width: 86%; height: 86%; filter: drop-shadow(0 0 5px rgb(var(--light-rgb) / 0.75)); }
 
 .sign-text { display: grid; gap: 6px; min-width: 0; }
 .sign-title {
@@ -220,9 +216,9 @@ a.sign:focus-visible { outline: 3px solid var(--light); outline-offset: 6px; }
 a.sign:hover .sign-go { transform: translate(3px, -3px); }
 a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 58%, var(--light))); }
 
-/* Phone: lay signs out at their real size so type never shrinks. */
-@media (max-width: 640px) {
-  .sign { width: 352px; padding: 7px; box-shadow: 0 6px 0 #12171a, 0 0 40px rgb(var(--light-rgb) / 0.2); }
+/* Phone and tablet portrait: lay signs out at their real size so type never shrinks. */
+@media (max-width: 900px) {
+  .sign { width: 352px; padding: 7px; box-shadow: 0 6px 0 rgb(var(--steel3-rgb)), 0 0 40px rgb(var(--light-rgb) / 0.2); }
   .sign-tab { width: 30px; margin-right: 7px; font-size: 12px; }
   .sign-name .sign-face { padding: 20px 16px 14px; }
   .sign-name h1 { font-size: 46px; }
@@ -242,7 +238,9 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   inset: 0;
   overflow: hidden;
   background: #fff;
-  transition: background-color 0.3s;
+  transition: background-color var(--dur-2);
+  /* The projector's light spills out of the doorway, in the slide's colour. */
+  box-shadow: 0 0 22px 4px rgb(var(--door-rgb, var(--light-rgb)) / 0.5), 0 0 60px 10px rgb(var(--door-rgb, var(--light-rgb)) / 0.18);
 }
 .portal-window img {
   position: absolute;
@@ -255,7 +253,7 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
 .portal-window img.on { opacity: 1; }
 /* A slide projector's advance: a beat of black and a small settle. */
 .portal-window.is-advancing img.on { opacity: 0; }
-.portal-window img.on { animation: settle 0.22s steps(3) both; }
+.portal-window img.on { animation: settle var(--dur-2) steps(3) both; }
 @keyframes settle { from { transform: translateY(2px); } to { transform: none; } }
 .portal-plate {
   position: absolute;
@@ -267,8 +265,8 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   padding: 2px;
   transform: translateX(-50%);
   white-space: nowrap;
-  background: linear-gradient(#3a4247, #1d2326);
-  box-shadow: 0 2px 0 #12171a;
+  background: linear-gradient(rgb(var(--steel-rgb)), rgb(var(--steel2-rgb)));
+  box-shadow: 0 2px 0 rgb(var(--steel3-rgb));
   opacity: var(--plate, 0);
   font-size: 7px;
   font-weight: 500;
@@ -282,12 +280,15 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
 }
 .portal-plate .sign-tab { width: auto; padding: 0 4px; margin: 0 2px 0 0; font-size: 6px; }
-.portal-count { font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; padding-left: 0 !important; }
+/* The count sits in its own cell, narrow and tabular. */
+.portal-plate > .portal-count { margin-left: 2px; padding: 3px 6px; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.portal-plate > .portal-count:empty { display: none; }
 .portal:focus-visible { outline: none; }
 .portal:focus-visible .portal-window { outline: 2px solid var(--light); outline-offset: 2px; }
 
 /* Without script: a plain, readable page. */
-.no-js .scene, .no-js .stops { display: none; }
+.no-js .scene { display: none; }
+.no-js .sign-group { display: grid; gap: 40px; justify-items: center; }
 .no-js .signs { display: grid; gap: 40px; padding: 120px var(--gutter); justify-items: center; }
 .no-js .sign { position: relative; max-width: 100%; }
 .no-js .portal { position: relative; width: 300px; height: 200px; margin-top: 30px; }

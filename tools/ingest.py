@@ -14,12 +14,28 @@ location, serial numbers, or any other embedded metadata. Output images carry
 no EXIF at all.
 
 details.csv columns (all optional except file):
-    file, title, alt, caption, place, country, series, tags, medium, date,
-    camera, lens, featured
+    file, frame, title, alt, caption, place, country, series, tags, medium,
+    date, camera, lens, featured, cover, seq, focus
 `tags` is separated by semicolons. `medium` is Film or Digital. `date` is
-YYYY-MM-DD (or with a time) and overrides the camera date, which is useful for
-film scans. `featured` = yes marks a selected photo (shown first); `cover` = yes picks the
-one photo the site opens on.
+YYYY-MM-DD (or with a time) and overrides the camera date. For film it is the
+scan date, so it is published with `scanned: true` and no month or light.
+`featured` = yes marks a selected photo; `seq` (1, 2, ...) is its place in the
+hand-made order. `cover` = yes picks the one photo the site opens on. `focus`
+is "x,y" (0-1) and keeps the subject in view when a photo is cropped.
+`camera` overrides everything below ("unknown" keeps it blank).
+
+Derived, never from brightness:
+- `time` (day / evening / night) from the sun's elevation at the capture time,
+  for New York. Night below -6 degrees; evening from -6 to +8 degrees after
+  noon; day otherwise. Film has none.
+- `tone` (colour / b&w): colour when the 98th-percentile saturation of pixels
+  brighter than 40/255 is above 60/255. A b&w frame's `family` is "b&w".
+- `camera` for IMG_nnnn frames without one: a run of rising counter numbers
+  in date order takes the make of the frames in it that are known, when they
+  all agree.
+- `burst`: frames from the same camera (film: the same roll, neighbouring
+  frame numbers) shot within 2 minutes of the previous one share the id of
+  the run's first frame.
 """
 
 from __future__ import annotations
@@ -29,8 +45,11 @@ import colorsys
 import csv
 import hashlib
 import json
+import math
+import re
 import sys
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from fractions import Fraction
 from pathlib import Path
 
@@ -44,6 +63,9 @@ OUT = ROOT / "public" / "photos"
 IMG = OUT / "img"
 SIZES = {"s": 480, "m": 1400, "l": 2048}
 EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+# Where the photographs are taken, for the sun's position.
+HOME_LAT, HOME_LON, HOME_TZ = 40.71, -74.01, ZoneInfo("America/New_York")
+BURST_SECONDS = 120
 SCANNERS = ("noritsu", "fuji frontier", "frontier", "epson", "plustek", "nikon scan", "pakon", "imacon", "hasselblad flextight")
 
 try:  # HEIC support if pillow-heif happens to be installed.
@@ -154,8 +176,57 @@ def colour_info(img: Image.Image) -> dict:
         "sat": round(mean_sat, 3),
         "light": round(mean_light, 3),
         "family": family,
-        "tone": "Black and white" if mono else "Colour",
     }
+
+
+def sun_elevation(utc: datetime, lat: float = HOME_LAT, lon: float = HOME_LON) -> float:
+    """Solar elevation in degrees (NOAA's fractional-year method, within ~0.5 degrees)."""
+    doy = utc.timetuple().tm_yday
+    hr = utc.hour + utc.minute / 60 + utc.second / 3600
+    leap = utc.year % 4 == 0 and (utc.year % 100 != 0 or utc.year % 400 == 0)
+    g = 2 * math.pi / (366 if leap else 365) * (doy - 1 + (hr - 12) / 24)
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
+                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
+            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
+    solar_minutes = hr * 60 + eqt + 4 * lon
+    ha = math.radians(solar_minutes / 4 - 180)
+    la = math.radians(lat)
+    cos_zenith = math.sin(la) * math.sin(decl) + math.cos(la) * math.cos(decl) * math.cos(ha)
+    return math.degrees(math.asin(max(-1.0, min(1.0, cos_zenith))))
+
+
+def light_at(date: str | None) -> tuple[str | None, float | None]:
+    """Day, evening or night from where the sun was. The clock is local New York time."""
+    if not date or len(date) < 16:
+        return None, None
+    try:
+        local = datetime.fromisoformat(date[:19]).replace(tzinfo=HOME_TZ)
+    except ValueError:
+        return None, None
+    elev = sun_elevation(local.astimezone(timezone.utc))
+    if elev < -6:
+        return "night", elev
+    if elev < 8 and local.hour >= 12:
+        return "evening", elev
+    return "day", elev
+
+
+def tone_info(img: Image.Image) -> dict:
+    """Colour or b&w, from the most saturated lit pixels (not the average, so dark
+    colour frames stay colour). For colour frames, a hue from the coloured pixels."""
+    small = img.convert("RGB")
+    small.thumbnail((400, 400), Image.Resampling.BILINEAR)
+    hsv = np.asarray(small.convert("HSV"), dtype=np.float32).reshape(-1, 3)
+    lit = hsv[:, 2] > 40
+    p98 = float(np.percentile(hsv[lit, 1], 98)) if lit.any() else 0.0
+    out = {"tone": "colour" if p98 > 60 else "b&w", "hue_lit": None}
+    vivid = lit & (hsv[:, 1] > 60)
+    if out["tone"] == "colour" and lit.any() and vivid.sum() >= 0.02 * lit.sum():
+        w = hsv[vivid, 1] / 255 * hsv[vivid, 2] / 255
+        ang = hsv[vivid, 0] / 255 * 2 * np.pi
+        out["hue_lit"] = float(np.degrees(np.arctan2((np.sin(ang) * w).sum(), (np.cos(ang) * w).sum())) % 360)
+    return out
 
 
 def features(img: Image.Image) -> np.ndarray:
@@ -227,6 +298,83 @@ def load_details() -> dict:
     return out
 
 
+def parse_focus(v: str | None) -> list[float] | None:
+    """"x,y" in 0-1 -> [x, y], or None."""
+    try:
+        x, y = (float(t) for t in (v or "").split(","))
+    except ValueError:
+        return None
+    return [round(min(1.0, max(0.0, x)), 3), round(min(1.0, max(0.0, y)), 3)]
+
+
+COUNTER = re.compile(r"^IMG_(\d{4})$")
+
+
+def infer_cameras(photos: list[dict], fixed: set[str]) -> None:
+    """IMG_nnnn frames with no camera take the make of their counter run.
+
+    A run is a stretch of IMG_ frames, in date order, whose counter keeps
+    rising (a camera restarting at 0001 begins a new run). If every frame in
+    the run whose camera is known agrees, the unknown ones get that camera.
+    Frames named in `fixed` (camera set by hand) are never changed.
+    """
+    seq = sorted((p for p in photos if COUNTER.match(p.get("frame", "")) and p.get("date")), key=lambda p: p["date"])
+    runs: list[list[dict]] = []
+    for p in seq:
+        n = int(COUNTER.match(p["frame"]).group(1))
+        if runs and n > int(runs[-1][-1]["frame"][4:]):
+            runs[-1].append(p)
+        else:
+            runs.append([p])
+    for run in runs:
+        known = {p["camera"] for p in run if p.get("camera")}
+        if len(known) == 1:
+            make = known.pop()
+            for p in run:
+                if not p.get("camera") and p["id"] not in fixed:
+                    p["camera"] = make
+
+
+def mark_bursts(photos: list[dict]) -> None:
+    """Group frames shot moments apart so a slideshow can show one of them.
+
+    Digital: same camera, each frame within BURST_SECONDS of the one before.
+    Film (scan times mean nothing): same roll, frame numbers at most 2 apart.
+    Every frame of a group of two or more gets `burst` = the first frame's id.
+    """
+    def key(p):
+        if p.get("scanned"):
+            m = re.match(r"^(\d{8})(\d{4})", p.get("frame", ""))
+            return ("film", m.group(1)) if m else None
+        return ("camera", p["camera"]) if p.get("camera") and p.get("date") else None
+
+    groups: dict[tuple, list[dict]] = {}
+    for p in photos:
+        k = key(p)
+        if k:
+            groups.setdefault(k, []).append(p)
+    for k, ps in groups.items():
+        if k[0] == "film":
+            ps.sort(key=lambda p: int(p["frame"][8:12]))
+            near = lambda a, b: int(b["frame"][8:12]) - int(a["frame"][8:12]) <= 2
+        else:
+            ps.sort(key=lambda p: p["date"])
+            t = lambda p: datetime.fromisoformat(p["date"][:19])
+            near = lambda a, b: (t(b) - t(a)).total_seconds() <= BURST_SECONDS
+        run = [ps[0]]
+        for a, b in zip(ps, ps[1:]):
+            if near(a, b):
+                run.append(b)
+                continue
+            if len(run) > 1:
+                for q in run:
+                    q["burst"] = run[0]["id"]
+            run = [b]
+        if len(run) > 1:
+            for q in run:
+                q["burst"] = run[0]["id"]
+
+
 def save_sizes(img: Image.Image, pid: str, rebuild: bool) -> dict:
     out = {}
     icc = img.info.get("icc_profile")
@@ -263,7 +411,7 @@ def main() -> int:
     if not files:
         print(f"No photographs found in {args.src}", file=sys.stderr)
 
-    photos, used, feats = [], set(), []
+    photos, used, feats, fixed_camera = [], set(), [], set()
     for n, path in enumerate(files, 1):
         rel = path.relative_to(args.src).as_posix()
         d = details.get(rel) or details.get(path.name) or {}
@@ -277,6 +425,13 @@ def main() -> int:
             img.load()
         w, h = img.size
         colours = colour_info(img)
+        tone = tone_info(img)
+        colours["tone"] = tone["tone"]
+        if tone["tone"] == "b&w":
+            colours["family"] = "b&w"
+        elif colours["family"] in ("Grey", "Black", "White") and tone["hue_lit"] is not None:
+            # A dark or muted colour frame: name it by the colour it does have.
+            colours["family"] = next(name for limit, name in FAMILIES if tone["hue_lit"] < limit)
         feats.append(features(img))
         src = save_sizes(img, pid, args.rebuild)
         tw, th = (w, h)
@@ -286,24 +441,19 @@ def main() -> int:
         make = (meta.get("make") or "").lower()
         medium = d.get("medium") or ("Film" if any(sc in make for sc in SCANNERS) else "Digital" if meta.get("camera") else None)
         date = d.get("date") or meta.get("date")
-        # Time of day: from the clock when it is known (not for film, whose
-        # date is the scan), cross-checked against how dark the frame is.
-        hour = int(date[11:13]) if date and len(date) >= 13 and not (d.get("medium") or "").lower().startswith("film") else None
-        dark = colours["light"] < 0.2
-        if hour is None:
-            light = "night" if dark else None
-        elif hour >= 20 or hour < 5 or (dark and hour >= 17):
-            light = "night"
-        elif hour >= 17:
-            light = "evening"
-        else:
-            light = "night" if dark and colours["light"] < 0.12 else "day"
+        film = (medium or "").lower() == "film"
+        # Film dates are scan dates: no light, no month.
+        light, sun = (None, None) if film else light_at(date)
         tags = [t.strip() for t in (d.get("tags") or "").split(";") if t.strip()]
         ratio_ = w / h
         orientation = "Square" if 0.9 <= ratio_ <= 1.1 else "Landscape" if ratio_ > 1 else "Portrait"
         camera = d.get("camera") or meta.get("camera")
         if medium == "Film" and any(sc in make for sc in SCANNERS) and not d.get("camera"):
             camera = None  # the scanner is not the camera
+        if d.get("camera"):
+            fixed_camera.add(pid)
+            if d["camera"].lower() in ("unknown", "?", "-"):
+                camera = None  # set by hand: leave it unknown
         photo = {
             "id": pid,
             "file": rel,
@@ -314,7 +464,9 @@ def main() -> int:
             "caption": d.get("caption") or None,
             "date": date,
             "year": int(date[:4]) if date else None,
-            "month": int(date[5:7]) if date else None,
+            "month": int(date[5:7]) if date and not film else None,
+            "scanned": film and bool(date),
+            "sun": round(sun, 1) if sun is not None else None,
             "place": d.get("place") or None,
             "country": d.get("country") or None,
             "series": d.get("series") or None,
@@ -332,16 +484,21 @@ def main() -> int:
             "orientation": orientation,
             "featured": (d.get("featured") or "").lower() in ("yes", "y", "true", "1"),
             "cover": (d.get("cover") or "").lower() in ("yes", "y", "true", "1"),
+            "seq": int(d["seq"]) if (d.get("seq") or "").isdigit() else None,
+            "focus": parse_focus(d.get("focus")),
             "src": src,
             **colours,
         }
-        photos.append({k: v for k, v in photo.items() if v not in (None, [], False)})
+        photos.append({k: v for k, v in photo.items() if not (v is None or v is False or v == [])})
         print(f"[{n}/{len(files)}] {rel} -> {pid}")
 
     # Remove images whose originals are gone.
     for f in IMG.glob("*.webp"):
         if f.name.split("-")[0] not in used:
             f.unlink()
+
+    infer_cameras(photos, fixed_camera)
+    mark_bursts(photos)
 
     pos, near = layout(np.array(feats)) if feats else ([], [])
     for i, p in enumerate(photos):
@@ -354,7 +511,7 @@ def main() -> int:
     cover = next((p for p in photos if p.get("cover")), next((p for p in photos if p.get("featured")), photos[0] if photos else None))
     if cover:
         with Image.open(IMG / Path(cover["src"]["l"]).name) as im:
-            im = ImageOps.fit(im.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS)
+            im = ImageOps.fit(im.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS, centering=tuple(cover.get("focus") or (0.5, 0.5)))
             im.save(OUT / "cover.jpg", "JPEG", quality=84, optimize=True, progressive=True)
 
     manifest = {
