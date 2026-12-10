@@ -159,10 +159,11 @@
 @media (max-width: 383px) { .js body:not(.is-placed) .sign-name { transform: translate(calc(50vw - 50%), var(--top0)) scale(0.82); transform-origin: 50% 0; } }
 .from-photos body:not(.is-placed) .sign-name { visibility: hidden; }
 /* A far sign takes a tap too (it walks you there): its target is padded to 44
-   CSS px each way, in its own units (the corridor sets --hpx/--hpy). */
+   CSS px each way, in its own units, never over another drawn sign or the
+   slide (the corridor sets --hpt/--hpr/--hpb/--hpl). */
 .js a.sign-project::before {
   display: block;
-  inset: calc(-1 * var(--hpy, 0px)) calc(-1 * var(--hpx, 0px));
+  inset: calc(-1 * var(--hpt, 0px)) calc(-1 * var(--hpr, 0px)) calc(-1 * var(--hpb, 0px)) calc(-1 * var(--hpl, 0px));
   height: auto;
   border: 0;
   -webkit-mask: none;
@@ -262,8 +263,9 @@ a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
 }
 .sign-links a { position: relative; }
 /* A 44px hit area without moving the rule under the word. */
-/* However small the sign hangs (--inv-s: 1 / its scale, from the corridor), the target stays 44 CSS px tall. */
-.sign-links a::before { content: ""; position: absolute; inset: calc(-1 * max(6px, (44px * var(--inv-s, 1) - 32px) / 2)) -8px; }
+/* However small the sign hangs (--inv-s: 1 / its scale, from the corridor), the
+   target stays at least 44 CSS px tall (aimed at 46, for the rounding). */
+.sign-links a::before { content: ""; position: absolute; inset: calc(-1 * max(7px, (46px * var(--inv-s, 1) - 32px) / 2)) -8px; }
 @media (hover: hover) { .sign-links a:hover { border-bottom-color: var(--sign-ink); } }
 /* Keyboard focus is a palette swap, square, never a rounded ring. */
 .sign-links a:focus-visible { outline: none; border-radius: 0; background: rgb(var(--sign-ink-rgb)); color: var(--light); box-shadow: 0 0 0 3px rgb(var(--sign-ink-rgb)); border-bottom-color: transparent; }

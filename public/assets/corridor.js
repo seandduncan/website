@@ -1723,10 +1723,19 @@
       // sign's own units (its ::before).
       if (el._proj) {
         put(el, "_pe", "pointerEvents", el._o > 0.5 && mode === "hall" ? "" : "none");
-        const s = Math.max(1e-3, el._s);
-        const px = Math.round(Math.max(0, (44 / s - el._base) / 2)), py = Math.round(Math.max(0, (44 / s - el._h) / 2));
-        const hp = `${px}|${py}`;
-        if (el._hp !== hp) { el._hp = hp; el.style.setProperty("--hpx", `${px}px`); el.style.setProperty("--hpy", `${py}px`); }
+        // The pad never reaches over another drawn sign or the slide: each side
+        // stops at the gap to its neighbour there.
+        const s = Math.max(1e-3, el._s), b = boxOf(el._q);
+        const nx = Math.max(0, (44 - (b[2] - b[0])) / 2), ny = Math.max(0, (44 - (b[3] - b[1])) / 2);
+        let l = nx, r = nx, tp = ny, bt = ny;
+        for (const o of obstacles(el)) {
+          if (o[0] < b[2] && o[2] > b[0] && o[1] < b[3] && o[3] > b[1]) continue; // already overlapping: depth decides
+          if (o[1] < b[3] + bt && o[3] > b[1] - tp) { if (o[0] >= b[2]) r = Math.min(r, o[0] - b[2]); if (o[2] <= b[0]) l = Math.min(l, b[0] - o[2]); }
+          if (o[0] < b[2] + r && o[2] > b[0] - l) { if (o[1] >= b[3]) bt = Math.min(bt, o[1] - b[3]); if (o[3] <= b[1]) tp = Math.min(tp, b[1] - o[3]); }
+        }
+        const hp = [tp, r, bt, l].map((v) => Math.round(Math.max(0, v) / s));
+        const key = hp.join("|");
+        if (el._hp !== key) { el._hp = key; ["--hpt", "--hpr", "--hpb", "--hpl"].forEach((k, i) => el.style.setProperty(k, `${hp[i]}px`)); }
       } else {
         put(el, "_pe", "pointerEvents", el._o > 0.5 && mode === "hall" ? "" : "none");
         // The GitHub link keeps a 44 px target however small the name sign hangs.
@@ -1780,6 +1789,20 @@
     }
   }
   let plateK = 1;
+  // Screen boxes (CSS px) of what is drawn and takes a tap: the lit signs and the slide.
+  const boxOf = (q) => [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
+  function obstacles(self) {
+    const L = [];
+    for (const n of signs) if (n !== self && n._q && (n._o || 0) > 0.5) L.push(boxOf(n._q));
+    // The slide, projected (no layout read in the frame).
+    const wz = DOOR_Z + WIN_Z - zc, fCss = f / dpr, cxC = cx / dpr, cyC = cy / dpr;
+    const a = camv(-WIN_W / 2, WIN_Y0 + WIN_H, wz), c = camv(WIN_W / 2, WIN_Y0, wz);
+    if (portal && portal._op !== "0" && a[2] > 0.2 && c[2] > 0.2) {
+      const [ax, ay] = [cxC + (fCss * a[0]) / a[2], cyC - (fCss * a[1]) / a[2]], [bx, by] = [cxC + (fCss * c[0]) / c[2], cyC - (fCss * c[1]) / c[2]];
+      L.push([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)]);
+    }
+    return L;
+  }
   const setPlate = (v) => { if (portal._pl !== v) { portal._pl = v; portal.style.setProperty("--plate", v); } };
   const doorLive = () => mode === "hall" && !paused && !glide && !doorFlight && Math.abs(t - 3) < 0.001 && performance.now() - arrivedAt > 250;
 
@@ -2378,7 +2401,10 @@
     e.preventDefault();
     if (still()) return;
     const s = Number(el.dataset.stop);
-    if (e.detail !== 0 && (glide || Math.round(t) !== s)) {
+    // (A press focuses the sign, and the focus walks there: instantly under reduced
+    // motion. So a pointer click opens only once you have stood there 250 ms, the
+    // entryway's gate: the first tap on a far sign always just walks.)
+    if (e.detail !== 0 && (glide || Math.round(t) !== s || performance.now() - arrivedAt < 250)) {
       if (!glide || glide.target !== s) { pending = 0; walkTo(s, GLIDE + Math.abs(s - t) * DUR[2], "click"); }
       return;
     }
