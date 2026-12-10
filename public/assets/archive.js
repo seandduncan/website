@@ -898,11 +898,24 @@ function renderDrift() {
     // A large room is entered close enough that its nearest frames read as photographs;
     // the rest is found by turning.
     const D0 = D;
+    // Come in from far away and stop at the FIRST distance where the largest frame on the
+    // stage would read too large (then refine between the last two steps). Closer in, the
+    // measure can fall again (near frames pass the eye or the stage's edge), and a plain
+    // bisection could settle there, inside the room with nothing on the stage (N1).
     const fit = () => {
-      let lo = Rn * 0.3, hi = Rn * 2.2;
-      for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (nearest(L, th, ph, mid, Rn, hq) > 1) lo = mid; else hi = mid; }
-      // Never park at the floor (inside the room, nothing on the stage): keep the first estimate.
-      return hi < Rn * 0.3 * 1.01 ? D0 : hi;
+      const too = (d) => nearest(L, th, ph, d, Rn, hq) > 1;
+      let hi = Rn * 2.2;
+      if (too(hi)) return hi;
+      for (let d = hi * 0.94; d > Rn * 0.3; d *= 0.94) {
+        if (too(d)) {
+          let lo = d;
+          for (let k = 0; k < 12; k++) { const mid = (lo + hi) / 2; if (too(mid)) lo = mid; else hi = mid; }
+          return hi;
+        }
+        hi = d;
+      }
+      // Nothing ever read too large: keep the first estimate (never the floor, inside the room).
+      return D0;
     };
     if (n > SMALL) D = fit();
     relax(L, th, ph, D, Rn, hq, !!hq);
@@ -1916,12 +1929,26 @@ function renderSpectrum() {
   }
   // One frame at a time: never a second tick queued beside the first, and time only
   // runs forward (a step of 0-50 ms), so a slow frame can never throw the wheel away.
+  // The wheel's angle stays a small, finite number: whole turns are taken off as it
+  // rests or glides (the picture is the same), and a non-finite angle (never expected)
+  // puts it back on the chosen gel. At 1e17 degrees and more every gel and frame
+  // rounded to one angle: the ring went dark and the frames piled onto one spot.
+  function tidy() {
+    if (!Number.isFinite(rho) || !Number.isFinite(target) || (glide && !(Number.isFinite(glide.from) && Number.isFinite(glide.to)))) {
+      const g = lastGel(); glide = null; rho = target = g ? toGate(g, 0) : 0; return;
+    }
+    if (Math.abs(rho) > 720) {
+      const k = 360 * Math.round(rho / 360);
+      rho -= k; target -= k; if (glide) { glide.from -= k; glide.to -= k; }
+    }
+  }
   function tick(now) {
     raf = 0;
     const dt = last == null ? 1 / 60 : Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     let moving = false;
     wantMore = false;
+    if (!dragging) tidy();
     if (!dragging && glide) {
       // The release: a cubic that leaves at the finger's own speed and lands still on the gel.
       // Its clock starts on its first frame, so it never jumps ahead of what was drawn.
