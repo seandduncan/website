@@ -1084,9 +1084,19 @@
   // Round the jamb: inside the entryway, out of sight behind its edge (the hole
   // cuts them), and the mouth, right at the jamb (clear of the slide's line of sight).
   const JAMB_IN = DOOR_W + 0.42, JAMB_MOUTH = DOOR_W + 0.02;
+  // One at a time round each jamb: a side takes its next walker only when its gate
+  // opens (no pairs or threes flanking the door when you walk up to it).
+  const jambGate = { "-1": 0, "1": 0 };
+  const jambOpen = (now) => jambGate[-1] <= now || jambGate[1] <= now;
   function endPts(e, r) {
     if (e.kind === "far") {
-      if (doorZone()) { const s = r < 0.5 ? -1 : 1; return [[s * JAMB_IN, DOOR_Z + 0.45], [s * JAMB_MOUTH, DOOR_Z - 0.3]]; }
+      if (doorZone()) {
+        const now = performance.now();
+        let s = r < 0.5 ? -1 : 1;
+        if (jambGate[s] > now && jambGate[-s] <= now) s = -s;
+        jambGate[s] = Math.max(jambGate[s], now) + 1400;
+        return [[s * JAMB_IN, DOOR_Z + 0.45], [s * JAMB_MOUTH, DOOR_Z - 0.3]];
+      }
       const x = (r - 0.5) * 0.9; return [[x, DOOR_Z + 0.9], [x * 0.9, DOOR_Z - 0.35]];
     }
     if (e.kind === "open") { const z = e.o.zm + (r - 0.5) * 0.6; return [[e.o.s * (XW + 0.9), z], [e.o.s * (XW - 0.45), z]]; }
@@ -1201,6 +1211,7 @@
     // Nobody from behind you into the opening you stand at, or out of it past you.
     const nearOK = (e) => !(so && e.kind === "open" && e.o === so);
     let a = pickW(L.concat([{ ...NEAR_END, w: anywhere ? 1 : 2 }]));
+    if (a.kind === "far" && doorZone() && !jambOpen(performance.now())) return;
     let b = pickW(Ld.filter((e) => (e.o !== a.o || e.kind !== a.kind) && (a.kind !== "near" || nearOK(e))).concat(a.kind === "near" || !nearOK(a) ? [] : [{ ...NEAR_END, w: 2.4 }]));
     if (!b || (a.kind === "far" && b.kind === "far")) return;
     let wp = pathBetween(a, b);
@@ -1422,6 +1433,18 @@
   }
   function clearDoor() {
     if (reduce.matches) return;
+    const now = performance.now(), hold = now + GLIDE + 1200;
+    jambGate[-1] = Math.max(jambGate[-1], hold); jambGate[1] = Math.max(jambGate[1], hold);
+    // Still out of sight round a jamb and on their way out: they wait (or go), so
+    // you arrive to at most one person stepping out each side.
+    const seen = { "-1": 0, "1": 0 };
+    for (let i = crowd.length - 1; i >= 0; i--) {
+      const p = crowd[i];
+      if (p.staged || p.z <= DOOR_Z - 0.15 || Math.abs(p.x) < DOOR_W + 0.25 || p.wp[p.wp.length - 1][1] > DOOR_Z) continue;
+      const sd = Math.sign(p.x);
+      if (seen[sd]++ >= 1) crowd.splice(i, 1);
+    }
+    for (const l of later) if (l.p.wp[0][1] > DOOR_Z) l.at = Math.max(l.at, hold + rand() * 1500);
     // Those about to step out of the far end (a stream's next few): round the jambs.
     for (const { p } of later) {
       if (p.wp[0][1] <= DOOR_Z) continue;
