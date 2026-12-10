@@ -658,8 +658,6 @@
       drawSignPools();
     }
 
-    drawCrowd(now);
-
     // Light falloff toward the frame edges: on the room, not on the lights.
     const r = Math.hypot(W, H) / 2;
     let g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r * 1.05);
@@ -742,6 +740,10 @@
       flicker(now);
       drawSignRigs();
     }
+
+    // The crowd last: nothing in the hall (walls, pane lines, light pools, bloom,
+    // the lamps, sign hardware) is ever drawn over a person standing in front of it.
+    drawCrowd(now);
   }
 
   // ---------- sign hardware: drawn in the hall, under the signs themselves ----------
@@ -852,9 +854,12 @@
   // them share one layer, so where they overlap they merge into a single mass
   // while each head and shoulder stays readable. Behind each, the shutter drags
   // the same silhouette back along the way they came: a faint streak.
+  // The smear: SMEAR copies over the last SMEAR_N stored moments (0.3 s).
+  const SMEAR = 8, SMEAR_N = 6;
   const NF = 12, TRAIL = 8, TRAIL_DT = 0.05, CELL_W = 44, CELL_H = 106, TAU = Math.PI * 2;
-  // Cores composite at this opacity: dark, never see-through enough to read as a ghost.
-  const CORE_A = 0.86;
+  // Bodies are opaque: nothing behind a person (a wall line, the photograph) shows
+  // through them. Softness and the long exposure live around them, in the streaks.
+  const CORE_A = 1;
   let mips = [];
   // The silhouette, in a 44 x 106 unit cell, feet on y = 104, facing the camera
   // (view 0, front or back) or walking right (view 1, side). a: the gait's phase.
@@ -893,18 +898,26 @@
     const { legs, hip } = gait(a), b = hip - 55.5;
     const c = 22;
     if (view === 0) {
-      blob(g, c, 7.6 + b, 5.3, 6.6);
-      g.beginPath(); g.moveTo(c - 2, 12 + b); g.lineTo(c + 2, 12 + b); g.lineTo(c + 2.7, 19 + b); g.lineTo(c - 2.7, 19 + b); g.closePath(); g.fill();
-      // Sloped shoulders, a chest, a waist, the hips.
+      // A head, not a ball: a crown, a narrower jaw, ears' width at the middle.
       g.beginPath();
-      g.moveTo(c - 2.6, 16.4 + b);
-      g.bezierCurveTo(c - 7, 17 + b, c - 9.6, 18.4 + b, c - 10, 22 + b);
+      g.moveTo(c, 1.4 + b);
+      g.bezierCurveTo(c + 5.2, 1.4 + b, c + 5.5, 7.6 + b, c + 4.3, 11 + b);
+      g.bezierCurveTo(c + 3.3, 13.6 + b, c + 1.6, 14.6 + b, c, 14.6 + b);
+      g.bezierCurveTo(c - 1.6, 14.6 + b, c - 3.3, 13.6 + b, c - 4.3, 11 + b);
+      g.bezierCurveTo(c - 5.5, 7.6 + b, c - 5.2, 1.4 + b, c, 1.4 + b);
+      g.closePath(); g.fill();
+      // A real neck: wide, short, flaring into the trapezius.
+      g.beginPath(); g.moveTo(c - 3, 11.5 + b); g.lineTo(c + 3, 11.5 + b); g.lineTo(c + 3.6, 17.5 + b); g.lineTo(c - 3.6, 17.5 + b); g.closePath(); g.fill();
+      // Sloped shoulders (the trapezius runs from the neck to the shoulder point), a chest, a waist, the hips.
+      g.beginPath();
+      g.moveTo(c - 3.2, 14.6 + b);
+      g.bezierCurveTo(c - 5.6, 16.2 + b, c - 9.2, 17 + b, c - 10.3, 21 + b);
       g.bezierCurveTo(c - 9.4, 32 + b, c - 7.4, 40 + b, c - 6.8, 46 + b);
       g.bezierCurveTo(c - 7.6, 50 + b, c - 7.8, 53 + b, c - 7.3, 58 + b);
       g.lineTo(c + 7.3, 58 + b);
       g.bezierCurveTo(c + 7.8, 53 + b, c + 7.6, 50 + b, c + 6.8, 46 + b);
-      g.bezierCurveTo(c + 7.4, 40 + b, c + 9.4, 32 + b, c + 10, 22 + b);
-      g.bezierCurveTo(c + 9.6, 18.4 + b, c + 7, 17 + b, c + 2.6, 16.4 + b);
+      g.bezierCurveTo(c + 7.4, 40 + b, c + 9.4, 32 + b, c + 10.3, 21 + b);
+      g.bezierCurveTo(c + 9.2, 17 + b, c + 5.6, 16.2 + b, c + 3.2, 14.6 + b);
       g.closePath(); g.fill();
       // Arms with a sliver of light between arm and body; the one swinging toward
       // you reads a little shorter.
@@ -933,8 +946,18 @@
         // The foot.
         g.beginPath(); g.moveTo(c + lg.fx - 1.8, hip + lg.fy - 2.6); g.lineTo(c + lg.fx + 4.6, hip + lg.fy - 0.6); g.lineTo(c + lg.fx + 4.4, hip + lg.fy); g.lineTo(c + lg.fx - 1.8, hip + lg.fy); g.closePath(); g.fill();
       }
-      blob(g, c + 1 + lean, 7.6 + b, 5.5, 6.6);
-      g.beginPath(); g.moveTo(c - 1.6 + lean, 12 + b); g.lineTo(c + 2.4 + lean, 12 + b); g.lineTo(c + 3 + lean, 19 + b); g.lineTo(c - 2.2 + lean, 19 + b); g.closePath(); g.fill();
+      // In profile: the back of the skull, a brow, a nose, a chin, the jaw back to the neck.
+      const hx = c + 1 + lean;
+      g.beginPath();
+      g.moveTo(hx - 0.6, 1.4 + b);
+      g.bezierCurveTo(hx + 4.4, 1.4 + b, hx + 5.4, 4.6 + b, hx + 5.4, 7.2 + b);
+      g.lineTo(hx + 6.4, 8.8 + b); g.lineTo(hx + 5.3, 9.6 + b);
+      g.bezierCurveTo(hx + 5.4, 12.4 + b, hx + 4.4, 14 + b, hx + 2.2, 14.2 + b);
+      g.lineTo(hx - 1.2, 13.4 + b);
+      g.bezierCurveTo(hx - 4.8, 12.6 + b, hx - 5.8, 9.6 + b, hx - 5.6, 6.8 + b);
+      g.bezierCurveTo(hx - 5.4, 3.2 + b, hx - 3.4, 1.4 + b, hx - 0.6, 1.4 + b);
+      g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(c - 2.6 + lean, 11 + b); g.lineTo(c + 2.6 + lean, 12 + b); g.lineTo(c + 3.4 + lean, 19 + b); g.lineTo(c - 3.4 + lean, 19 + b); g.closePath(); g.fill();
       g.beginPath();
       g.moveTo(c - 3.6 + lean, 16.6 + b);
       g.bezierCurveTo(c - 5.6, 24 + b, c - 5.2, 40 + b, c - 4.2, 57.5 + b);
@@ -952,13 +975,14 @@
       }
     }
   }
-  // The legs dissolve toward the floor (they move most): the bottom quarter of
-  // every core falls to 45%. A gradient in the cell's own units, in the ink: the
-  // camera's darkest tone (ultramarine-black when cold, brown-black when warm).
+  // The feet dissolve into the floor (they move most): the lowest sixth of every
+  // core falls to 55%; the body above stays opaque. A gradient in the cell's own
+  // units, in the ink: the camera's darkest tone (ultramarine-black when cold,
+  // brown-black when warm).
   let inkKey = "";
   const legFade = (g) => {
-    const c = C.figDark || [10, 16, 18], lg = g.createLinearGradient(0, 77, 0, 104);
-    lg.addColorStop(0, rgba(c, 1)); lg.addColorStop(1, rgba(c, 0.45));
+    const c = C.figDark || [10, 16, 18], lg = g.createLinearGradient(0, 87, 0, 104);
+    lg.addColorStop(0, rgba(c, 1)); lg.addColorStop(1, rgba(c, 0.55));
     return lg;
   };
   // Walk cycles (12 phases x 2 views) at a few heights, drawn in the ink; each
@@ -1293,28 +1317,39 @@
       // Past a mouth the light falls off, and a shadow goes into the dark with it.
       const dk = !hole ? 1 : p.z > DOOR_Z - 0.15 ? clamp01(1 - (p.z - DOOR_Z) / 1.1) : clamp01(1 - (Math.abs(p.x) - XW) / 0.7);
       const ph = Math.round(p.ph) % NF;
-      // The streak: the same silhouette dragged back along the way they came
-      // (their own motion only: earlier positions seen from where you are now).
-      const n = Math.min(TRAIL, p.hist.length / 3);
-      if (p.svis > 0.01 && n >= 2) {
-        const m = pickMip(h * SF * 0.96) || mips[mips.length - 1];
+      // The exposure around the body, on the soft quarter-size layer under it:
+      // an aura (the body a touch larger, so its edges blur), and a smear of the
+      // last 0.3 s along the way they walked, closely spaced so it reads as motion,
+      // never as a second head. Their own motion only: earlier positions seen from
+      // where you are now. Each earlier moment is in its own stride (legs blur most).
+      const n = Math.min(SMEAR_N, p.hist.length / 3);
+      if (p.svis > 0.01) {
+        const m = pickMip(h * SF * 1.05) || mips[mips.length - 1];
         if (hole) { sctx.save(); sctx.setTransform(SF, 0, 0, SF, 0, 0); if (quad(sctx, hole)) sctx.clip(); sctx.setTransform(1, 0, 0, 1, 0, 0); }
-        for (let j = 1; j <= 6; j++) {
-          const kk = Math.max(1, Math.round((j / 6) * n)) - 1;
-          const hv = camv(p.hist[kk * 3], YF, p.hist[kk * 3 + 1] - zc);
-          if (hv[2] < 0.5) continue;
-          // Each earlier moment in its own stride (the legs blur most, as in a long
-          // exposure). Walking away, the earlier (nearer) moments keep today's size,
-          // so nobody trails a larger ghost of themselves.
-          const u2 = (f * p.h * k103) / Math.max(hv[2], cz), w2 = CELL_W * u2 * p.wf;
-          const hx0 = cx + (f * hv[0]) / hv[2] - w2 / 2, hy0 = cy - (f * YF) / Math.max(hv[2], cz) - 104 * u2;
-          const X0 = Math.min(x0, hx0), Y0 = Math.min(y0, hy0), X1 = Math.max(x0 + w, hx0 + w2), Y1 = Math.max(y0 + h, hy0 + CELL_H * u2);
-          sctx.globalAlpha = dk * p.svis * (0.13 - 0.075 * ((j - 1) / 5));
-          const dx0 = X0 * SF, dy0 = Y0 * SF, dw = (X1 - X0) * SF, dh = (Y1 - Y0) * SF;
-          if (flip) { sctx.setTransform(-1, 0, 0, 1, 2 * dx0 + dw, 0); }
-          sctx.drawImage(m.c, (Math.round(p.hist[kk * 3 + 2]) % NF) * m.cw, row * m.ch, m.cw, m.ch, dx0, dy0, dw, dh);
+        const put = (X, Y, Wd, Ht, fr, a) => {
+          if (a < 0.005) return;
+          const dx0 = X * SF, dy0 = Y * SF, dw = Wd * SF, dh = Ht * SF;
+          sctx.globalAlpha = a;
+          if (flip) sctx.setTransform(-1, 0, 0, 1, 2 * dx0 + dw, 0);
+          sctx.drawImage(m.c, fr * m.cw, row * m.ch, m.cw, m.ch, dx0, dy0, dw, dh);
           if (flip) sctx.setTransform(1, 0, 0, 1, 0, 0);
           grow(sb, dx0, dy0, dx0 + dw, dy0 + dh);
+        };
+        const k0 = dk * p.svis;
+        put(sx - w * 0.53, y0 - h * 0.025, w * 1.06, h * 1.03, ph, 0.42 * k0);
+        if (n >= 1) {
+          for (let j = 1; j <= SMEAR; j++) {
+            // A moment j/SMEAR of the way back, between two stored positions.
+            const fi = (j / SMEAR) * n, i0 = Math.floor(fi), fr = fi - i0;
+            const ax = i0 ? p.hist[(i0 - 1) * 3] : p.x, az = i0 ? p.hist[(i0 - 1) * 3 + 1] : p.z;
+            const i1 = Math.min(n, i0 + 1), bx = p.hist[(i1 - 1) * 3], bz = p.hist[(i1 - 1) * 3 + 1];
+            const hv = camv(ax + (bx - ax) * fr, YF, az + (bz - az) * fr - zc);
+            if (hv[2] < 0.5) continue;
+            // Walking away, the earlier (nearer) moments keep today's size: no larger ghost.
+            const zz = Math.max(hv[2], cz), u2 = (f * p.h * k103) / zz, w2 = CELL_W * u2 * p.wf;
+            const fx = cx + (f * hv[0]) / hv[2] - w2 / 2, fy = cy - (f * YF) / zz - 104 * u2;
+            put(fx, fy, w2, CELL_H * u2, Math.round(p.hist[(i1 - 1) * 3 + 2]) % NF, k0 * 0.3 * (1 - j / (SMEAR + 1)));
+          }
         }
         if (hole) sctx.restore();
       }
