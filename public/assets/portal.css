@@ -5,6 +5,7 @@
 
 .app-view {
   --hall-black: #000;
+  --stage-floor: 0.004; /* the waiting app's opacity on the black: one 8-bit step at most */
   position: fixed;
   inset: 0;
   z-index: 1050; /* above the film grain: the apps are shown as they are */
@@ -129,6 +130,10 @@ body.app-open::after { display: none; }
   transform-origin: 50% 50%;
   pointer-events: none; /* made unseen during the flight: not touchable until shown */
 }
+/* Once the screen is black the waiting app is kept painted at one step above
+   nothing (invisible on the black), so its tiles are rastered while it loads and
+   the reveal's first frames can be presented at once instead of stalling. */
+.is-dark .app-stage { opacity: var(--stage-floor); }
 .is-live .app-stage { opacity: 1; }
 .is-live:not(.is-leaving) .app-stage { pointer-events: auto; }
 .app-frame {

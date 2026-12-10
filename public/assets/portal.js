@@ -11,10 +11,11 @@
 //
 // Loading: on select the app's address is probed (a no-cors HEAD: it rejects
 // only on a real network failure). The frame is made, unseen, once the flight
-// has turned to the dark, so the app starts while you fly in, and it comes
-// forward as soon as it is ready and the screen is black. Offline, unreachable
-// or silent apps get the fail state instead; the browser's own error page is
-// never shown.
+// has turned to the dark (corridor:veil), so the app starts while you fly in.
+// Once it is ready (its {sd:"ready"}, or its load event: see SPEAKS) and the
+// screen is black, it holds briefly on the black and comes forward out of it.
+// Offline, unreachable or refused apps get the fail state instead; the
+// browser's own error page is never shown.
 //
 // Leaving (the exit sign, Escape, browser Back, or {sd:"exit"} from the app):
 // the app turns away about the edge of its opening and falls back into the
@@ -28,13 +29,13 @@
 // When the browser animates Back/Forward itself (iOS edge swipe), the portal
 // doesn't animate on top of it.
 //
-// Messages an app may send (optional; the portal works without them):
+// Messages an app may send (see SPEAKS):
 //   parent.postMessage({ sd: "ready" }, "https://seanduncan.dev")  at first paint
-//   parent.postMessage({ sd: "exit" }, "https://seanduncan.dev")   Escape at its root view
+//   parent.postMessage({ sd: "exit" }, "https://seanduncan.dev")   Escape at its root view (optional)
 //
 // Local testing only (localhost): localStorage "sd-portal-dev" may map project
 // ids to stand-in origins, e.g. {"krisha-mapper": "http://localhost:8791/"},
-// and list apps that say ready in "@speaks".
+// and replace SPEAKS / GUARDED with lists in "@speaks" / "@guarded".
 
 const M = window.machine || {};
 const DUR = M.DUR || { 1: 120, 2: 240, 3: 700, 4: 1600 };
@@ -45,19 +46,37 @@ const WAIT_MS = 450;     // show the scan line if the app takes longer than this
 const FAIL_MS = 12000;   // then say it didn't load
 const PROBE_MS = 8000;   // a probe that hasn't answered by then is "slow", not "down"
 const GRACE_MS = 1500;   // after load, how long an app that must say ready has to say it
-const VEIL_MS = 800;     // the frame is made by then into the flight, if the veil can't be seen
 const RECEDE = 600;      // the app turning away into the black
+const REVEAL = 680;      // the app coming forward out of the black
+const EASE_REVEAL = "cubic-bezier(0.45, 0, 0.2, 1)"; // a toe, then a long settle
+const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 150; // on black before the reveal (see settle())
 const corridor = () => (window.corridor && typeof window.corridor.enter === "function" ? window.corridor : null);
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const nav = window.navigation && typeof window.navigation.traverseTo === "function" ? window.navigation : null;
 const store = (fn) => { try { return fn(window.sessionStorage); } catch (e) { return null; } };
 
-// Apps that post {sd:"ready"} at first paint. Add an app's id here once its
-// subdomain ships that line: its frame is then shown only after the message, so
-// a page the browser refused to show (blocked framing, an error page) never is.
-// Every app's message is used anyway, to show it before its load event.
-const SPEAKS = new Set([]);
+// Apps that post {sd:"ready"} at first paint: a frame is shown as soon as its
+// app says so (any app's message is used, to show it before its load event).
+// An app of these that loads but stays silent is either an older build of it
+// (Krisha Mapper's service worker serves the previous version once more after
+// an update) or not the app at all: a page the browser refused to show in a
+// frame, or an error page. A cross-origin frame can't be looked into to tell
+// which, so:
+//  - GUARDED apps, whose host limits who may frame them (frame-ancestors), are
+//    only ever shown on their message: a refused frame fires load on the
+//    browser's error page, a white page, and it must never come forward.
+//  - The others can't be refused. Silent, they're taken for an older build and
+//    shown on load, until this browser has once heard them say ready; from then
+//    on only the message shows them (an error page never comes forward again).
+const SPEAKS = new Set(["krisha-mapper", "spotify-explorer"]);
+const GUARDED = new Set(["spotify-explorer"]);
+const HEARD = "sd-portal-heard"; // localStorage: ids of apps heard saying ready here
+const local = (fn) => { try { return fn(window.localStorage); } catch (e) { return null; } };
+const heard = (id) => (local((s) => s.getItem(HEARD)) || "").split(" ").includes(id);
+function hear(id) {
+  if (!heard(id)) local((s) => s.setItem(HEARD, `${s.getItem(HEARD) || ""} ${id}`.trim()));
+}
 
 // ---------- projects ----------
 const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -72,8 +91,11 @@ function project(id) {
   const title = c.title || sign.querySelector(".sign-title")?.textContent.trim() || id;
   const home = c.url || sign.href; // the real subdomain (production)
   const dev = devCfg();
-  const speaks = SPEAKS.has(id) || (Array.isArray(dev["@speaks"]) && dev["@speaks"].includes(id));
-  return { id, title, home, url: dev[id] || home, speaks, side: c.side || (Number(sign.dataset.x) < 0 ? "left" : "right"), sign };
+  const has = (k, set) => (Array.isArray(dev[k]) ? dev[k].includes(id) : set.has(id));
+  const speaks = has("@speaks", SPEAKS);
+  // Only its own message shows it (see SPEAKS).
+  const strict = speaks && (has("@guarded", GUARDED) || heard(id));
+  return { id, title, home, url: dev[id] || home, speaks, strict, side: c.side || (Number(sign.dataset.x) < 0 ? "left" : "right"), sign };
 }
 const routeOf = (path) => {
   const m = /^\/([a-z0-9-]+)\/?$/.exec(path);
@@ -175,7 +197,7 @@ function shut(on, p) {
 // cur: the open app and how its loading stands:
 //   net     "pending" | "ok" | "slow" | "down"   (the probe)
 //   frame   the iframe, once made;  loaded: its load event;  ready: its {sd:"ready"}
-//   dark    the corridor has flown into the black;  live: the app is shown
+//   dark    the corridor has flown into the black;  live: it is to be shown;  shown: it is on screen
 let state = "closed", cur = null, gen = 0, hallKey = null, pushedLen = 0;
 let lastInput = "pointer";
 let routeHash = ""; // a hash on a deep link, passed through to the app
@@ -189,7 +211,7 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   warm(p);
   if (push) pushRoute(id);
   const view = build(p);
-  const o = (cur = { p, view, my, frame: null, net: "pending", loaded: false, loadedAt: 0, ready: false, dark: false, live: false, failed: false, graceOver: false, timers: [], calm: ua });
+  const o = (cur = { p, view, my, frame: null, net: "pending", loaded: false, loadedAt: 0, ready: false, dark: false, darkAt: 0, live: false, shown: false, failed: false, graceOver: false, timers: [], calm: ua });
   instant = instant || ua || reduce.matches;
   const hash = routeHash;
   routeHash = "";
@@ -198,14 +220,19 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   // A direct load (or reduced motion) is black from the first frame.
   if (instant) view.classList.add("is-dark");
   const c = corridor();
-  // The frame is made unseen once the flight has turned into the dark (the rest
-  // of the flight is only the veil closing, so its start-up can't stutter it).
+  // The frame is made, unseen, when the flight turns into the dark passage
+  // (corridor:veil): from there on the screen is all but black, so the app's
+  // start-up (same site: the same renderer as the corridor) can't stutter
+  // anything you see. Made at tap time it stalls the swing (frames of 180-370 ms
+  // on a phone); made at the black, the app only starts ~0.25 s later. If the
+  // corridor never says it's veiling, the frame is made at the black.
   if (instant || !c) frameFor(o);
-  else atVeil(() => { if (o === cur && state === "entering") frameFor(o); });
+  else o.unveil = atVeil(id, () => { if (o === cur && state === "entering") frameFor(o); });
   try {
     if (c) await c.enter(id, { instant });
     else if (!instant) await fade(view, true);
   } catch (e) { /* the corridor failed to move: carry on from black */ }
+  o.unveil?.();
   if (my !== gen) return; // closed while flying in
   view.classList.add("is-dark");
   c?.pause?.();
@@ -214,22 +241,24 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   shut(true, p);
   state = "open";
   o.dark = true;
+  o.darkAt = performance.now();
   frameFor(o);
   o.timers.push(setTimeout(() => { if (!o.live && !o.failed) view.classList.add("is-waiting"); }, WAIT_MS));
   o.timers.push(setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS));
   check(o);
 }
 
-// The corridor's veil (.blowout) starts to close about 60% into the flight.
-function atVeil(fn) {
-  const veil = document.querySelector(".blowout");
-  const t0 = performance.now();
-  const tick = () => {
-    const v = veil ? parseFloat(veil.style.opacity) || 0 : 0;
-    if (v > 0.02 || performance.now() - t0 > VEIL_MS) fn();
-    else requestAnimationFrame(tick);
+// The corridor says when an entering flight starts to go dark (corridor:veil,
+// about 0.2 s before black). Returns a function that stops listening.
+function atVeil(id, fn) {
+  const on = (e) => {
+    if (e.detail?.id && e.detail.id !== id) return;
+    off();
+    fn();
   };
-  requestAnimationFrame(tick);
+  const off = () => removeEventListener("corridor:veil", on);
+  addEventListener("corridor:veil", on);
+  return off;
 }
 
 function frameFor(o) {
@@ -266,14 +295,14 @@ addEventListener("message", (e) => {
   const o = cur;
   if (!o || !o.frame || e.source !== o.frame.contentWindow || e.origin !== originOf(o.p.url)) return;
   const what = e.data && typeof e.data === "object" ? e.data.sd : null;
-  if (what === "ready" && !o.ready) { o.ready = true; check(o); }
-  else if (what === "exit" && o.live && state === "open") { lastInput = "key"; close("ui"); }
+  if (what === "ready" && !o.ready) { o.ready = true; hear(o.p.id); check(o); }
+  else if (what === "exit" && o.shown && state === "open") { lastInput = "key"; close("ui"); }
 });
 
 // Decide, whenever something changes, whether the app can be shown or has failed.
 function check(o) {
   if (o !== cur || o.live || state === "leaving") return;
-  const proof = o.p.speaks || o.net === "down"; // only its own message shows it
+  const proof = o.p.strict || o.net === "down"; // only its own message shows it
   const good = o.ready || (o.loaded && !proof && o.net !== "pending");
   if (good) {
     if (o.dark) reveal(o);
@@ -309,26 +338,53 @@ addEventListener("online", () => {
   frameFor(o);
 });
 
-// The app comes forward out of the black.
+// Hold on the black before the app comes forward. The first time the waiting
+// app is painted (at the floor, once the screen is black and it has something to
+// show) the compositor can stall for a few hundred ms while it rasters it, and
+// the app's own start-up (same site, same renderer as this page) can stall a
+// frame or two: both must happen on black, not inside the fade. So: at least
+// HOLD_MIN after the app is ready, at least FLOOR_MS after the black, then two
+// calm frames; never more than HOLD_MAX past that.
+function settle(o) {
+  const min = Math.max(HOLD_MIN, o.darkAt + FLOOR_MS - performance.now());
+  return new Promise((done) => {
+    const t0 = performance.now();
+    let last = 0, calm = 0;
+    const f = (t) => {
+      if (last) calm = t - last < 24 ? calm + 1 : 0;
+      last = t;
+      const held = t - t0;
+      if ((calm >= 2 && held >= min) || held >= min + HOLD_MAX) done();
+      else requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  });
+}
+
+// The app comes forward out of the black. (live: decided; shown: on screen.)
 async function reveal(o) {
   if (o.live) return;
   o.live = true;
   o.timers.forEach(clearTimeout);
-  // Just loaded: let it put its first frame up.
-  if (!o.ready && performance.now() - o.loadedAt < 50) await frames(2);
+  if (!reduce.matches && !o.calm) await settle(o);
+  else if (!o.ready && performance.now() - o.loadedAt < 50) await frames(2); // just loaded: its first frame
   if (o !== cur || state !== "open") return;
   const { view, frame } = o;
   const stage = view.querySelector(".app-stage");
   const hadFail = view.classList.contains("is-failed");
   view.classList.remove("is-waiting", "is-failed");
   view.classList.add("is-live");
+  o.shown = true;
   frame?.removeAttribute("tabindex");
   if (!reduce.matches && !o.calm) {
     // 3D only while it moves: the live app is flat and untransformed.
     view.classList.add("is-moving");
+    // From the floor it was held at; a soft start (a toe: about 0.1 by 150 ms),
+    // so it grows out of the black rather than appearing.
+    const floor = parseFloat(getComputedStyle(view).getPropertyValue("--stage-floor")) || 0.004;
     const a = stage.animate(
-      [{ opacity: 0, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
-      { duration: DUR[3], easing: EASE },
+      [{ opacity: floor, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
+      { duration: REVEAL, easing: EASE_REVEAL },
     );
     a.finished.catch(() => {}).then(() => { if (o.live && state === "open") view.classList.remove("is-moving"); });
   }
@@ -344,11 +400,13 @@ async function reveal(o) {
 async function close(kind, { instant: uaInstant = false } = {}) {
   if (!cur || state === "closed" || state === "leaving") return;
   const o = cur;
-  const { p, view, live } = o;
+  const { p, view } = o;
+  const live = o.shown; // on screen (not still held on the black before its reveal)
   const wasEntering = state === "entering";
   const my = ++gen;
   state = "leaving";
   o.timers.forEach(clearTimeout);
+  o.unveil?.();
   const keyboard = lastInput === "key";
   const instant = reduce.matches || uaInstant;
   view.classList.add("is-leaving");

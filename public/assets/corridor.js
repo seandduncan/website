@@ -94,13 +94,22 @@
     pane: [214, 240, 222], mullBody: [36, 42, 46], mullHi: [225, 236, 231],
     rail: [14, 18, 19], railHi: [200, 212, 207], seam: [0, 0, 0],
     opal: [246, 255, 251], endWall: [150, 160, 156], jamb: [235, 242, 238],
-    figDark: [10, 16, 18], figMid: [40, 46, 50], figLight: [80, 86, 86], figRed: [142, 42, 32], leaf: [40, 70, 52],
+    figDark: [10, 16, 18], leaf: [40, 70, 52],
   };
-  const DIFFUSE = new Set(["ceilNear", "ceilFar", "floorNear", "floorFar", "wallNear", "wallMid", "wallFar", "endWall", "mullBody", "rail", "railHi", "figDark", "figMid", "figLight", "figRed", "leaf", "pane"]);
+  const DIFFUSE = new Set(["ceilNear", "ceilFar", "floorNear", "floorFar", "wallNear", "wallMid", "wallFar", "endWall", "mullBody", "rail", "railHi", "figDark", "leaf", "pane"]);
   const FLUORESCENT = new Set(["ceilNear", "ceilFar", "wallNear", "wallMid", "wallFar", "endWall", "pane"]);
   const SODIUM = [255, 176, 96]; // #ffb060
   // amber: how far past tungsten the dial is (0 at 4300K, 1 from 6500K); the walls go sodium with it.
   let C = {}, warmth = 0, sodium = 0, amber = 0, bloomTint = null, comp = 1;
+  // Light on the walls adds at the cool end and screens at the warm end: a plain
+  // sum clips red first, which turns sodium light chartreuse (EV +1 at 7000K).
+  let screenW = 0;
+  const SCREEN_GAIN = 2;
+  function addLight(draw, a, gain = SCREEN_GAIN) {
+    if (screenW < 1) { ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = Math.min(1, a * (1 - screenW)); draw(); }
+    if (screenW > 0) { ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = Math.min(1, a * screenW * gain); draw(); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  }
 
   // Highlights roll off instead of clipping (brightness +1 at 3200 pushed the far
   // wall past white): the brightest channel after the camera's gains is eased
@@ -125,6 +134,7 @@
     warmth = clamp01((k - M.MIN) / (M.MAX - M.MIN));
     sodium = clamp01((warmth - 0.5) / 0.5);
     amber = clamp01((k - 4300) / 2200);
+    screenW = clamp01((amber - 0.3) / 0.25);
     // The palette's own exposure for this K is shaped (it sets the room's key);
     // the visitor's brightness is applied linearly to everything, light included.
     comp = fin(pal.compensation) ? pal.compensation : fin(M.compensation) ? M.compensation : 1;
@@ -156,10 +166,8 @@
     glow = makeGlow(C.glow);
     mirror = makeGlow(C.opal);
     plant = makePlant();
-    buildCrowdSprites();
     bloomKey = "";
-    readInk();
-    drawArt(true);
+    drawArt();
   }
   const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
@@ -282,12 +290,12 @@
   }
 
   // ---------- buffers ----------
-  // fig: the crowd at quarter size (smoothing on the way up is its long-exposure
-  // softness); bloom*: the light at quarter size; add: bloom, halation and the
-  // floor's mirror summed small, so the frame takes one full-size additive draw.
-  let figLayer, fctx, bloomSrc, bctx, bloomA, baCtx, bloomB, bbCtx, bloomH, bhCtx, reflA, raCtx, reflB, rbCtx, addL, adCtx, bloomKey = "";
-  // The crowd's layer is half size (soft, but the bodies keep their shape); the light's is quarter size.
-  const FS = 0.5, BS = 0.25;
+  // core: the crowd's silhouettes at full size (one shared layer); streak: their
+  // long-exposure streaks at quarter size (soft); bloom*: the light at quarter size;
+  // add: bloom, halation and the floor's mirror summed small, so the frame takes
+  // one full-size additive draw.
+  let coreLayer, cctx, coreFade, streakLayer, sctx, bloomSrc, bctx, bloomA, baCtx, bloomB, bbCtx, bloomH, bhCtx, reflA, raCtx, reflB, rbCtx, addL, adCtx, bloomKey = "";
+  const BS = 0.25;
   const mk = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
   let buffersFreed = false;
   // Short landscape screens (a phone on its side): little height for overhead signs.
@@ -317,7 +325,9 @@
   }
   function allocBuffers() {
     buffersFreed = false;
-    figLayer = mk(W * FS, H * FS); fctx = figLayer.getContext("2d");
+    coreLayer = mk(W, H); cctx = coreLayer.getContext("2d"); coreFade = legFade(cctx);
+    streakLayer = mk(W * 0.25, H * 0.25); sctx = streakLayer.getContext("2d");
+    box.c.fill(0); box.s.fill(0);
     bloomSrc = mk(W * BS, H * BS); bctx = bloomSrc.getContext("2d");
     bloomA = mk(W * BS, H * BS); baCtx = bloomA.getContext("2d");
     bloomB = mk(W * BS, H * BS); bbCtx = bloomB.getContext("2d");
@@ -331,9 +341,9 @@
   function freeBuffers() {
     if (buffersFreed) return;
     buffersFreed = true;
-    for (const c of [canvas, figLayer, bloomSrc, bloomA, bloomB, bloomH, reflA, reflB, addL, ...halves, ...Object.values(sprites)]) if (c) { c.width = 1; c.height = 1; }
+    for (const c of [canvas, coreLayer, streakLayer, bloomSrc, bloomA, bloomB, bloomH, reflA, reflB, addL, ...halves, ...mips.map((m) => m.c)]) if (c) { c.width = 1; c.height = 1; }
     halves.length = 0;
-    for (const k of Object.keys(sprites)) delete sprites[k];
+    mips = []; mipSet = "";
   }
 
   // ---------- the scene ----------
@@ -510,10 +520,8 @@
               }
               ctx.restore(); ctx.globalAlpha = 1;
             }
-            ctx.globalCompositeOperation = "lighter";
-            ctx.fillStyle = rgba(C.pane, 0.1 + 0.16 * Math.min(1, Math.max(0, p0) / 10));
-            if (quad(ctx, pane)) ctx.fill();
-            ctx.globalCompositeOperation = "source-over";
+            ctx.fillStyle = rgba(C.pane);
+            if (quad(ctx, pane)) addLight(() => ctx.fill(), 0.1 + 0.16 * Math.min(1, Math.max(0, p0) / 10));
           }
         }
       }
@@ -552,14 +560,12 @@
       }
 
       // Light pooling on the walls under each row of panels.
-      ctx.globalCompositeOperation = "lighter";
       rows((z) => {
         if (z < zn + 0.2) return;
         for (const s of [-1, 1]) {
           const [bx, by, bw, bh] = bbox([[s * XW, YC - 0.95, z - 0.3], [s * XW, YC - 0.1, z - 0.3], [s * XW, YC - 0.1, z + 1.1], [s * XW, YC - 0.95, z + 1.1]], 0.6);
           if (!bw) continue;
-          ctx.globalAlpha = Math.min(1, (0.24 + 0.14 * sodium) * comp);
-          ctx.drawImage(glow, bx - bw * 0.3, by - bh * 0.1, bw * 1.6, bh * 1.4);
+          addLight(() => ctx.drawImage(glow, bx - bw * 0.3, by - bh * 0.1, bw * 1.6, bh * 1.4), (0.24 + 0.14 * sodium) * comp);
         }
       }, end);
       ctx.globalAlpha = 1;
@@ -724,10 +730,8 @@
         adCtx.globalAlpha = 1;
         adCtx.globalCompositeOperation = "source-over";
       }
-      ctx.globalCompositeOperation = "lighter";
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(addL, 0, 0, W, H);
-      ctx.globalCompositeOperation = "source-over";
+      addLight(() => ctx.drawImage(addL, 0, 0, W, H), 1, 1);
 
       // The lit things themselves, over their own bloom, so their tint never clips.
       drawLights(ctx, end);
@@ -828,99 +832,169 @@
     }
   }
 
-  // ---------- the crowd, in long exposure ----------
+  // ---------- the crowd: shadow people, in long exposure ----------
   // A transit concourse: people stream out of the far entryway and the side
   // passages, past you and into them again, and every few seconds a small group
-  // turns into each opening while another comes out of it. Each person is a
-  // pre-drawn walk cycle (8 frames, front and side views, four builds): opaque in
-  // the body, drawn at half size and scaled up soft, with a short, faint trail of
-  // earlier positions for the shutter.
-  const SW = 34, SH = 88, NF = 8, TRAIL = 6, TRAIL_DT = 0.05, BUILDS = 4, U = SH / 104;
-  const COATS = ["figDark", "figMid", "figLight", "figRed"];
-  const sprites = {};
-  // Drawn in a 40 x 104 cell (scaled to the atlas). build: 0 long coat, 1 short
-  // jacket, 2 jacket and shoulder bag, 3 long coat and backpack. view: 0 front or
-  // back, 1 side (facing right; mirrored when drawn for the left).
-  function drawPerson(g, ph, view, build, coat, dark) {
-    const a = (ph / NF) * Math.PI * 2, sw = Math.sin(a);
-    const bob = Math.abs(Math.cos(a)) * 1.4;
-    const c = 20, foot = 103, top = 2 + bob;
-    const sh = top + 17, hip = top + 50, L = foot - hip;
-    const long = build === 0 || build === 3, hem = long ? top + 80 : top + 56;
-    g.lineJoin = "round"; g.lineCap = "round";
-    if (view === 0) {
-      // Legs side by side, tapering to the shoe; the stepping one lifts and shortens.
-      g.fillStyle = dark;
-      const lf = foot - 3.5 * Math.max(0, sw), rf = foot - 3.5 * Math.max(0, -sw);
-      g.beginPath(); g.moveTo(c - 8, hip); g.lineTo(c - 0.6, hip); g.lineTo(c - 1.6, lf - 2); g.lineTo(c - 1.2, lf); g.lineTo(c - 7.4, lf); g.lineTo(c - 7, lf - 2); g.closePath(); g.fill();
-      g.beginPath(); g.moveTo(c + 0.6, hip); g.lineTo(c + 8, hip); g.lineTo(c + 7, rf - 2); g.lineTo(c + 7.4, rf); g.lineTo(c + 1.2, rf); g.lineTo(c + 1.6, rf - 2); g.closePath(); g.fill();
-      const tilt = sw * 0.7;
-      g.fillStyle = coat;
-      // Shoulders, then the coat to the hem (a long coat flares a little).
-      g.beginPath();
-      g.moveTo(c - 11 + tilt, sh + 3); g.quadraticCurveTo(c - 10 + tilt, sh - 1.5, c + tilt, sh - 2.2); g.quadraticCurveTo(c + 10 + tilt, sh - 1.5, c + 11 + tilt, sh + 3);
-      g.lineTo(c + (long ? 10 : 9), hem); g.lineTo(c - (long ? 10 : 9), hem); g.closePath(); g.fill();
-      // Arms, a hair apart from the body; the one swinging forward reads shorter.
-      g.strokeStyle = coat; g.lineWidth = 4.8;
-      g.beginPath(); g.moveTo(c - 11.4 + tilt, sh + 4); g.lineTo(c - 13.6 + tilt, sh + 31 - 2.5 * sw); g.stroke();
-      g.beginPath(); g.moveTo(c + 11.4 + tilt, sh + 4); g.lineTo(c + 13.6 + tilt, sh + 31 + 2.5 * sw); g.stroke();
-      g.fillStyle = dark;
-      if (build === 2) {
-        g.fillRect(c + 12 + tilt, top + 42, 7, 12);
-        g.strokeStyle = dark; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(c - 8 + tilt, sh + 1); g.lineTo(c + 14 + tilt, top + 42); g.stroke();
-      }
-      if (build === 3) { g.fillRect(c - 9 + tilt, sh + 1, 2.6, 22); g.fillRect(c + 6.4 + tilt, sh + 1, 2.6, 22); }
-      g.fillRect(c - 2.6 + tilt * 0.6, top + 11, 5.2, 7);
-      g.beginPath(); g.ellipse(c + tilt * 0.6, top + 6.8, 6, 7, 0, 0, Math.PI * 2); g.fill();
-    } else {
-      // Side: legs scissor with a bent knee, arms swing against them, a slight lean.
-      g.strokeStyle = dark;
-      for (const k of [-sw, sw]) {
-        const th = 0.36 * k, knee = 0.3 * Math.max(0, -k);
-        const kx = c + Math.sin(th) * L * 0.5, ky = hip + Math.cos(th) * L * 0.5;
-        const fx = kx + Math.sin(th - knee) * L * 0.5, fy = Math.min(foot - 1.5, ky + Math.cos(th - knee) * L * 0.5);
-        g.lineWidth = 7.4; g.beginPath(); g.moveTo(c, hip); g.lineTo(kx, ky); g.stroke();
-        g.lineWidth = 5.8; g.beginPath(); g.moveTo(kx, ky); g.lineTo(fx, fy); g.lineTo(fx + 4.5, fy + 0.5); g.stroke();
-      }
-      const lean = 1.6;
-      // The far arm, behind the body.
-      g.strokeStyle = coat; g.lineWidth = 4.6;
-      g.beginPath(); g.moveTo(c + lean, sh + 3); g.lineTo(c + lean + Math.sin(0.5 * sw) * 27, sh + 3 + Math.cos(0.5 * sw) * 27); g.stroke();
-      if (build === 3) { g.fillStyle = dark; g.fillRect(c - 13 + lean, sh + 1, 7.5, 25); }
-      g.fillStyle = coat;
-      const flare = long ? 7.5 + 3 * Math.abs(sw) : 6.6;
-      g.beginPath();
-      g.moveTo(c - 6.5 + lean, sh + 1); g.quadraticCurveTo(c + lean, sh - 2, c + 6.5 + lean, sh + 1);
-      g.lineTo(c + flare, hem); g.lineTo(c - flare - (long ? 1 : 0), hem); g.closePath(); g.fill();
-      // The near arm.
-      g.lineWidth = 4.8;
-      g.beginPath(); g.moveTo(c + 0.5 + lean, sh + 3); g.lineTo(c + 0.5 + lean - Math.sin(0.5 * sw) * 27, sh + 3 + Math.cos(0.5 * sw) * 27); g.stroke();
-      g.fillStyle = dark;
-      if (build === 2) g.fillRect(c - 10, top + 40, 7, 13);
-      g.fillRect(c - 1.8 + lean, top + 11, 5, 7);
-      g.beginPath(); g.ellipse(c + 1.4 + lean, top + 6.8, 5.9, 7, 0, 0, Math.PI * 2); g.fill();
+  // turns into each opening while another comes out of it.
+  // Everyone is a pure shadow: one ink (the camera's darkest tone), an anatomical
+  // silhouette with no clothes, bags or colours, and only their size varies.
+  // Each one is drawn at the canvas's own resolution (from an alpha-only walk
+  // cycle at the nearest larger size, or as paths when nearer still), and all of
+  // them share one layer, so where they overlap they merge into a single mass
+  // while each head and shoulder stays readable. Behind each, the shutter drags
+  // the same silhouette back along the way they came: a faint streak.
+  const NF = 12, TRAIL = 8, TRAIL_DT = 0.05, CELL_W = 44, CELL_H = 106, TAU = Math.PI * 2;
+  // Cores composite at this opacity: dark, never see-through enough to read as a ghost.
+  const CORE_A = 0.86;
+  let mips = [];
+  // The silhouette, in a 44 x 106 unit cell, feet on y = 104, facing the camera
+  // (view 0, front or back) or walking right (view 1, side). a: the gait's phase.
+  // Every part is filled on its own, so overlapping parts never cut holes.
+  function limb(g, pts, wd) {
+    // A tapered polygon around a polyline (half-widths wd at each point).
+    const L = [], R = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[Math.max(0, i - 1)], q = pts[Math.min(pts.length - 1, i + 1)];
+      let nx = -(q[1] - p[1]), ny = q[0] - p[0];
+      const n = Math.hypot(nx, ny) || 1; nx /= n; ny /= n;
+      L.push([pts[i][0] + nx * wd[i], pts[i][1] + ny * wd[i]]);
+      R.push([pts[i][0] - nx * wd[i], pts[i][1] - ny * wd[i]]);
     }
+    g.beginPath();
+    L.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    for (let i = R.length - 1; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  }
+  function blob(g, x, y, rx, ry) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill(); }
+  // The gait: the legs swing about the hip, the knee folds on the swing, and the
+  // body dips when the legs are apart (the lower foot always meets the floor).
+  function gait(a) {
+    const L1 = 25, L2 = 23.5, legs = [];
+    let drop = 0;
+    for (const i of [0, 1]) {
+      const ai = a + i * Math.PI, th = 0.36 * Math.sin(ai), kn = 0.65 * Math.max(0, Math.cos(ai));
+      const kx = Math.sin(th) * L1, ky = Math.cos(th) * L1, sa = th - kn;
+      const fx = kx + Math.sin(sa) * L2, fy = ky + Math.cos(sa) * L2;
+      legs.push({ ai, th, kx, ky, fx, fy });
+      drop = Math.max(drop, fy);
+    }
+    return { legs, hip: 104 - drop };
+  }
+  function figure(g, view, a) {
+    const { legs, hip } = gait(a), b = hip - 55.5;
+    const c = 22;
+    if (view === 0) {
+      blob(g, c, 7.6 + b, 5.3, 6.6);
+      g.beginPath(); g.moveTo(c - 2, 12 + b); g.lineTo(c + 2, 12 + b); g.lineTo(c + 2.7, 19 + b); g.lineTo(c - 2.7, 19 + b); g.closePath(); g.fill();
+      // Sloped shoulders, a chest, a waist, the hips.
+      g.beginPath();
+      g.moveTo(c - 2.6, 16.4 + b);
+      g.bezierCurveTo(c - 7, 17 + b, c - 9.6, 18.4 + b, c - 10, 22 + b);
+      g.bezierCurveTo(c - 9.4, 32 + b, c - 7.4, 40 + b, c - 6.8, 46 + b);
+      g.bezierCurveTo(c - 7.6, 50 + b, c - 7.8, 53 + b, c - 7.3, 58 + b);
+      g.lineTo(c + 7.3, 58 + b);
+      g.bezierCurveTo(c + 7.8, 53 + b, c + 7.6, 50 + b, c + 6.8, 46 + b);
+      g.bezierCurveTo(c + 7.4, 40 + b, c + 9.4, 32 + b, c + 10, 22 + b);
+      g.bezierCurveTo(c + 9.6, 18.4 + b, c + 7, 17 + b, c + 2.6, 16.4 + b);
+      g.closePath(); g.fill();
+      // Arms with a sliver of light between arm and body; the one swinging toward
+      // you reads a little shorter.
+      for (const side of [-1, 1]) {
+        const sw = side * Math.sin(a), end = 60 + b - 2.4 * Math.max(0, sw);
+        g.beginPath();
+        g.moveTo(c + side * 10, 21.5 + b);
+        g.bezierCurveTo(c + side * 12.2, 30 + b, c + side * 12.4, 42 + b, c + side * (11.9 - 0.5 * sw), end);
+        g.lineTo(c + side * (9.6 - 0.5 * sw), end + 0.4);
+        g.bezierCurveTo(c + side * 9.4, 44 + b, c + side * 9.2, 32 + b, c + side * 8.4, 25 + b);
+        g.closePath(); g.fill();
+      }
+      // Legs taper from a crotch gap; the swinging one lifts and shortens.
+      for (const side of [-1, 1]) {
+        const lg = legs[side < 0 ? 0 : 1], ft = hip + lg.fy, kn = hip + lg.ky;
+        g.beginPath();
+        g.moveTo(c + side * 0.5, 55 + b); g.lineTo(c + side * 7.3, 55 + b);
+        g.lineTo(c + side * 5.7, kn); g.lineTo(c + side * 4.5, ft - 2.2); g.lineTo(c + side * 4.7, ft);
+        g.lineTo(c + side * 1.3, ft); g.lineTo(c + side * 1.6, ft - 2.6); g.lineTo(c + side * 1.9, kn);
+        g.closePath(); g.fill();
+      }
+    } else {
+      const lean = 1.2;
+      for (const lg of legs) {
+        limb(g, [[c, hip], [c + lg.kx, hip + lg.ky], [c + lg.fx, hip + lg.fy - 0.8]], [3.4, 2.4, 1.5]);
+        // The foot.
+        g.beginPath(); g.moveTo(c + lg.fx - 1.8, hip + lg.fy - 2.6); g.lineTo(c + lg.fx + 4.6, hip + lg.fy - 0.6); g.lineTo(c + lg.fx + 4.4, hip + lg.fy); g.lineTo(c + lg.fx - 1.8, hip + lg.fy); g.closePath(); g.fill();
+      }
+      blob(g, c + 1 + lean, 7.6 + b, 5.5, 6.6);
+      g.beginPath(); g.moveTo(c - 1.6 + lean, 12 + b); g.lineTo(c + 2.4 + lean, 12 + b); g.lineTo(c + 3 + lean, 19 + b); g.lineTo(c - 2.2 + lean, 19 + b); g.closePath(); g.fill();
+      g.beginPath();
+      g.moveTo(c - 3.6 + lean, 16.6 + b);
+      g.bezierCurveTo(c - 5.6, 24 + b, c - 5.2, 40 + b, c - 4.2, 57.5 + b);
+      g.lineTo(c + 4.4, 58 + b);
+      g.bezierCurveTo(c + 5.6, 46 + b, c + 6.6, 28 + b, c + 2.6 + lean, 16.6 + b);
+      g.closePath(); g.fill();
+      // Arms swing against the legs; the elbow bends more on the forward swing.
+      for (const lg of legs) {
+        const ph = -0.42 * Math.sin(lg.ai), fw = clamp01(ph / 0.42);
+        const sx = c + 0.6 + lean, sy = 20.5 + b;
+        const ex = sx + Math.sin(ph) * 15, ey = sy + Math.cos(ph) * 15;
+        const fa = ph + 0.12 + 0.45 * fw, wx = ex + Math.sin(fa) * 14, wy = ey + Math.cos(fa) * 14;
+        limb(g, [[sx, sy], [ex, ey], [wx, wy]], [2.2, 1.7, 1.3]);
+        blob(g, wx + Math.sin(fa) * 1.2, wy + Math.cos(fa) * 1.2, 1.5, 1.9);
+      }
+    }
+  }
+  // The legs dissolve toward the floor (they move most): the bottom quarter of
+  // every core falls to 45%. A gradient in the cell's own units, in the ink: the
+  // camera's darkest tone (ultramarine-black when cold, brown-black when warm).
+  let inkKey = "";
+  const legFade = (g) => {
+    const c = C.figDark || [10, 16, 18], lg = g.createLinearGradient(0, 77, 0, 104);
+    lg.addColorStop(0, rgba(c, 1)); lg.addColorStop(1, rgba(c, 0.45));
+    return lg;
+  };
+  // Walk cycles (12 phases x 2 views) at a few heights, drawn in the ink; each
+  // person is drawn from the nearest larger one, so it is only ever scaled down.
+  let mipSet = "", inkAt = 0;
+  function paintMip(m) {
+    const g = m.c.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, m.c.width, m.c.height);
+    g.fillStyle = legFade(g);
+    for (let v = 0; v < 2; v++) for (let i = 0; i < NF; i++) {
+      g.setTransform(m.k, 0, 0, m.k, i * m.cw, v * m.ch);
+      g.save();
+      g.beginPath(); g.rect(0, 0, CELL_W, CELL_H); g.clip();
+      figure(g, v, (i / NF) * TAU);
+      g.restore();
+    }
+  }
+  // A new white balance re-inks them (at most four times a second while the dial moves).
+  function inkCrowd(now, force) {
+    const key = String(C.figDark);
+    if (key === inkKey || (!force && now - inkAt < 250)) return;
+    inkKey = key; inkAt = now;
+    for (const m of mips) paintMip(m);
+    if (cctx) coreFade = legFade(cctx);
   }
   function buildCrowdSprites() {
-    // Rows: build * 2 + view.
-    for (const name of COATS) {
-      const s = sprites[name] || (sprites[name] = mk(SW * NF, SH * BUILDS * 2));
-      const g = s.getContext("2d");
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, s.width, s.height);
-      const coat = rgba(C[name]);
-      const dark = name === "figDark" ? coat : name === "figLight" ? rgba(mix(C.figLight, C.figDark, 0.62)) : rgba(C.figDark);
-      for (let b = 0; b < BUILDS; b++) for (let v = 0; v < 2; v++) for (let p = 0; p < NF; p++) {
-        g.save();
-        g.beginPath(); g.rect(p * SW, (b * 2 + v) * SH, SW, SH); g.clip();
-        g.translate(p * SW + (SW - 40 * U) / 2, (b * 2 + v) * SH);
-        g.scale(U, U);
-        drawPerson(g, p, v, b, coat, dark);
-        g.restore();
-      }
+    const hs = phone ? [48, 96, 192] : [48, 96, 192, 384];
+    const key = hs.join();
+    if (mips.length && mipSet === key) return;
+    mipSet = key;
+    mips = hs.map((h) => {
+      const k = h / 104, cw = Math.ceil(CELL_W * k), ch = Math.ceil(CELL_H * k);
+      return { h, k, cw, ch, c: mk(cw * NF, ch * 2) };
+    });
+    inkKey = "";
+    inkCrowd(performance.now(), true);
+    if (!contact) {
+      contact = mk(64, 64);
+      const g = contact.getContext("2d"), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      rg.addColorStop(0, "rgba(0,0,0,1)"); rg.addColorStop(0.55, "rgba(0,0,0,0.5)"); rg.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
     }
   }
+  let contact = null;
 
   const crowd = [], later = [];
   // Low-end: little memory, or two cores. iOS WebKit always reports at most 2 cores
@@ -928,7 +1002,7 @@
   const appleTouch = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const lowEnd = (navigator.deviceMemory || 8) <= 2 || ((navigator.hardwareConcurrency || 8) <= 2 && !appleTouch);
   // crowdMax moves between crowdFloor and crowdCap with the frame budget (below).
-  let crowdMax = 18, crowdCap = 18, crowdFloor = 8, nextSpawn = 0;
+  let crowdMax = 18, crowdCap = 18, crowdFloor = 8, nextSpawn = 0, idle = false;
   // Places people come from and go to (world x/z): [inside, mouth], or null for
   // "near" (behind you: people overtaking you, or walking past you).
   function endPts(e, r) {
@@ -950,27 +1024,38 @@
   const pickW = (list) => { let s = list.reduce((a, e) => a + e.w, 0) * rand(); for (const e of list) if ((s -= e.w) <= 0) return e; return list[list.length - 1]; };
   function pathBetween(a, b) {
     const A = endPts(a, rand()), B = endPts(b, rand());
-    const z0 = A ? A[1][1] : zc + 0.3, z1 = B ? B[1][1] : zc - 1.5;
+    const z0 = A ? A[1][1] : zc - 0.6, z1 = B ? B[1][1] : zc - 1.5;
     const dir = Math.sign(z1 - z0) || 1;
     // Walk on the right, mostly.
     // Standing at the entryway, people keep to the sides: the slide stays clear.
     const atDoor = DOOR_Z - zc < 5;
-    const lane = (rand() < 0.8 ? dir : -dir) * (atDoor ? 0.6 + rand() * 0.3 : 0.15 + rand() * 0.65);
+    let lane = (rand() < 0.8 ? dir : -dir) * (atDoor ? 0.6 + rand() * 0.3 : 0.15 + rand() * 0.65);
+    // Whoever passes you (overtaking, or on the way out) keeps to one side of the
+    // lens, so they leave through the frame's edge instead of through you.
+    if (!A || !B) {
+      const d = lane - camX, sd = Math.sign(d) || (camX > 0 ? -1 : 1);
+      if (Math.abs(d) < 0.5) lane = camX + sd * 0.5;
+      if (Math.abs(lane) > 0.95) lane = camX - sd * 0.5;
+      lane = Math.max(-0.95, Math.min(0.95, lane));
+    }
     const wp = [];
     if (A) wp.push(A[0], A[1], [lane, A[1][1] + dir * 0.8]); else wp.push([lane, z0]);
     if (B) wp.push([lane, B[1][1] - dir * 0.8], B[1], B[0]); else wp.push([lane, z1]);
     return wp;
   }
   function person(wp, age = 0) {
-    const r = rand();
     return {
-      x: wp[0][0], z: wp[0][1], wp, wi: 1, v: 0.95 + rand() * 0.55, h: 1.55 + rand() * 0.32, wf: 0.9 + rand() * 0.2,
-      coat: r < 0.07 ? "figRed" : r < 0.16 ? "figLight" : r < 0.36 ? "figMid" : "figDark",
-      build: Math.floor(rand() * BUILDS), ph: rand() * NF, hx: 0, hz: 1, hist: [], acc: 0, dead: false, age,
+      x: wp[0][0], z: wp[0][1], wp, wi: 1, v: 0.95 + rand() * 0.55, h: 1.58 + rand() * 0.3, wf: 0.92 + rand() * 0.16,
+      ph: rand() * NF, hx: 0, hz: 1, hist: [], acc: 0, dead: false, age, vis: 0, svis: 0,
     };
   }
   // Followers share the leader's way with a little room to the side.
   const follow = (wp, dx) => wp.map(([x, z], i) => [i === 0 || i === wp.length - 1 ? x : Math.max(-0.95, Math.min(0.95, x + dx)), z + (rand() - 0.5) * 0.12]);
+  // A held exposure: the streak of the last moments, as if they had been walking.
+  function seedTrail(p) {
+    p.hist.length = 0;
+    for (let k = 1; k <= TRAIL; k++) p.hist.push(p.x - p.hx * p.v * TRAIL_DT * k, p.z - p.hz * p.v * TRAIL_DT * k, p.ph);
+  }
   function spawnOne(anywhere) {
     const L = places(anywhere);
     const a = pickW(L.concat([{ ...NEAR_END, w: anywhere ? 1 : 2 }]));
@@ -981,16 +1066,17 @@
     // A pair now and then: the same way, side by side, nearly in step.
     if (rand() < 0.22 && crowd.length + later.length < crowdMax - 1) {
       const q = person(follow(wp, wp[1][0] > 0 ? -0.42 : 0.42), group[0].age);
-      q.v = group[0].v; q.ph = group[0].ph + 0.6;
+      q.v = group[0].v; q.ph = group[0].ph + 0.9;
       group.push(q);
     }
     for (const g of group) {
-      if (anywhere) advance(g, rand() * 9);
+      if (anywhere) { advance(g, rand() * 9); seedTrail(g); g.vis = g.svis = 1; }
       crowd.push(g);
     }
   }
   // Streams: each opening ahead (and the entryway, when it's near) takes a group
-  // of 2-4 every 3-5 s, alternately going in and coming out.
+  // of 2-4 every 3-5 s (twice that when nobody has touched anything for a while),
+  // alternately going in and coming out.
   const streams = new Map();
   function stepStreams(now) {
     const targets = [];
@@ -1000,7 +1086,7 @@
       let s = streams.get(key);
       if (!s) streams.set(key, (s = { next: now + 500 + rand() * 2500, out: rand() < 0.5 }));
       if (now < s.next) continue;
-      s.next = now + 3000 + rand() * 2000;
+      s.next = now + (3000 + rand() * 2000) * (idle ? 2 : 1);
       const room = crowdMax - crowd.length - later.length;
       if (room < 2) continue;
       const n = Math.min(room, 2 + Math.floor(rand() * 3));
@@ -1037,13 +1123,13 @@
       advance(p, dt);
       p.age += dt;
       p.acc += dt;
-      if (p.acc >= TRAIL_DT) {
-        p.acc %= TRAIL_DT;
+      while (p.acc >= TRAIL_DT) {
+        p.acc -= TRAIL_DT;
         p.hist.unshift(p.x, p.z, p.ph);
         if (p.hist.length > TRAIL * 3) p.hist.length = TRAIL * 3;
       }
       // Gone past you, or far away down the hall.
-      if ((p.z - zc < 0.2 && p.hz < 0) || p.z - zc < -1 || p.z - zc > 28) p.dead = true;
+      if ((p.z - zc < -0.3 && p.hz < 0) || p.z - zc < -1.5 || p.z - zc > 28) p.dead = true;
     }
     for (let i = crowd.length - 1; i >= 0; i--) if (crowd[i].dead) crowd.splice(i, 1);
     // Shedding: past the budget, people who are out of sight leave first.
@@ -1054,9 +1140,9 @@
     }
     if (mode === "hall") stepStreams(now);
     // The background flow keeps the hall from ever emptying between the streams.
-    if (crowd.length + later.length < Math.round(crowdMax * 0.7) && now > nextSpawn) {
+    if (crowd.length + later.length < Math.round(crowdMax * (idle ? 0.55 : 0.7)) && now > nextSpawn) {
       spawnOne(false);
-      nextSpawn = now + 300 + rand() * 900;
+      nextSpawn = now + (300 + rand() * 900) * (idle ? 2 : 1);
     }
     crowdMs += performance.now() - t0;
   }
@@ -1065,65 +1151,138 @@
     let guard = 0;
     while (crowd.length < Math.round(crowdMax * 0.85) && guard++ < 80) spawnOne(true);
   }
-  // How much of a person shows: solid until they are right at you, none inside the
-  // openings or past the entryway; in a flight, out of the camera's way.
-  // lat: how far off the line of sight (|x/z| in camera space). Someone right in
-  // front of the lens steps out of the way sooner than a passer at the side.
+  // Whether someone shows: everywhere but right at the lens (someone straight in
+  // front of it steps out sooner than a passer at the side), deep in a passage or
+  // past the entryway, and, in a flight, anywhere near its path. Shadows don't
+  // fade like ghosts: the core dissolves in 120 ms while the streak runs on.
+  // lat: how far off the line of sight (|x/z| in camera space).
   function presence(x, z, cz, lat = 1) {
-    let a = clamp01((cz - 0.9 - 1.3 * clamp01(1 - lat / 0.45)) / 0.18);
-    // Into a side passage: gone into its dark by the time they pass the wall's
-    // plane (seen at an angle, they would otherwise float over the wall).
-    a *= clamp01(1 - (Math.abs(x) - XW + 0.25) / 0.3);
-    a *= clamp01(1 - (z - DOOR_Z + 0.1) / 0.35);
-    if (mode === "entering" || mode === "leaving" || doorFlight) a *= clamp01((cz - 1.6) / 0.6);
-    return a;
+    if (cz < 1.0 + 1.2 * clamp01(1 - lat / 0.45)) return 0;
+    if (Math.abs(x) > XW + 0.8 || z > DOOR_Z + 1.4) return 0;
+    if ((mode === "entering" || mode === "leaving" || doorFlight) && cz < 2.3) return 0;
+    return 1;
   }
-  function drawCrowd() {
-    if (!sprites.figDark) return;
-    fctx.setTransform(1, 0, 0, 1, 0, 0);
-    fctx.clearRect(0, 0, figLayer.width, figLayer.height);
-    // Only the work that grows with the number of people is counted for the budget.
+  // The hole a person is walking through (a side passage's mouth, or the entryway),
+  // so they are cut by its edges instead of floating over the wall beside it.
+  function holeOf(p) {
+    if (p.z > DOOR_Z - 0.15) return [[-DOOR_W, YF, DOOR_Z - zc], [-DOOR_W, DOOR_TOP, DOOR_Z - zc], [DOOR_W, DOOR_TOP, DOOR_Z - zc], [DOOR_W, YF, DOOR_Z - zc]];
+    if (Math.abs(p.x) < XW - 0.12) return null;
+    const o = openings.find((q) => q.s === Math.sign(p.x) && p.z > q.za - 0.3 && p.z < q.zb + 0.3);
+    if (!o) return null;
+    const X = o.s * XW;
+    return [[X, YF, o.za - zc], [X, YO, o.za - zc], [X, YO, o.zb - zc], [X, YF, o.zb - zc]];
+  }
+  // Layers: streaks at quarter size (soft, and cheap), cores at full size (one shared mass).
+  let crowdLast = 0;
+  const box = { c: [0, 0, 0, 0], s: [0, 0, 0, 0] };
+  const grow = (b, x0, y0, x1, y1) => { b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], y1); };
+  const pickMip = (hpx) => mips.find((m) => m.h >= hpx) || null;
+  function drawCrowd(now) {
+    if (!mips.length || !coreLayer) return;
+    inkCrowd(performance.now(), false);
     const t0 = performance.now();
+    const dt = crowdLast ? Math.min(0.1, Math.max(0, (now - crowdLast) / 1000)) : 0;
+    crowdLast = now;
+    const frozen = reduce.matches;
     const items = [];
     for (const p of crowd) {
       const v = camv(p.x, YF, p.z - zc);
-      if (v[2] < 0.9 || v[2] > 30) continue;
-      items.push([v[2], p]);
+      const tgt = v[2] < 0.3 ? 0 : presence(p.x, p.z, v[2], Math.abs(v[0] / v[2]));
+      if (frozen || p.age < 0.05) { p.vis = p.svis = tgt; }
+      else {
+        p.vis = tgt > p.vis ? Math.min(tgt, p.vis + dt / 0.2) : Math.max(tgt, p.vis - dt / 0.12);
+        p.svis = tgt >= p.svis ? p.vis : Math.max(tgt, p.svis - dt / 0.25);
+      }
+      if ((p.vis < 0.01 && p.svis < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
+      items.push([v[2], p, v]);
     }
+    const cb = box.c, sb = box.s;
+    // Clear what was drawn last time.
+    if (cb[2] > cb[0]) cctx.clearRect(cb[0] - 2, cb[1] - 2, cb[2] - cb[0] + 4, cb[3] - cb[1] + 4);
+    if (sb[2] > sb[0]) sctx.clearRect(sb[0] - 2, sb[1] - 2, sb[2] - sb[0] + 4, sb[3] - sb[1] + 4);
+    cb[0] = cb[1] = sb[0] = sb[1] = Infinity; cb[2] = cb[3] = sb[2] = sb[3] = -Infinity;
+    if (!items.length) { crowdMs += performance.now() - t0; return; }
     items.sort((a, b) => b[0] - a[0]);
-    const sf = f * FS, hk = 104 / 101;
-    for (const [, p] of items) {
+    const k103 = 1 / 103;
+    // Contact shadows on the floor, under everything.
+    ctx.globalCompositeOperation = "source-over";
+    for (const [cz, p, v] of items) {
+      if (p.vis < 0.02 || holeOf(p)) continue;
+      const sx = cx + (f * v[0]) / cz, sy = cy - (f * YF) / cz, w = (f * 0.62 * p.wf) / cz;
+      ctx.globalAlpha = 0.25 * p.vis;
+      ctx.drawImage(contact, sx - w / 2, sy - w * 0.09, w, w * 0.18);
+    }
+    ctx.globalAlpha = 1;
+    const SF = 0.25;
+    for (const [cz, p, v] of items) {
       // Side view when the walk crosses the line of sight.
       const vx = p.hx * cyw - p.hz * syw, vz = p.hx * syw + p.hz * cyw;
-      const side = Math.abs(vx) > 0.6 * Math.abs(vz), flip = side && vx < 0;
-      const atlas = sprites[p.coat], row = (p.build * 2 + (side ? 1 : 0)) * SH;
-      const fadeIn = clamp01(p.age / 0.4);
+      const side = Math.abs(vx) > 0.6 * Math.abs(vz), flip = side && vx < 0, row = side ? 1 : 0;
+      const u = (f * p.h * k103) / cz, uw = u * p.wf;
+      const sx = cx + (f * v[0]) / cz, sy = cy - (f * YF) / cz;
+      const w = CELL_W * uw, h = CELL_H * u, x0 = sx - w / 2, y0 = sy - 104 * u;
+      const hole = holeOf(p);
+      // Past a mouth the light falls off, and a shadow goes into the dark with it.
+      const dk = !hole ? 1 : p.z > DOOR_Z - 0.15 ? clamp01(1 - (p.z - DOOR_Z) / 1.1) : clamp01(1 - (Math.abs(p.x) - XW) / 0.7);
+      const ph = Math.round(p.ph) % NF;
+      // The streak: the same silhouette dragged back along the way they came
+      // (their own motion only: earlier positions seen from where you are now).
       const n = Math.min(TRAIL, p.hist.length / 3);
-      // The trail never outlives the body (no ghost copies once someone has gone).
-      const v0 = camv(p.x, YF, p.z - zc);
-      const pb = v0[2] < 0.9 ? 0 : presence(p.x, p.z, v0[2], Math.abs(v0[0] / v0[2]));
-      if (pb < 0.01) continue;
-      // Rear curtain: earlier positions faint, the body itself solid.
-      for (let k = n; k >= 0; k--) {
-        const x = k ? p.hist[(k - 1) * 3] : p.x, z = k ? p.hist[(k - 1) * 3 + 1] : p.z, ph = k ? p.hist[(k - 1) * 3 + 2] : p.ph;
-        const v = camv(x, YF, z - zc);
-        // Someone walking away leaves no larger copies of themselves behind.
-        if (v[2] < 0.9 || (k && v[2] < v0[2] - 0.12)) continue;
-        // Near the lens the copies would separate into a double image: their trail fades out.
-        const a = (k === 0 ? 0.96 * pb : 0.13 * (1 - k / (TRAIL + 1)) * clamp01((v0[2] - 1.6) / 1.6) * Math.min(pb, presence(x, z, v[2], Math.abs(v[0] / v[2])))) * fadeIn;
-        if (a < 0.01) continue;
-        const hpx = ((sf * p.h) / v[2]) * hk, wpx = hpx * (SW / SH) * p.wf;
-        const sx = (cx + (f * v[0]) / v[2]) * FS, sy = (cy - (f * YF) / v[2]) * FS;
-        fctx.globalAlpha = a;
-        if (flip) fctx.setTransform(-1, 0, 0, 1, 2 * sx, 0);
-        fctx.drawImage(atlas, (Math.floor(ph) % NF) * SW, row, SW, SH, sx - wpx / 2, sy - hpx * (103 / 104), wpx, hpx);
-        if (flip) fctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (p.svis > 0.01 && n >= 2) {
+        const m = pickMip(h * SF * 0.96) || mips[mips.length - 1];
+        if (hole) { sctx.save(); sctx.setTransform(SF, 0, 0, SF, 0, 0); if (quad(sctx, hole)) sctx.clip(); sctx.setTransform(1, 0, 0, 1, 0, 0); }
+        for (let j = 1; j <= 6; j++) {
+          const kk = Math.max(1, Math.round((j / 6) * n)) - 1;
+          const hv = camv(p.hist[kk * 3], YF, p.hist[kk * 3 + 1] - zc);
+          if (hv[2] < 0.5) continue;
+          // Each earlier moment in its own stride (the legs blur most, as in a long
+          // exposure). Walking away, the earlier (nearer) moments keep today's size,
+          // so nobody trails a larger ghost of themselves.
+          const u2 = (f * p.h * k103) / Math.max(hv[2], cz), w2 = CELL_W * u2 * p.wf;
+          const hx0 = cx + (f * hv[0]) / hv[2] - w2 / 2, hy0 = cy - (f * YF) / Math.max(hv[2], cz) - 104 * u2;
+          const X0 = Math.min(x0, hx0), Y0 = Math.min(y0, hy0), X1 = Math.max(x0 + w, hx0 + w2), Y1 = Math.max(y0 + h, hy0 + CELL_H * u2);
+          sctx.globalAlpha = dk * p.svis * (0.13 - 0.075 * ((j - 1) / 5));
+          const dx0 = X0 * SF, dy0 = Y0 * SF, dw = (X1 - X0) * SF, dh = (Y1 - Y0) * SF;
+          if (flip) { sctx.setTransform(-1, 0, 0, 1, 2 * dx0 + dw, 0); }
+          sctx.drawImage(m.c, (Math.round(p.hist[kk * 3 + 2]) % NF) * m.cw, row * m.ch, m.cw, m.ch, dx0, dy0, dw, dh);
+          if (flip) sctx.setTransform(1, 0, 0, 1, 0, 0);
+          grow(sb, dx0, dy0, dx0 + dw, dy0 + dh);
+        }
+        if (hole) sctx.restore();
+      }
+      // The core, crisp, at the canvas's resolution.
+      if (p.vis * dk > 0.01) {
+        cctx.globalAlpha = p.vis * dk;
+        if (hole) { cctx.save(); if (quad(cctx, hole)) cctx.clip(); }
+        const m = pickMip(h * 0.98);
+        if (m) {
+          if (flip) cctx.setTransform(-1, 0, 0, 1, 2 * sx, 0);
+          cctx.drawImage(m.c, ph * m.cw, row * m.ch, m.cw, m.ch, x0, y0, w, h);
+          if (flip) cctx.setTransform(1, 0, 0, 1, 0, 0);
+        } else {
+          // Nearer than the largest walk cycle: the silhouette itself, at its exact phase.
+          cctx.setTransform(flip ? -uw : uw, 0, 0, u, flip ? x0 + w : x0, y0);
+          cctx.fillStyle = coreFade;
+          figure(cctx, row, (p.ph / NF) * TAU);
+          cctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        if (hole) cctx.restore();
+        grow(cb, x0, y0, x0 + w, y0 + h);
       }
     }
-    fctx.globalAlpha = 1;
+    // Lay both layers in the hall: streaks first, then the cores as one mass.
+    for (const [g, b, L, s] of [[sctx, sb, streakLayer, 1 / SF], [cctx, cb, coreLayer, 1]]) {
+      if (!(b[2] > b[0])) continue;
+      b[0] = Math.max(0, Math.floor(b[0])); b[1] = Math.max(0, Math.floor(b[1]));
+      b[2] = Math.min(L.width, Math.ceil(b[2])); b[3] = Math.min(L.height, Math.ceil(b[3]));
+      if (!(b[2] > b[0] && b[3] > b[1])) continue;
+      g.globalAlpha = 1;
+      ctx.globalAlpha = L === coreLayer ? CORE_A : 1;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(L, b[0], b[1], b[2] - b[0], b[3] - b[1], b[0] * s, b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+    }
+    ctx.globalAlpha = 1;
     crowdMs += performance.now() - t0;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(figLayer, 0, 0, W, H);
   }
   // Frame budget: when frames run long and the crowd is a real part of their cost,
   // it sheds people (out-of-sight ones leave and aren't replaced); with headroom it
@@ -1172,6 +1331,7 @@
 
   function layout() {
     resize();
+    buildCrowdSprites();
     const vw = window.innerWidth, vh = window.innerHeight;
     const fCss = f / dpr, cyC = cy / dpr;
     // Keep each sign clear of the route bar (and the dial, wherever it sits) when you stand at it.
@@ -1210,7 +1370,7 @@
     signs[0]._z = signs[0]._zread;
     signs.forEach((el) => { if (el.dataset.z) el._z = Number(el.dataset.z); });
     signs.forEach((el) => {
-      const ys = Number((phone && el.dataset.yp) || el.dataset.y);
+      const ys = Number(((phone || shortLand()) && el.dataset.yp) || el.dataset.y);
       const half = (el._h * el._sRead) / 2, zr = el._zread;
       const hi = ((cyC - barB - (el._proj ? (shortLand() ? 12 : HANG_ROOM) : 18) - half) * zr) / fCss;
       const lo = ((cyC + half - botLimit + 14) * zr) / fCss;
@@ -1234,10 +1394,10 @@
     if (!fin(tAmp)) tAmp = 0;
     // The crowd's budget: it starts at the cap and sheds toward the floor when
     // frames run long (budget()). Reduced motion: a still crowd of six.
-    const cap = reduce.matches ? 6 : lowEnd ? 8 : phone ? 14 : 28;
+    const cap = reduce.matches ? 6 : lowEnd ? 8 : phone || shortLand() ? 14 : 28;
     if (cap !== crowdCap) crowdMax = cap;
     crowdCap = cap;
-    crowdFloor = Math.min(cap, phone ? 8 : 10);
+    crowdFloor = Math.min(cap, phone || shortLand() ? 8 : 10);
     crowdMax = Math.max(crowdFloor, Math.min(crowdMax, crowdCap));
     bloomKey = "";
     ready = true;
@@ -1264,39 +1424,49 @@
     return m.every(fin) ? `matrix3d(${m.map(num).join(",")})` : null;
   }
   // Signs and the slide, worked out before the hall is drawn (its hangers and
-  // undersides follow them). In a flight they step aside at once (an overhead sign
-  // never fades like a hologram): out within about 80 ms once the turn passes 20
-  // degrees, and back in two or three frames once the turn home is within 10.
+  // undersides follow them). The projection is exact, so an overhead sign stays
+  // solid through glides and turns (never a hologram): it leaves the view only in
+  // the frames where a corner would pass behind the lens. With distance its
+  // lightbox dims toward the far wall's tone (30% at most). A far sign that would
+  // sit right behind a nearer one (a narrow screen at the entrance) stays dark
+  // until it comes clear, then switches on.
   let cutLast = 0;
+  const over = (a, b) => {
+    const ax = a.map((p) => p[0]), ay = a.map((p) => p[1]), bx = b.map((p) => p[0]), by = b.map((p) => p[1]);
+    const w = Math.min(Math.max(...ax), Math.max(...bx)) - Math.max(Math.min(...ax), Math.min(...bx));
+    const h = Math.min(Math.max(...ay), Math.max(...by)) - Math.max(Math.min(...ay), Math.min(...by));
+    const area = (Math.max(...bx) - Math.min(...bx)) * (Math.max(...by) - Math.min(...by));
+    return w > 0 && h > 0 && area > 0 ? (w * h) / area : 0;
+  };
   function updateSigns(now) {
     const dt = cutLast ? Math.min(100, Math.max(0, now - cutLast)) : 16;
     cutLast = now;
-    const ay = Math.abs(yaw);
-    const show = mode === "hall" || (mode === "entering" ? ay < 0.35 : mode === "leaving" ? ay < 0.17 : false);
     const fCss = f / dpr, cxC = cx / dpr, cyC = cy / dpr;
-    const cut = (el) => {
-      const tgt = show ? 1 : 0;
-      const c0 = el._cut;
-      el._cut = c0 == null ? tgt : tgt > c0 ? Math.min(1, c0 + dt / 50) : tgt < c0 ? Math.max(0, c0 - dt / 80) : c0;
-      return el._cut;
-    };
     for (const el of signs) {
       el._o = 0; el._q = null;
       if (!el._w) continue;
-      const c = cut(el);
       const zr = camv(el._x, el._y, el._z - zc)[2];
       const q = signQuad(el).map(([x, y, z]) => camv(x, y, z - zc));
       if (q.some((v) => v[2] < 0.2)) continue;
-      let o = Math.min(clamp01((zr - 0.3) / 0.45), clamp01((19 - zr) / 6)) * c;
-      if (!fin(o) || o <= 0.001) continue;
-      el._o = o;
       el._zr = zr;
       el._s = (fCss * el._w) / zr / el._base;
       el._q = q.map((v) => [cxC + (fCss * v[0]) / v[2], cyC - (fCss * v[1]) / v[2]]);
+      if (!el._q.every((p) => fin(p[0]) && fin(p[1]))) el._q = null;
     }
-    if (portal) portal._cutO = cut(portal);
-    // A cut still under way needs the next frame too.
-    if ([...signs, portal].some((el) => el && el._cut > 0 && el._cut < 1)) dirty = true;
+    let busy = false;
+    for (const el of signs) {
+      if (!el._q) { el._lit = null; continue; }
+      const behind = signs.some((n) => n !== el && n._q && n._zr < el._zr - 0.5 && over(n._q, el._q) > 0.2);
+      const tgt = behind ? 0 : 1, l0 = el._lit;
+      el._lit = l0 == null || reduce.matches ? tgt : tgt > l0 ? Math.min(1, l0 + dt / 120) : tgt < l0 ? Math.max(0, l0 - dt / 120) : l0;
+      if (el._lit > 0 && el._lit < 1) busy = true;
+      el._o = el._lit;
+      const far = (Math.round(0.3 * clamp01((el._zr - 11) / 8) * 33) / 33).toFixed(2);
+      if (el._far !== far) { el._far = far; el.style.setProperty("--far", far); }
+    }
+    if (portal) portal._cutO = 1;
+    // A switch still under way needs the next frame too.
+    if (busy) dirty = true;
   }
   function place() {
     if (!ready) return;
@@ -1594,18 +1764,23 @@
   // One loop only: kicks from inside a frame (a glide step calls apply()) don't
   // start a second one; the frame reschedules itself at the end if needed.
   let dirty = true, raf = 0, last = 0, visible = true, artLast = 0, inFrame = false;
+  // The hall never freezes while it can be seen: after 15 s without input the
+  // crowd steps at 15 fps and thins out (half the arrivals), and the signs keep
+  // playing. It stops only when the page is hidden or the canvas is off screen.
   function frame(now) {
     raf = 0;
     if (!ready || paused) return;
     inFrame = true;
     try { frameBody(now); } finally { inFrame = false; }
-    const animate = !reduce.matches && !document.hidden && visible && now - lastInput < 15000;
+    const animate = !reduce.matches && !document.hidden && visible;
     if ((animate && mode !== "inside") || glide || breath || flight || doorFlight || dirty) raf = requestAnimationFrame(frame);
   }
+  function rebuild() { staleLayout = false; docks = null; layout(); }
   function frameBody(now) {
     // Back from an app (or a resize while one was open): buffers and layout again.
-    if (buffersFreed || staleLayout) { staleLayout = false; docks = null; layout(); if (!sprites.figDark) buildCrowdSprites(); }
-    const animate = !reduce.matches && !document.hidden && visible && now - lastInput < 15000;
+    if (buffersFreed || staleLayout || !mips.length) rebuild();
+    const animate = !reduce.matches && !document.hidden && visible;
+    idle = now - lastInput > 15000;
     breathe(now);
     if (glide) stepGlide(now);
     if (breath && !glide) stepBreath(now);
@@ -1615,18 +1790,13 @@
     // figures did), which halves the idle cost on phones. While the camera moves,
     // everything goes at the display's rate.
     const moving = glide || breath || flight || doorFlight;
-    const dt = Math.min(0.05, (now - last) / 1000 || 0);
-    if (animate && mode !== "inside" && (moving || dt >= 1 / 32)) {
+    const dt = Math.min(0.1, (now - last) / 1000 || 0);
+    if (animate && mode !== "inside" && (moving || dt >= (idle ? 1 / 15.5 : 1 / 32))) {
       last = now;
       if (dt > 0) { updateCrowd(dt, now); dirty = true; }
     } else if (!animate) last = now;
-    // Sign art ticks only while its sign can be seen, inside the same idle window.
-    if (animate && mode === "hall" && now - artLast > 66) {
-      const adt = Math.min(0.2, (now - artLast) / 1000);
-      artLast = now;
-      spin += adt * 0.105; scroll += adt * 0.6;
-      drawArt(false);
-    }
+    // Sign art plays while its sign can be seen (and keeps playing when idle).
+    if (animate && mode === "hall") tickArt(now);
     if (dirty && mode !== "inside") { dirty = false; updateSigns(now); drawScene(now); place(); }
     if (mode === "inside") dirty = false;
     setVeil();
@@ -1792,12 +1962,21 @@
         atStop(o.stop);
         resolve();
       };
+      // While the screen is still black: the buffers and walk cycles come back,
+      // the layout is redone, and nobody is left standing where the camera will
+      // turn back into the hall (the reverse of the flight must not reveal anyone
+      // popping in). The turn starts two frames later, on a settled main thread.
+      if (buffersFreed || staleLayout || !mips.length) rebuild();
+      for (let i = crowd.length - 1; i >= 0; i--) {
+        const p = crowd[i];
+        if (Math.abs(p.z - stops[o.stop]) < 3.2 && Math.abs(p.x - camXs[o.stop]) < 1.3) crowd.splice(i, 1);
+      }
       if (opts.instant || reduce.matches) { finish(); return; }
       poseAt(fl, 1);
       dirty = true;
       fl.ms = LEAVE; fl.dir = -1; fl.t0 = -1;
       fl.done = finish;
-      flight = fl;
+      afterFrames(2, () => { if (mode !== "leaving") return; flight = fl; kick(); });
       kick();
     }));
   }
@@ -1888,21 +2067,29 @@
     dirty = true; kick();
   }
   function stepBack(now, d) {
-    // Hold the black until the slide is up (at most 0.9 s), so it lifts onto the photograph.
-    if (d.t0 < 0 || (!slideUp && now - d.t0 < 900 && !d.lifting)) { if (d.t0 < 0) d.t0 = now; if (!slideUp) return; }
-    if (!d.lifting) { d.lifting = true; d.t0 = now; }
+    // Hold the black until the slide is up at the archive's size (-m, which the
+    // archive just had on screen, so it is usually cached): it lifts onto a sharp
+    // photograph, never onto a soft one that sharpens. At most 0.9 s.
+    if (d.t0 < 0) d.t0 = now;
+    if (!d.lifting) {
+      if (!hi && slides.length) prefetchHi();
+      if (!(slideUp && (!hi || hi.ok)) && now - d.t0 < 900) return;
+      useHi();
+      d.lifting = true; d.t0 = now;
+    }
     const e = now - d.t0;
     veilA = 1 - smooth(clamp01(e / DUR[2]));
     const k = clamp01((e - DUR[2] * 0.5) / ENTER);
     zc = d.WZ - d.r0 * Math.pow(d.r1 / d.r0, smooth(1 - k));
     camX = 0; yaw = 0;
-    if (k > 0.45) document.body.classList.remove("is-entering");
+    // The route, the dial and the signs come in once, as the camera backs out.
+    if (k > 0.45 && !d.shown) { d.shown = true; document.documentElement.classList.add("is-back"); document.body.classList.remove("is-entering"); }
     dirty = true;
     if (k >= 1) {
       doorFlight = null;
       t = 3; apply();
       arrivedAt = now;
-      setTimeout(() => document.documentElement.classList.remove("from-photos"), 900);
+      setTimeout(() => document.documentElement.classList.remove("from-photos", "is-back"), 900);
       if (d.target !== 3) walkTo(d.target, GLIDE + Math.abs(3 - d.target) * DUR[2], "hash");
       else afterFrames(2, () => { hashFor(3); atStop(3); });
     }
@@ -1933,13 +2120,23 @@
   });
 
   // ---------- sign art: small canvases, not hundreds of nodes ----------
-  let ink = [140, 210, 255];
+  // Each plays only while its sign (or the entryway's plate) can be seen in the
+  // hall, and redraws only when something in it changes. They are canvases inside
+  // the transformed signs, so nothing animates the sign's own layer. Reduced
+  // motion: still frames (the globe at a fixed longitude, the meter at a mid
+  // level, the flash window lit and steady).
+  let ink = [140, 210, 255], screenInk = [6, 12, 16];
   function readInk() {
-    const v = getComputedStyle(document.documentElement).getPropertyValue("--light-rgb").trim().split(/[\s,/]+/).map(Number);
-    if (v.length >= 3 && v.slice(0, 3).every(fin)) ink = v.slice(0, 3);
+    const cs = getComputedStyle(document.documentElement);
+    const rgbOf = (name) => cs.getPropertyValue(name).trim().split(/[\s,/]+/).map(Number).slice(0, 3);
+    const v = rgbOf("--light-rgb"), sc = rgbOf("--screen-rgb");
+    if (v.length >= 3 && v.every(fin)) ink = v;
+    if (sc.length >= 3 && sc.every(fin)) screenInk = sc;
+    // The lightboxes dim toward the far wall's tone with distance (never see-through).
+    signsEl?.style.setProperty("--wall-rgb", (C.wallFar || [150, 160, 156]).join(" "));
   }
-  // A dot-matrix globe that turns. Land is a coarse map drawn from rough
-  // continent outlines (it's a sign, not an atlas).
+  // A dot-matrix globe that turns (a full turn in 24 s). Land is a coarse map drawn
+  // from rough continent outlines (it's a sign, not an atlas); dots dim toward the limb.
   const LAND = [
     [-165, 55, -60, 72], [-130, 30, -60, 55], [-118, 15, -85, 30], [-90, 8, -77, 15], [-80, -55, -35, 10], [-75, -20, -40, 5],
     [-55, 60, -20, 82], [-10, 36, 40, 70], [-17, -35, 50, 36], [40, -26, 50, -12], [40, 10, 145, 75], [68, 8, 90, 30],
@@ -1948,46 +2145,158 @@
   const isLand = (lon, lat) => LAND.some(([a, b, c, d]) => lon >= a && lon <= c && lat >= b && lat <= d);
   const globeC = document.querySelector("canvas.art-globe"), G = globeC?.getContext("2d");
   const barsC = document.querySelector("canvas.art-bars"), B = barsC?.getContext("2d");
+  const camC = document.querySelector("canvas.art-cam"), K = camC?.getContext("2d");
+  const flashEl = document.querySelector(".portal-flash");
   const dots = [];
   for (let lat = -80; lat <= 80; lat += 8) for (let lon = -180; lon < 180; lon += 8) {
     dots.push({ lat: (lat * Math.PI) / 180, lon: (lon * Math.PI) / 180, land: isLand(lon + 4, lat + 4) });
   }
-  let spin = 0, scroll = 0;
+  const SPIN = 0.26, SHADES = 5;
+  let spin = 2.2, globeLast = 0;
   function drawGlobe() {
     if (!G) return;
     const tilt = 0.32, ct = Math.cos(tilt), st = Math.sin(tilt);
     G.clearRect(0, 0, 220, 220);
-    const sea = new Path2D(), land = new Path2D();
+    // Dots in a few depth bands (one fill each): the limb at 0.35, the centre at 1.
+    const sea = [], land = [];
+    for (let i = 0; i < SHADES; i++) { sea.push(new Path2D()); land.push(new Path2D()); }
     for (const d of dots) {
       const lon = d.lon + spin, cl = Math.cos(d.lat);
       const x = cl * Math.sin(lon), y = Math.sin(d.lat), z = cl * Math.cos(lon);
       const y2 = y * ct - z * st, z2 = y * st + z * ct;
       if (z2 < 0) continue;
-      const px = 110 + x * 96, py = 110 - y2 * 96, p = d.land ? land : sea;
-      p.moveTo(px + 3.2, py); p.arc(px, py, 3.2, 0, Math.PI * 2);
+      const px = 110 + x * 96, py = 110 - y2 * 96, band = Math.min(SHADES - 1, Math.floor(z2 * SHADES));
+      const p = (d.land ? land : sea)[band], r = 2.4 + 0.9 * z2;
+      p.moveTo(px + r, py); p.arc(px, py, r, 0, Math.PI * 2);
     }
-    G.fillStyle = rgba(ink, 0.11); G.fill(sea);
-    G.fillStyle = rgba(ink, 1); G.fill(land);
+    for (let i = 0; i < SHADES; i++) {
+      const k = 0.35 + 0.65 * ((i + 0.5) / SHADES);
+      G.fillStyle = rgba(ink, 0.12 * k); G.fill(sea[i]);
+      G.fillStyle = rgba(ink, k); G.fill(land[i]);
+    }
     G.strokeStyle = rgba(ink, 0.25); G.lineWidth = 1;
     G.beginPath(); G.arc(110, 110, 98, 0, Math.PI * 2); G.stroke();
   }
-  // A bargraph that scrolls slowly, like an LCD level meter.
-  function drawBars() {
+  // An LED level meter: 9 columns of 12 segments that light level by level as a
+  // beat comes in (one segment every 40 ms), fall back slower, and leave a peak
+  // cap that holds, then drops. Stepped at 25 Hz.
+  const EQ_N = 9, EQ_S = 12, EQ_STEP = 40, EQ_BEAT = 480;
+  const eq = { lv: new Array(EQ_N).fill(0), tg: new Array(EQ_N).fill(0), pk: new Array(EQ_N).fill(0), hold: new Array(EQ_N).fill(0), at: 0, t0: 0, beat: 0, beatAt: 0, n: 0, seen: 0 };
+  const STILL_EQ = [8, 10, 9, 7, 8, 6, 5, 6, 4];
+  function eqTargets(strong) {
+    const t = eq.beat;
+    for (let i = 0; i < EQ_N; i++) {
+      // A spectrum's shape (more in the lows), slow drifting noise, a kick in the low columns.
+      const base = 0.7 - 0.035 * i;
+      const drift = 0.16 * Math.sin(t * 0.83 + i * 1.7) + 0.12 * Math.sin(t * 0.37 + i * 0.9 + 2) + (rand() - 0.5) * 0.22;
+      const kick = i < 3 ? (strong ? 0.3 : 0.12) * (1 - i / 3) : 0;
+      eq.tg[i] = Math.max(1, Math.min(EQ_S, Math.round((base + drift + kick) * EQ_S)));
+    }
+  }
+  function stepEq(now) {
+    // Coming into view after a while away: empty, then the columns fill bottom-up,
+    // 35 ms apart from left to right.
+    if (!eq.seen || now - eq.seen > 1500) {
+      eq.lv.fill(0); eq.pk.fill(0); eq.hold.fill(0);
+      eq.t0 = eq.at = now; eq.beatAt = now; eq.beat = 0; eq.n = 0;
+    }
+    eq.seen = now;
+    let changed = false;
+    // At most a second's worth of steps (a long frame never replays minutes).
+    if (now - eq.at > 1000) eq.at = now - 1000;
+    while (now - eq.at >= EQ_STEP) {
+      eq.at += EQ_STEP; eq.n++;
+      const tt = eq.at;
+      if (tt >= eq.beatAt) { eqTargets(eq.beat % 2 === 0); eq.beat++; eq.beatAt += EQ_BEAT; }
+      // Half a beat in, the struck level dies away toward a sustain.
+      if (tt >= eq.beatAt - EQ_BEAT / 2 && tt < eq.beatAt - EQ_BEAT / 2 + EQ_STEP) for (let i = 0; i < EQ_N; i++) eq.tg[i] = Math.max(1, Math.round(eq.tg[i] * 0.55));
+      for (let i = 0; i < EQ_N; i++) {
+        if (tt < eq.t0 + i * 35) continue;
+        if (eq.lv[i] < eq.tg[i]) { eq.lv[i]++; changed = true; }
+        else if (eq.lv[i] > eq.tg[i] && eq.n % 2 === 0) { eq.lv[i]--; changed = true; }
+        if (eq.lv[i] >= eq.pk[i]) { if (eq.pk[i] !== eq.lv[i]) changed = true; eq.pk[i] = eq.lv[i]; eq.hold[i] = tt + 360; }
+        else if (tt >= eq.hold[i] && eq.n % 3 === 0) { eq.pk[i]--; changed = true; }
+      }
+    }
+    if (changed) drawBars();
+  }
+  function drawBars(lv = eq.lv, pk = eq.pk) {
     if (!B) return;
     B.clearRect(0, 0, 220, 220);
-    for (let i = 0; i < 28; i++) {
-      const s = i + scroll;
-      const v = 0.45 + 0.22 * Math.sin(s / 4.5) + 0.16 * Math.sin(s * 1.7 + 0.4) + 0.12 * Math.cos(s * 0.61);
-      const h = Math.max(8, Math.min(1, v) * 170);
-      B.fillStyle = rgba(ink, i === 19 ? 1 : 0.6);
-      B.fillRect(14 + i * 7, 196 - h, 5, h);
+    const off = new Path2D(), on = new Path2D(), top = new Path2D(), caps = new Path2D();
+    for (let i = 0; i < EQ_N; i++) {
+      const x = 9 + i * 23;
+      for (let j = 0; j < EQ_S; j++) {
+        const y = 205 - (j + 1) * 13 - j * 3;
+        (j < lv[i] - 1 ? on : j === lv[i] - 1 ? top : off).rect(x, y, 18, 13);
+      }
+      // The peak cap: a thin bar that holds above the level.
+      if (pk[i] > lv[i]) { const j = pk[i] - 1, y = 205 - (j + 1) * 13 - j * 3; caps.rect(x, y, 18, 4); }
     }
-    B.fillStyle = rgba(ink, 0.4);
-    B.fillRect(12, 198, 196, 1.5);
+    B.fillStyle = rgba(ink, 0.1); B.fill(off);
+    B.fillStyle = rgba(ink, 0.85); B.fill(on);
+    B.fillStyle = rgba(ink, 1); B.fill(top); B.fill(caps);
   }
-  function drawArt(force) {
-    if (force || (signs[1]?._o ?? 0) > 0.2) drawGlobe();
-    if (force || (signs[2]?._o ?? 0) > 0.2) drawBars();
+  // A small camera on the entryway's plate whose flash blinks now and then: a
+  // pre-flash, a beat, the flash, and a glow that dies on the plate (never on the
+  // photograph). About one blink every four seconds.
+  const cam = { next: 0, t0: -1, lvl: -1, glow: -1 };
+  function drawCam(lvl) {
+    if (!K) return;
+    const S = camC.width / 24, small = phone;
+    K.setTransform(1, 0, 0, 1, 0, 0);
+    K.clearRect(0, 0, camC.width, camC.height);
+    K.setTransform(S, 0, 0, S, 0, 0);
+    const rr = (x, y, w, h, r) => { K.beginPath(); K.moveTo(x + r, y); K.arcTo(x + w, y, x + w, y + h, r); K.arcTo(x + w, y + h, x, y + h, r); K.arcTo(x, y + h, x, y, r); K.arcTo(x, y, x + w, y, r); K.closePath(); };
+    K.fillStyle = rgba(ink, 0.85);
+    rr(2, 7, 20, 13, 1.5); K.fill();
+    K.fillRect(4, 4, 7, 3.2);
+    if (!small) K.fillRect(17, 5.4, 3, 1.8);
+    // The lens: a dark ring, the barrel, a dark core.
+    K.fillStyle = rgba(screenInk); K.beginPath(); K.arc(12, 13.5, 5.4, 0, Math.PI * 2); K.fill();
+    K.fillStyle = rgba(ink, 1); K.beginPath(); K.arc(12, 13.5, 4.6, 0, Math.PI * 2); K.fill();
+    K.fillStyle = rgba(screenInk); K.beginPath(); K.arc(12, 13.5, 2.6, 0, Math.PI * 2); K.fill();
+    // The flash window: dark glass, lit by the flash.
+    K.fillStyle = rgba(screenInk); K.fillRect(16.5, 8.5, 4, 2.5);
+    if (lvl > 0) { K.fillStyle = rgba(mix(ink, [255, 255, 255], 0.6), lvl); K.fillRect(16.5, 8.5, 4, 2.5); }
+  }
+  function stepCam(now) {
+    if (!cam.next) cam.next = now + 900 + rand() * 900;
+    let lvl = 0, glow = 0;
+    if (now >= cam.next) {
+      if (cam.t0 < 0) cam.t0 = now;
+      const e = now - cam.t0;
+      lvl = e < 50 ? 0.6 : e < 160 ? 0 : e < 250 ? 1 : 0;
+      glow = e >= 160 && e < 440 ? Math.ceil(8.5 * (1 - (e - 160) / 280)) / 10 : 0;
+      if (e >= 440) { cam.t0 = -1; cam.next = now + 3600 + rand() * 1200; }
+    }
+    if (lvl !== cam.lvl) { cam.lvl = lvl; drawCam(lvl); }
+    if (glow !== cam.glow) { cam.glow = glow; flashEl?.style.setProperty("opacity", String(glow)); }
+  }
+  // Whether a sign is in view, lit and (nearly) on screen.
+  const inView = (el) => {
+    if (!el || (el._o ?? 0) <= 0.2 || !el._q) return false;
+    const xs = el._q.map((p) => p[0]), ys = el._q.map((p) => p[1]);
+    return Math.max(...xs) > 0 && Math.min(...xs) < W / dpr && Math.max(...ys) > 0 && Math.min(...ys) < H / dpr;
+  };
+  function tickArt(now) {
+    if (inView(signs[1]) && now - globeLast >= 66) {
+      spin += Math.min(0.2, (now - (globeLast || now)) / 1000) * SPIN;
+      globeLast = now;
+      drawGlobe();
+    } else if (!inView(signs[1])) globeLast = 0;
+    if (inView(signs[2])) stepEq(now);
+    if (portal && Number(portal._pl) > 0.2 && portal._op !== "0") stepCam(now);
+    else if (cam.glow > 0) { cam.glow = 0; flashEl?.style.setProperty("opacity", "0"); }
+  }
+  function drawArt() {
+    readInk();
+    if (reduce.matches) {
+      drawGlobe(); drawBars(STILL_EQ, STILL_EQ); drawCam(1);
+      flashEl?.style.setProperty("opacity", "0");
+      return;
+    }
+    drawGlobe(); drawBars(); drawCam(cam.lvl > 0 ? cam.lvl : 0);
   }
 
   // ---------- photographs in the entryway: a slide projector ----------
@@ -2068,6 +2377,7 @@
     reflFor = null;
     const swap = () => {
       if (prev !== s) prev?.img.classList.remove("on");
+      if (hi?.img.isConnected && hi.s !== s) dropHi();
       s.img.classList.add("on");
       win.classList.remove("is-advancing");
       setDoor(s);
@@ -2121,7 +2431,7 @@
     img.decode().then(() => { h.ok = true; }, () => {});
   }
   function dropHi() {
-    if (hi && !hi.img.isConnected) hi.img.removeAttribute("src");
+    if (hi) { hi.img.remove(); hi.img.removeAttribute("src"); }
     hi = null;
   }
   function useHi() {

@@ -1,51 +1,63 @@
 #!/usr/bin/env python3
 """Prepare photographs for the archive.
 
-Reads originals from photos/originals/ (kept out of git), plus optional details
-from photos/details.csv, and writes web-sized copies and a manifest to
+Reads originals from photos/originals/ (kept out of git), plus the capture
+record in photos/details.csv, and writes web-sized copies and a manifest to
 public/photos/.
 
     python3 tools/ingest.py            # process new or changed photos
     python3 tools/ingest.py --rebuild  # regenerate every image
 
-What it keeps from each photo's metadata: date taken, camera, lens, focal
-length, aperture, shutter speed and ISO. What it never publishes: GPS
-location, serial numbers, or any other embedded metadata. Output images carry
-no EXIF at all.
+Photo pixels are never altered beyond resizing (existing web copies are kept
+as they are unless --rebuild). Output images carry no EXIF at all: GPS
+location, serial numbers and every other embedded tag are dropped.
 
-details.csv columns (all optional except file):
-    file, frame, title, alt, caption, place, country, series, tags, medium,
-    date, camera, lens, featured, cover, seq, focus, light, og_focus
-`tags` is separated by semicolons; keep them to the shared list below. `medium` is Film or Digital. `date` is
-YYYY-MM-DD (or with a time) and overrides the camera date. For film it is the
-scan date, so it is published with `scanned: true` and no month or light.
-`featured` = yes marks a selected photo; `seq` (1, 2, ...) is its place in the
-hand-made order. `cover` = yes picks the one photo the site opens on. `focus`
-is "x,y" (0-1) and keeps the subject in view when a photo is cropped;
-`og_focus` does the same for the cover's 1200x630 link-preview crop (default:
-`focus`). `camera` overrides everything below ("unknown" keeps it blank).
-`light` overrides the derived `time` (day / evening / night), or blanks it
-("none") when the clock can't be trusted, e.g. a trip abroad on home time.
+Every value the archive can filter, sort or search by is measured from the
+photograph itself, never written by hand (Sean's rule):
 
-Tags, one or more of: snow, rain, fog, street, night street, crowd, people,
-portrait, silhouette, dance, stairs, window, sign, subway, water, skyline,
-reflection, flowers, fair, motion (long exposure or camera movement),
-architecture. Others are kept but warned about.
+From the pixels
+- `family` and `hue`: the colour family, from the hue of the saturated,
+  lit pixels. `tone` (colour / b&w): colour when the 98th-percentile
+  saturation of pixels brighter than 40/255 is above 60/255; a b&w frame's
+  `family` is "b&w".
+- `key` (dark / dim / bright) and `lum`: the brightness key. `lum` is the
+  log-average luminance (the photographic "key" of an image, as in Reinhard's
+  tone mapping), as CIE L* 0-100, on a 512 px copy. dark below 18, bright from
+  38, dim between. Validated by eye on contact sheets of all 107 photographs
+  (Dec 2026): 36 dark, 38 dim, 33 bright.
+- `orientation`, `w`, `h`: the shape.
+- `xy` and `near`: where look-alike photos sit together (colour, luminance
+  and edge histograms, t-SNE), for drift and "likeness".
+- `avg`, `palette`, `sat`, `light`: average colour, main colours, mean
+  saturation and lightness.
 
-Derived, never from brightness:
-- `time` (day / evening / night) from the sun's elevation at the capture time,
-  for New York. Night below -6 degrees; evening from -6 to +8 degrees after
-  noon; day otherwise. Film has none.
-- `tone` (colour / b&w): colour when the 98th-percentile saturation of pixels
-  brighter than 40/255 is above 60/255. A b&w frame's `family` is "b&w".
-- `camera` for IMG_nnnn frames without one: a run of rising counter numbers
-  in date order takes the make of the frames in it that are known, when they
-  all agree.
-- `roll` and `rollframe` for film: the lab roll and frame number from the
-  scan's name (000270530014 -> roll "00027053", frame 14).
+From the file's own capture data
+- `date`, `year`, `month`, `camera`, lens and exposure: the embedded EXIF
+  when the file has it. Lightroom's 2048 px renditions carry none, so for
+  them the capture record that tools/lightroom_import.py wrote from
+  Lightroom's data for the original file is used instead: `date` (the
+  capture date), `camera` (from the original raw file's name and format:
+  DSC -> Sony, .CR3 -> Canon) and `frame` (the original file name).
+  Nothing is guessed: a frame whose record names no camera has none.
+- film: a scan is recognised from the file, not a column: a scanner make in
+  its EXIF, or the lab scanner's frame numbering in the original file name
+  (000270530014: roll 00027053, frame 14). Its date is the scan date, so it is
+  published with `scanned: true` and no month. `medium` is "Film" for scans,
+  "Digital" when the record names a camera file (DSC, DSCF, IMG_) or a
+  camera, otherwise absent.
 - `burst`: frames from the same camera (film: the same roll, neighbouring
   frame numbers) shot within 2 minutes of the previous one share the id of
-  the run's first frame.
+  the run's first frame. Used only to keep them apart in the slideshow.
+
+Not published (hand or AI written, or assumed): tags, place, country,
+series, the clock-based day / evening / night (it assumed New York), the
+`medium` and `light` columns. Kept for display only, never filterable or
+searchable: `alt` (read by screen readers), `title`, `caption`, `focus`
+("x,y" 0-1, keeps the subject in view when a photo is cropped).
+`cover`, `featured` and `seq` stay in the manifest only for the hallway's
+door projector (corridor.js) and the link-preview crop; the archive itself
+ignores them. `og_focus` positions the cover's 1200x630 link-preview crop
+(default: `focus`).
 """
 
 from __future__ import annotations
@@ -55,12 +67,9 @@ import colorsys
 import csv
 import hashlib
 import json
-import math
 import re
 import sys
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
-from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -73,13 +82,14 @@ OUT = ROOT / "public" / "photos"
 IMG = OUT / "img"
 SIZES = {"s": 480, "m": 1400, "l": 2048}
 EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
-# Where the photographs are taken, for the sun's position.
-HOME_LAT, HOME_LON, HOME_TZ = 40.71, -74.01, ZoneInfo("America/New_York")
 BURST_SECONDS = 120
-TAGS = {"snow", "rain", "fog", "street", "night street", "crowd", "people", "portrait", "silhouette", "dance",
-        "stairs", "window", "sign", "subway", "water", "skyline", "reflection", "flowers", "fair", "motion", "architecture"}
-LIGHTS = {"day", "evening", "night"}
-NO_LIGHT = {"none", "unknown", "-", "?"}
+# The brightness key: log-average luminance as L*. Thresholds checked by eye
+# on contact sheets of every photograph in the archive (see the docstring).
+KEY_DARK_BELOW, KEY_BRIGHT_FROM = 18.0, 38.0
+# A lab scanner names its files by roll and frame: 000270530014 (and -2 copies).
+LAB_SCAN = re.compile(r"^(\d{8})(\d{4})(?:\D|$)")
+# Camera makers' own file names.
+CAMERA_FILE = re.compile(r"^(DSCF?\d|IMG_\d|_DSC\d|DSC_\d|P\d{7}|GOPR\d|PXL_\d)", re.I)
 SCANNERS = ("noritsu", "fuji frontier", "frontier", "epson", "plustek", "nikon scan", "pakon", "imacon", "hasselblad flextight")
 
 try:  # HEIC support if pillow-heif happens to be installed.
@@ -193,37 +203,31 @@ def colour_info(img: Image.Image) -> dict:
     }
 
 
-def sun_elevation(utc: datetime, lat: float = HOME_LAT, lon: float = HOME_LON) -> float:
-    """Solar elevation in degrees (NOAA's fractional-year method, within ~0.5 degrees)."""
-    doy = utc.timetuple().tm_yday
-    hr = utc.hour + utc.minute / 60 + utc.second / 3600
-    leap = utc.year % 4 == 0 and (utc.year % 100 != 0 or utc.year % 400 == 0)
-    g = 2 * math.pi / (366 if leap else 365) * (doy - 1 + (hr - 12) / 24)
-    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
-                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
-    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g)
-            + 0.000907 * math.sin(2 * g) - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
-    solar_minutes = hr * 60 + eqt + 4 * lon
-    ha = math.radians(solar_minutes / 4 - 180)
-    la = math.radians(lat)
-    cos_zenith = math.sin(la) * math.sin(decl) + math.cos(la) * math.cos(decl) * math.cos(ha)
-    return math.degrees(math.asin(max(-1.0, min(1.0, cos_zenith))))
+def key_info(img: Image.Image) -> dict:
+    """The brightness key, from the luminance of every pixel.
+
+    The log-average (geometric mean) of relative luminance weighs a frame the
+    way the eye reads it: a night street with a few bright signs stays dark,
+    where the plain average would call it dim. Returned as CIE L* (0-100).
+    """
+    small = img.convert("RGB")
+    small.thumbnail((512, 512), Image.Resampling.BILINEAR)
+    a = np.asarray(small, dtype=np.float32) / 255.0
+    lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    y = lin @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lav = float(np.exp(np.mean(np.log(1e-4 + y))))
+    lum = 116 * np.cbrt(lav) - 16 if lav > 0.008856 else 903.3 * lav
+    key = "dark" if lum < KEY_DARK_BELOW else "bright" if lum >= KEY_BRIGHT_FROM else "dim"
+    return {"key": key, "lum": round(float(lum), 1)}
 
 
-def light_at(date: str | None) -> tuple[str | None, float | None]:
-    """Day, evening or night from where the sun was. The clock is local New York time."""
-    if not date or len(date) < 16:
-        return None, None
-    try:
-        local = datetime.fromisoformat(date[:19]).replace(tzinfo=HOME_TZ)
-    except ValueError:
-        return None, None
-    elev = sun_elevation(local.astimezone(timezone.utc))
-    if elev < -6:
-        return "night", elev
-    if elev < 8 and local.hour >= 12:
-        return "evening", elev
-    return "day", elev
+def is_scan(meta: dict, name: str) -> bool:
+    """Film, recognised from the file: a scanner's make in its EXIF, or a lab
+    scanner's roll-and-frame numbering as the original file's name."""
+    make = (meta.get("make") or "").lower()
+    if any(sc in make for sc in SCANNERS):
+        return True
+    return not meta.get("camera") and bool(LAB_SCAN.match(name or ""))
 
 
 def tone_info(img: Image.Image) -> dict:
@@ -321,34 +325,6 @@ def parse_focus(v: str | None) -> list[float] | None:
     return [round(min(1.0, max(0.0, x)), 3), round(min(1.0, max(0.0, y)), 3)]
 
 
-COUNTER = re.compile(r"^IMG_(\d{4})$")
-
-
-def infer_cameras(photos: list[dict], fixed: set[str]) -> None:
-    """IMG_nnnn frames with no camera take the make of their counter run.
-
-    A run is a stretch of IMG_ frames, in date order, whose counter keeps
-    rising (a camera restarting at 0001 begins a new run). If every frame in
-    the run whose camera is known agrees, the unknown ones get that camera.
-    Frames named in `fixed` (camera set by hand) are never changed.
-    """
-    seq = sorted((p for p in photos if COUNTER.match(p.get("frame", "")) and p.get("date")), key=lambda p: p["date"])
-    runs: list[list[dict]] = []
-    for p in seq:
-        n = int(COUNTER.match(p["frame"]).group(1))
-        if runs and n > int(runs[-1][-1]["frame"][4:]):
-            runs[-1].append(p)
-        else:
-            runs.append([p])
-    for run in runs:
-        known = {p["camera"] for p in run if p.get("camera")}
-        if len(known) == 1:
-            make = known.pop()
-            for p in run:
-                if not p.get("camera") and p["id"] not in fixed:
-                    p["camera"] = make
-
-
 def mark_bursts(photos: list[dict]) -> None:
     """Group frames shot moments apart so a slideshow can show one of them.
 
@@ -425,7 +401,7 @@ def main() -> int:
     if not files:
         print(f"No photographs found in {args.src}", file=sys.stderr)
 
-    photos, used, feats, fixed_camera = [], set(), [], set()
+    photos, used, feats = [], set(), []
     for n, path in enumerate(files, 1):
         rel = path.relative_to(args.src).as_posix()
         d = details.get(rel) or details.get(path.name) or {}
@@ -439,6 +415,7 @@ def main() -> int:
             img.load()
         w, h = img.size
         colours = colour_info(img)
+        colours.update(key_info(img))
         tone = tone_info(img)
         colours["tone"] = tone["tone"]
         if tone["tone"] == "b&w":
@@ -452,38 +429,22 @@ def main() -> int:
         scale = min(1, SIZES["s"] / max(w, h))
         thumb = [round(tw * scale), round(th * scale)]
 
-        make = (meta.get("make") or "").lower()
-        medium = d.get("medium") or ("Film" if any(sc in make for sc in SCANNERS) else "Digital" if meta.get("camera") else None)
-        date = d.get("date") or meta.get("date")
-        film = (medium or "").lower() == "film"
-        # Film dates are scan dates: no light, no month.
-        light, sun = (None, None) if film else light_at(date)
-        forced = (d.get("light") or "").lower()
-        if forced in LIGHTS and not film:
-            light = forced
-        elif forced in NO_LIGHT:
-            light, sun = None, None  # left unclassified until the clock is known
-        elif forced:
-            print(f"  {rel}: unknown light {forced!r}, ignored", file=sys.stderr)
-        tags = [t.strip().lower() for t in (d.get("tags") or "").split(";") if t.strip()]
-        for t in tags:
-            if t not in TAGS:
-                print(f"  {rel}: tag {t!r} is not in the shared list", file=sys.stderr)
-        roll = re.match(r"^(\d{8})(\d{4})", d.get("frame") or Path(rel).stem) if film else None
+        frame = d.get("frame") or Path(rel).stem
+        # The capture record: the file's own EXIF first; Lightroom renditions have none,
+        # so the record lightroom_import.py wrote for the original file (date, camera).
+        date = meta.get("date") or d.get("date") or None
+        film = is_scan(meta, frame)
+        camera = None if film and not meta.get("camera") else meta.get("camera") or d.get("camera") or None
+        if camera and camera.lower() in ("unknown", "?", "-"):
+            camera = None
+        medium = "Film" if film else "Digital" if (camera or CAMERA_FILE.match(frame)) else None
+        roll = LAB_SCAN.match(frame) if film else None
         ratio_ = w / h
         orientation = "Square" if 0.9 <= ratio_ <= 1.1 else "Landscape" if ratio_ > 1 else "Portrait"
-        camera = d.get("camera") or meta.get("camera")
-        if medium == "Film" and any(sc in make for sc in SCANNERS) and not d.get("camera"):
-            camera = None  # the scanner is not the camera
-        if d.get("camera"):
-            fixed_camera.add(pid)
-            if d["camera"].lower() in ("unknown", "?", "-"):
-                camera = None  # set by hand: leave it unknown
         photo = {
             "id": pid,
             "file": rel,
-            "frame": d.get("frame") or Path(rel).stem,
-            "time": light,
+            "frame": frame,
             "title": d.get("title") or None,
             "alt": d.get("alt") or None,
             "caption": d.get("caption") or None,
@@ -491,14 +452,9 @@ def main() -> int:
             "year": int(date[:4]) if date else None,
             "month": int(date[5:7]) if date and not film else None,
             "scanned": film and bool(date),
-            "sun": round(sun, 1) if sun is not None else None,
-            "place": d.get("place") or None,
-            "country": d.get("country") or None,
-            "series": d.get("series") or None,
-            "tags": tags,
             "medium": medium,
             "camera": camera,
-            "lens": d.get("lens") or meta.get("lens"),
+            "lens": meta.get("lens") or d.get("lens") or None,
             "focal": meta.get("focal35") or meta.get("focal"),
             "aperture": meta.get("aperture"),
             "shutter": meta.get("shutter"),
@@ -507,6 +463,7 @@ def main() -> int:
             "h": h,
             "thumb": thumb,
             "orientation": orientation,
+            # For the hallway's door projector and the link preview only; the archive ignores these.
             "featured": (d.get("featured") or "").lower() in ("yes", "y", "true", "1"),
             "cover": (d.get("cover") or "").lower() in ("yes", "y", "true", "1"),
             "seq": int(d["seq"]) if (d.get("seq") or "").isdigit() else None,
@@ -525,7 +482,6 @@ def main() -> int:
         if f.name.split("-")[0] not in used:
             f.unlink()
 
-    infer_cameras(photos, fixed_camera)
     mark_bursts(photos)
 
     pos, near = layout(np.array(feats)) if feats else ([], [])

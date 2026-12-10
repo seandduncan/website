@@ -257,7 +257,9 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   transition: border-color var(--dur-1), color var(--dur-1);
 }
 .key svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
-.key-glyph, .key-swatch { padding: 0; width: 32px; }
+.key-glyph, .key-swatch, .key-tone { padding: 0; width: 32px; }
+/* The light keys: a tone patch with its histogram (drawn with its own fills). */
+.key-tone svg { width: 20px; height: 20px; }
 .key-gel { display: block; flex: none; width: 18px; height: 18px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22), 0 0 0 1px rgb(0 0 0 / 0.4); }
 @media (hover: hover) { .key:not(:disabled):hover { color: var(--ink); border-color: rgb(var(--light-rgb) / 0.7); } }
 /* On: the key's lamp is lit (a palette swap, the same for every kind of key). */
@@ -275,7 +277,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   box-shadow: 0 0 12px rgb(var(--light-rgb) / calc(0.45 * var(--lit, 1))), inset 0 1px rgb(255 255 255 / 0.4); }
 .key-chip svg { width: 18px; height: 18px; }
 .key-chip svg:last-child { width: 14px; height: 14px; opacity: 0.75; }
-.key-chip-swatch { padding-left: 7px; }
+.key-chip-swatch, .key-chip-tone { padding-left: 7px; }
 .key-chip-swatch .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
 @media (hover: hover) { .key-chip:hover { color: var(--sign-ink); filter: brightness(1.08); } .key-chip:hover svg:last-child { opacity: 1; } }
 /* The counter: how many are showing. Once anything is on, it is the way back to all. */
@@ -397,7 +399,6 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 .index::after { content: ""; flex: 1000 1 0; }
 /* A short row never blows its slides up: at most 1.35 times the row height. */
 .index > li { min-width: 0; max-width: min(100%, calc(var(--ar) * var(--row) * 1.35)); }
-.index > li.rule { flex: 1 1 100%; max-width: 100%; height: 1px; margin: 2px 0; background: rgb(var(--sign-ink-rgb) / 0.28); }
 .mount { appearance: none; display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; cursor: zoom-in; }
 .slide {
   position: relative;
@@ -410,26 +411,6 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   transition: transform var(--dur-1), box-shadow var(--dur-1);
 }
 .slide img { width: 100%; height: 100%; object-fit: cover; }
-/* The picks: a tab on the mount, numbered like the signs in the corridor
-   (a dark tab with pale numerals: a lit tab vanished on the light table). */
-.tab {
-  position: absolute;
-  left: 8px;
-  top: calc(-1 * var(--mount) - 9px);
-  min-width: 26px;
-  height: 14px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  background: rgb(var(--void-rgb));
-  color: var(--flap-ink);
-  font-size: var(--t-2xs);
-  font-weight: 600;
-  line-height: 1;
-  font-variation-settings: var(--narrow);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-}
 .mount:focus-visible { outline: none; }
 .mount:focus-visible .slide { outline: 3px solid var(--sign-ink); outline-offset: calc(var(--mount) + 3px); }
 @media (hover: hover) {
@@ -454,8 +435,13 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 .dial.is-over { cursor: pointer; }
 .dial:focus-visible { box-shadow: inset 0 0 0 2px rgb(var(--light-rgb) / 0.5); }
 .dial-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-/* The strip: the gate's photographs, dark to light, each over a bar of its own grey
-   (with no colour chosen, over its gel). It reads as the wheel's light table. */
+/* The plate (photographs and hub): a finger here scrolls the view up and down and
+   taps open a photograph; only the ring turns the wheel. Placed by archive.js. */
+.dial-inner { position: absolute; border-radius: 50%; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: grab; }
+.dial-inner.is-over { cursor: pointer; }
+.dial.is-turning + .dial-inner { cursor: grabbing; }
+/* The strip: the gate's photographs, dark to light (with no colour chosen, a card
+   per colour). It reads as the wheel's light table. */
 .hue-strip {
   --gel: transparent;
   position: relative;
@@ -473,8 +459,11 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 /* The edge that faces the gate carries the chosen gel's colour. */
 .hue-strip.is-chosen { box-shadow: inset 3px 0 0 var(--gel), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 4px rgb(var(--steel2-rgb)), 0 0 0 5px rgb(var(--steel-hi-rgb) / 0.5); }
 .hue-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 8px; }
-.hue-tile { appearance: none; display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.hue-tile img { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
+/* A chosen colour's frames: as many across as archive.js says (--cols: two for a
+   handful, three up to nine, then as many as fit), never smaller than the cards. */
+.hue-strip.is-chosen .hue-tiles { grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
+.hue-tile { appearance: none; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.hue-tile img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
 .hue-bar { display: block; height: 4px; }
 .hue-tile:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
 @media (hover: hover) { .hue-tile:hover img { outline: 2px solid var(--light); outline-offset: 1px; } }
@@ -695,7 +684,7 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 }
 .spec-link:hover { text-decoration-color: var(--light); }
 h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; font-variation-settings: inherit; }
-.spec-tags { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.spec-link svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .spec-swatch { display: inline-block; width: 12px; height: 12px; flex: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25); }
 .viewer-palette { display: flex; height: 10px; overflow: hidden; margin-bottom: 24px; }
 .viewer-palette span { flex: 1; }
@@ -737,6 +726,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 
 /* ---------- touch and phone ---------- */
 @media (pointer: coarse) {
+  .bar .route-stop { min-height: 44px; }
   .search input, #q { font-size: 16px; height: var(--h-3); }
   .search svg { top: 22px; }
   .bar .route-stop { padding-top: 11px; padding-bottom: 11px; }
@@ -819,21 +809,21 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .viewer-near { grid-template-columns: repeat(4, 1fr); }
 }
 /* Phones and tablets held upright: the wheel spans the screen gutter to gutter
-   (archive.js sizes its box), its gate at the bottom, and the strip under it takes
-   the rest, scrolling sideways under a thumb. A short phone scrolls the view. */
+   (archive.js sizes its box), its gate at the bottom, and the view scrolls down
+   through the strip under it: the colour cards, or a chosen colour's frames,
+   three across. No sideways scroller inside the scroller, so a swipe anywhere off
+   the ring scrolls the page (the plate passes vertical swipes through). */
 @media (max-width: 900px) and (min-height: 501px) {
   .spectrum { display: flex; flex-direction: column; gap: 0; padding: 0 0 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .spectrum::-webkit-scrollbar { display: none; }
   .dial-box { flex: none; margin: 2px var(--gutter) 0; }
-  .hue-strip { flex: 1 0 136px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; align-self: stretch; max-height: none; margin: 6px 0 0; padding: 10px var(--gutter) 6px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -4px 0 rgb(var(--steel2-rgb)); }
-  .hue-strip::-webkit-scrollbar { display: none; }
+  .hue-strip { flex: none; overflow: visible; overscroll-behavior: auto; align-self: stretch; max-height: none; margin: 6px 0 0; padding: 10px var(--gutter) 16px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -4px 0 rgb(var(--steel2-rgb)); }
   .hue-strip.is-chosen { box-shadow: inset 0 3px 0 var(--gel), 0 -4px 0 rgb(var(--steel2-rgb)); }
-  .hue-tiles { grid-template-columns: none; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 1), auto); grid-auto-columns: var(--tile, 96px); gap: 8px 6px; width: max-content; }
-  .hue-tile { gap: 3px; }
-  .hue-bar { height: 4px; }
-  .hue-cards { grid-template-columns: none; gap: 8px 10px; }
-  .hue-card-art { width: var(--tile, 96px); }
-  .hue-none { grid-row: 1 / -1; width: calc(100vw - 2 * var(--gutter)); }
+  .hue-tiles, .hue-strip.is-chosen .hue-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
+  .hue-cards { gap: 12px 10px; }
+  /* Each card's gel and count lead, so the row that peeks under the gate reads as
+     the colours and how many of each. */
+  .hue-card-foot { order: -1; }
 }
 /* Phones: machine.css drops the route's count at <=430px; the search placeholder carries it ("search 107"). */
 /* Phones upright: the words get their own line above the controls. */
@@ -857,7 +847,9 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .views button + button::before { top: 12px; }
   .rail { padding-top: 0; padding-bottom: 0; }
   .rail-scroll { padding-top: 4px; padding-bottom: 4px; }
-  .spectrum { grid-template-columns: minmax(0, 1fr) minmax(220px, 46%); padding-bottom: 8px; }
+  /* The wheel takes the full height in a square box (archive.js sets its width);
+     the strip takes the rest of the width, with no gap between. */
+  .spectrum { grid-template-columns: auto minmax(0, 1fr); padding-bottom: 8px; }
   .hue-tiles { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
   /* The drawer scrolls as one piece, so the filters are always reachable. */
   .filters { overflow-y: auto; overscroll-behavior: contain; }

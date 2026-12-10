@@ -26,11 +26,22 @@ const mon = (i) => lc(MONTHS[i]).slice(0, 3);
 const plural = (n) => `${n} photograph${n === 1 ? "" : "s"}`;
 const BW = "b&w";
 const URL_BW_IN = { bw: 1, "black-and-white": 1, "black and white": 1, mono: 1 };
+// Colours as gels: one lightness and chroma for every hue (OKLCH), so no family
+// shouts louder than another and the wheel reads as a filter head, not a chart.
+// At rest a gel is L 0.62 / C 0.10; chosen (and as a swatch) C 0.16.
+const OK_HUE = { red: 25, orange: 58, yellow: 95, green: 145, cyan: 200, blue: 255, purple: 305, pink: 350 };
+function oklch(L, C, hdeg) {
+  const hr = (hdeg * Math.PI) / 180, a = C * Math.cos(hr), b = C * Math.sin(hr);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const enc = (x) => { x = Math.max(0, Math.min(1, x)); return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); };
+  return [enc(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), enc(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), enc(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+}
+const rgbCss = (c) => `rgb(${c.join(",")})`;
 // Colour families as swatches. Black-and-white frames are one family of their own.
 const FAMILY = {
   [BW]: "linear-gradient(135deg, #0d0d0d 0 50%, #ededed 50% 100%)",
-  red: "#c4544a", orange: "#d98b4a", yellow: "#dbc261", green: "#6f9a6a", cyan: "#5fb3bd",
-  blue: "#2e6590", purple: "#7a68a8", pink: "#c98aa6", grey: "#9aa5a8", black: "#1d2326", white: "#f4f6f6",
+  ...Object.fromEntries(Object.entries(OK_HUE).map(([g, hh]) => [g, rgbCss(oklch(0.64, 0.16, hh))])),
+  grey: "#9aa5a8", black: "#1d2326", white: "#f4f6f6",
 };
 const VIEWS = ["drift", "index", "spectrum"];
 // URL names match what the buttons say; the internal names still work.
@@ -46,37 +57,47 @@ const isFilm = (p) => !!p.scanned || lc(p.medium) === "film";
 const family = (p) => { const f = lc(p.family); return f === "black and white" || lc(p.tone) === BW ? BW : f; };
 const neutral = (p) => [BW, "grey", "black", "white"].includes(family(p));
 
-// ---------- facets: only what the photographs really carry ----------
+// ---------- facets: only what is measured from the photograph itself ----------
+// Pixels: colour, light (the brightness key: tools/ingest.py measures each frame's
+// log-average luminance), shape. The file's capture data: year, camera, film.
+// Nothing written by hand (tags, places, picks) and no clock-based day or night.
 const SHAPES = { landscape: '<rect x="3" y="7" width="18" height="10"/>', portrait: '<rect x="7" y="3" width="10" height="18"/>', square: '<rect x="5" y="5" width="14" height="14"/>' };
+const KEYS = ["dark", "dim", "bright"];
 const FACETS = [
+  { key: "colour", label: "colour", get: (p) => (p.family ? [family(p)] : []), fixed: Object.keys(FAMILY), swatch: true },
+  { key: "light", label: "light", get: (p) => (KEYS.includes(p.key) ? [p.key] : []), fixed: KEYS, tone: true },
   // A film frame's date is the day it was scanned, so it has no year of its own.
   { key: "year", label: "year", get: (p) => (p.year && !isFilm(p) ? [String(p.year)] : []), order: (a, b) => b.value - a.value },
-  { key: "light", label: "light", get: (p) => (p.time && !isFilm(p) ? [lc(p.time)] : []), fixed: ["day", "evening", "night"] },
-  { key: "colour", label: "colour", get: (p) => (p.family ? [family(p)] : []), fixed: Object.keys(FAMILY), swatch: true },
   { key: "shape", label: "shape", get: (p) => (p.orientation ? [lc(p.orientation)] : []), fixed: Object.keys(SHAPES), glyph: true },
   { key: "medium", label: "medium", get: (p) => (p.medium ? [lc(p.medium)] : []) },
   { key: "camera", label: "camera", get: (p) => (p.camera ? [lc(p.camera)] : []) },
-  { key: "place", label: "place", get: (p) => (p.place ? [lc(p.place)] : []) },
-  { key: "series", label: "series", get: (p) => (p.series ? [lc(p.series)] : []) },
-  { key: "tag", label: "tags", get: (p) => (p.tags || []).map(lc) },
 ];
-const OPEN = new Set(["year", "light", "colour", "medium", "place", "camera"]);
+const OPEN = new Set(["colour", "light", "year", "shape", "medium", "camera"]);
+// The brightness key drawn as a tone patch with its histogram: the mound sits
+// left for a dark frame, in the middle for a dim one, right for a bright one.
+const TONE = {
+  dark: { fill: "#121212", ink: "#cfcfcf", d: "M4 20V8.5C6 7 7.6 8 9 12.5S13 19 20 19.6V20z" },
+  dim: { fill: "#6a6a6a", ink: "#ececec", d: "M4 20C8 19.5 9 10 12 10S16 19.5 20 20z" },
+  bright: { fill: "#e4e4e4", ink: "#2a2a2a", d: "M4 20C11 19.6 13.6 17 15 12.5S18 7 20 8.5V20z" },
+};
+const toneIcon = (v) => { const t = TONE[v]; return icon(`<rect x="3.5" y="3.5" width="17" height="17" style="fill:${t.fill};stroke:rgb(255 255 255 / 0.28);stroke-width:1"/><path d="${t.d}" style="fill:${t.ink};stroke:none"/>`); };
 // What a value is called where people read it. A shape is "vertical", never "portrait":
 // in a photo archive "portrait" promises pictures of people.
 const SHAPE_WORDS = { landscape: "horizontal", portrait: "vertical", square: "square" };
 const valueWords = (key, v) => (key === "shape" ? SHAPE_WORDS[v] || v : v === BW ? "black & white" : v);
-const LEGACY = { light: ["time"] };
 
+// likeness: a walk through look-alike frames (measured), the default order.
+const SORTS = ["likeness", "newest", "oldest", "colour"];
+const DEFAULT_SORT = "likeness";
 const state = {
-  q: "", view: "drift", sort: "picks", month: null, day: null, photo: null,
+  q: "", view: "drift", sort: DEFAULT_SORT, month: null, day: null, photo: null,
   sel: Object.fromEntries(FACETS.map((f) => [f.key, new Set()])),
 };
-const SORTS = ["picks", "newest", "oldest", "colour"];
-// "selected" was the old name for picks; old links still work.
-const SORT_ALIAS = { selected: "picks" };
+// The hand-made "picks" order is gone: its old links land on the default.
+const SORT_ALIAS = { picks: DEFAULT_SORT, selected: DEFAULT_SORT };
 // Motion tokens, shared with the CSS --dur-*.
 const DUR = window.machine?.DUR || { 1: 120, 2: 240, 3: 700, 4: 1600 };
-let all = [], list = [], byId = new Map(), rank = new Map();
+let all = [], list = [], byId = new Map();
 const facetOpen = {}, facetMore = {};
 
 // ---------- URL: lower case, typeable by hand ----------
@@ -84,20 +105,32 @@ function readURL() {
   const u = new URLSearchParams(location.search);
   state.q = u.get("q") || "";
   state.view = FROM_URL[lc(u.get("view"))] || "drift";
-  { const s = SORT_ALIAS[lc(u.get("sort"))] || lc(u.get("sort")); state.sort = SORTS.includes(s) ? s : BY_DATE.has(lc(u.get("view"))) ? "newest" : "picks"; }
+  { const s = SORT_ALIAS[lc(u.get("sort"))] || lc(u.get("sort")); state.sort = SORTS.includes(s) ? s : BY_DATE.has(lc(u.get("view"))) ? "newest" : DEFAULT_SORT; }
   state.month = /^\d{4}-\d{2}$/.test(u.get("month") || "") ? u.get("month") : null;
   state.day = /^\d{4}-\d{2}-\d{2}$/.test(u.get("day") || "") ? u.get("day") : null;
   state.photo = u.get("photo");
-  for (const f of FACETS) state.sel[f.key] = new Set([f.key, ...(LEGACY[f.key] || [])].flatMap((k) => u.getAll(k)).map(lc));
+  // Old links may name filters that are gone (tag, place, series, time, the clock's
+  // light=day|evening|night): those are simply not read, and pruned below.
+  for (const f of FACETS) state.sel[f.key] = new Set(u.getAll(f.key).map(lc));
   if (u.get("color")) u.getAll("color").forEach((v) => state.sel.colour.add(lc(v)));
   // Black and white is written "bw" so a link stays typeable; the old "b&w" (b%26w) still works.
   for (const v of [...state.sel.colour]) if (URL_BW_IN[v]) { state.sel.colour.delete(v); state.sel.colour.add(BW); }
+  prune();
+}
+// A value no photograph carries (a dropped filter, a typo) is let go rather than
+// showing an empty archive.
+function prune() {
+  if (!all.length) return;
+  for (const f of FACETS) {
+    const every = new Set(all.flatMap((p) => p._values[f.key]));
+    for (const v of [...state.sel[f.key]]) if (!every.has(v)) state.sel[f.key].delete(v);
+  }
 }
 function urlFor() {
   const u = new URLSearchParams();
   if (state.q) u.set("q", state.q);
   if (state.view !== "drift") u.set("view", URL_NAME[state.view]);
-  if (state.sort !== "picks") u.set("sort", state.sort);
+  if (state.sort !== DEFAULT_SORT) u.set("sort", state.sort);
   if (state.month) u.set("month", state.month);
   if (state.day) u.set("day", state.day);
   for (const f of FACETS) for (const v of state.sel[f.key]) u.append(f.key, f.key === "colour" && v === BW ? "bw" : v);
@@ -121,35 +154,43 @@ function go(mutate, { drill = false } = {}) {
 
 // ---------- data ----------
 const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-const SEASON = (m) => (m ? ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"][m - 1] : "");
-// Words a visitor might type that the data doesn't carry literally.
-// A shape is searched as a shape: "portrait" belongs to the portrait tag (pictures of people).
+// Search matches measured values only: colour, light, shape, camera, year, month,
+// film or digital, and the file's own name. Never the alt text (that is for
+// screen readers), and nothing written by hand.
 const SHAPE_SEARCH = { portrait: "vertical tall upright", landscape: "horizontal wide", square: "square" };
-const SYNONYMS = { [BW]: "b&w bw mono monochrome black white", colour: "colour color", evening: "evening dusk twilight", night: "night dark", day: "day daylight", film: "film analogue analog scan" };
+const SYNONYMS = { [BW]: "b&w bw mono monochrome black white", colour: "colour color", dark: "dark low-key lowkey", dim: "dim midtone", bright: "bright light high-key highkey", film: "film analogue analog scan", digital: "digital" };
 function prepare(p) {
   p._values = Object.fromEntries(FACETS.map((f) => [f.key, f.get(p)]));
   p._month = !isFilm(p) && p.year && p.month ? `${p.year}-${String(p.month).padStart(2, "0")}` : null;
   p._day = !isFilm(p) && p.date ? p.date.slice(0, 10) : null;
   const tone = lc(p.tone) === BW || family(p) === BW ? BW : "colour";
-  p._text = norm([p.title, p.caption, p.alt, p.place, p.country, p.series, ...(p.tags || []), p.camera, p.frame,
-    isFilm(p) ? "" : p.year, p.month ? MONTHS[p.month - 1] : "", SEASON(p.month), family(p), p.medium, SYNONYMS[tone],
-    isFilm(p) ? SYNONYMS.film : "", SHAPE_SEARCH[lc(p.orientation)], p.time, SYNONYMS[lc(p.time)]].filter(Boolean).join(" "));
+  p._text = norm([p.camera, p.frame, isFilm(p) ? "" : p.year, !isFilm(p) && p.month ? MONTHS[p.month - 1] : "", family(p), SYNONYMS[tone],
+    isFilm(p) ? SYNONYMS.film : lc(p.medium) === "digital" ? SYNONYMS.digital : "", SHAPE_SEARCH[lc(p.orientation)], SYNONYMS[p.key]].filter(Boolean).join(" "));
   let hash = 2166136261;
   for (const c of p.id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0;
   p._hash = hash;
   return p;
 }
 const rnd = (p, salt) => (((p._hash ^ Math.imul(salt, 2654435761)) >>> 0) % 10000) / 10000;
-const colourKey = (p) => (neutral(p) ? 1000 + (1 - (p.light || 0)) * 100 : ((p.hue || 0) + 345) % 360);
+// How light a frame is, 0-1: its measured key (log-average L*), else its mean lightness.
+const lightness = (p) => (p.lum != null ? p.lum / 100 : p.light ?? 0.3);
+const colourKey = (p) => (neutral(p) ? 1000 + (1 - lightness(p)) * 100 : ((p.hue || 0) + 345) % 360);
 const dist = (a, b) => (a.xy && b.xy ? Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) : 0.5);
 
-// A sequence that reads like an edit: step to a frame that is related but not
-// repetitive, never the same shape three times running.
+// The frame the others gather round: nearest the middle of the likeness map.
+function medoid(arr) {
+  let best = arr[0], bs = Infinity;
+  for (const p of arr) { let s = 0; for (const q of arr) s += dist(p, q); if (s < bs) { bs = s; best = p; } }
+  return best;
+}
+// "likeness": a sequence that reads like an edit, from the frame at the middle of
+// the likeness map: step to a frame that is related but not repetitive, never the
+// same shape three times running. Measured from the pixels only.
 function sequence(arr, from) {
   if (!arr.length) return [];
   if (arr.length < 3 && !from) return arr.slice();
   const left = new Set(arr);
-  let cur = from || arr.find((p) => p.cover) || arr.find((p) => p.featured) || arr[0];
+  let cur = from || medoid(arr);
   const out = [];
   if (!from) { out.push(cur); left.delete(cur); }
   while (left.size) {
@@ -166,12 +207,6 @@ function sequence(arr, from) {
     out.push(best); left.delete(best); cur = best;
   }
   return out;
-}
-// "picks": the edit Sean chose, in his order, then everything else as a sequence.
-function picksOrder(arr) {
-  const feat = arr.filter((p) => p.featured);
-  const f = feat.some((p) => p.seq != null) ? feat.sort((a, b) => (a.seq ?? 99) - (b.seq ?? 99)) : sequence(feat);
-  return f.concat(sequence(arr.filter((p) => !p.featured), f.at(-1)));
 }
 // Two frames of one run never play back to back.
 function spaceBursts(arr) {
@@ -201,7 +236,7 @@ function matches(p, skip) {
   return true;
 }
 function sortList(arr) {
-  if (state.sort === "picks") return picksOrder(arr);
+  if (state.sort === "likeness") return sequence(arr);
   // Film dates are scan dates, so film goes to the end of a date sort.
   const d = (p) => (isFilm(p) ? "" : String(p.date || ""));
   const by = {
@@ -217,8 +252,6 @@ const listSkipping = (key) => all.filter((p) => matchesText(p) && matches(p, key
 function compute() {
   const hits = all.filter(matchesText);
   list = sortList(hits.filter((p) => matches(p)));
-  rank = new Map();
-  if (state.sort === "picks") list.filter((p) => p.featured).forEach((p, i) => rank.set(p.id, i + 1));
   return hits;
 }
 
@@ -227,17 +260,18 @@ const dayWords = (iso, pad) => { const [y, m, d] = iso.split("-").map(Number); r
 const shortDate = (p) => (p.date && !isFilm(p) ? dayWords(p.date.slice(0, 10)) : "");
 const scanWords = (p) => (p.date ? `scanned ${mon(Number(p.date.slice(5, 7)) - 1)} ${p.date.slice(0, 4)}` : "scanned");
 const clock = (p) => (p.date && p.date.length >= 16 && !isFilm(p) ? p.date.slice(11, 16) : "");
-const label = (p) => p.title || p.place || (isFilm(p) ? "film" : shortDate(p)) || lc(p.frame || "photograph");
+const label = (p) => p.title || (isFilm(p) ? "film" : shortDate(p)) || lc(p.frame || "photograph");
 // Spoken dates use whole month names: "mar" is read as a word.
 const spokenDay = (p) => { const [y, m, d] = p.date.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
 const spokenScan = (p) => (p.date ? `scanned ${MONTHS[Number(p.date.slice(5, 7)) - 1]} ${p.date.slice(0, 4)}` : "scanned");
 // Film frames have no date of their own, so each is numbered among the film.
 let filmNo = new Map();
 const spokenWhen = (p) => (isFilm(p) ? `Film, ${filmNo.get(p.id) || 1} of ${filmNo.size || 1}, ${spokenScan(p)}${p.rollframe ? `, frame ${p.rollframe}` : ""}`
-  : [p.date ? spokenDay(p) : "", clock(p), p.time].filter(Boolean).join(", ") || "Photograph");
-const altText = (p) => cap(p.alt || p.title || [p.place, spokenWhen(p)].filter(Boolean).join(", "));
-// What a screen reader hears for a frame: what it shows if written, else when and in what light.
-const ariaName = (p) => cap(p.alt || p.title || [p.place, spokenWhen(p)].filter(Boolean).join(", "));
+  : [p.date ? spokenDay(p) : "", clock(p)].filter(Boolean).join(", ") || "Photograph");
+// What a screen reader hears for a frame: what it shows if written (the alt text is
+// for screen readers only; it never filters or searches), else when it was taken.
+const altText = (p) => cap(p.alt || p.title || spokenWhen(p));
+const ariaName = altText;
 const ratio = (p) => (p.w && p.h ? p.w / p.h : 1.5);
 const focusPos = (p) => (Array.isArray(p.focus) ? `${(p.focus[0] * 100).toFixed(1)}% ${(p.focus[1] * 100).toFixed(1)}%` : "50% 50%");
 function img(p, size = "s", extra = {}) {
@@ -270,7 +304,7 @@ function renderFacets(hits) {
     const open = facetOpen[f.key] ?? (OPEN.has(f.key) || sel.size > 0);
     const det = h("details", { class: "facet", open, ontoggle: (e) => (facetOpen[f.key] = e.target.open) },
       h("summary", {}, h("span", { id: `fh-${f.key}`, text: f.label }), sel.size ? h("span", { class: "badge", "aria-hidden": "true", text: String(sel.size) }) : null));
-    const ul = h("ul", { class: f.swatch ? "facet-list swatches" : f.glyph ? "facet-list glyphs" : "facet-list", role: "group", "aria-labelledby": `fh-${f.key}` });
+    const ul = h("ul", { class: f.swatch ? "facet-list swatches" : f.glyph || f.tone ? "facet-list glyphs" : "facet-list", role: "group", "aria-labelledby": `fh-${f.key}` });
     const width = String(Math.max(...values.map((v) => counts.get(v) || 0), 0)).length;
     for (const v of shown) {
       const n = counts.get(v) || 0;
@@ -280,12 +314,12 @@ function renderFacets(hits) {
         onchange: (e) => { e.target.checked ? sel.add(v) : sel.delete(v); update(); } });
       let lab;
       if (f.swatch) lab = h("label", { for: id, title: `${valueWords(f.key, v)}, ${n}` }, h("span", { class: "swatch", style: `background:${FAMILY[v]}` }));
-      else if (f.glyph) lab = h("label", { for: id, title: `${valueWords(f.key, v)}, ${n}` }, icon(SHAPES[v]), h("span", { class: "facet-count", text: String(n) }));
+      else if (f.glyph || f.tone) lab = h("label", { for: id, title: `${valueWords(f.key, v)}, ${n}` }, f.tone ? toneIcon(v) : icon(SHAPES[v]), h("span", { class: "facet-count", text: String(n) }));
       else lab = h("label", { for: id }, h("span", { class: "facet-value", text: v }), h("span", { class: "facet-count", text: String(n).padStart(width, " ") }));
       ul.append(h("li", { class: n || sel.has(v) ? "" : "is-empty" }, input, lab));
     }
     det.append(ul);
-    if (!f.swatch && values.length > 8) {
+    if (!f.swatch && !f.tone && values.length > 8) {
       det.append(h("button", { type: "button", class: "link-btn facet-more", text: more ? "fewer" : `all ${values.length}`,
         onclick: () => { facetMore[f.key] = !more; renderFacets(hits); } }));
     }
@@ -295,30 +329,29 @@ function renderFacets(hits) {
 }
 const activeCount = () => FACETS.reduce((n, f) => n + state.sel[f.key].size, (state.month ? 1 : 0) + (state.day ? 1 : 0));
 // ---------- the rail: every way in, in sight, next to the photographs ----------
-// The counter, then every filter that is on as a lit chip with its own way out,
-// then lamp keys in banks (light, year, colour, tags). A lit key is a filter that
-// is on; a dark key with nothing behind it is out. Shape lives in the drawer.
+// The counter, then (phones) every filter that is on as a lit chip with its own way
+// out, then lamp keys in banks (colour, light, year and film, shape). A lit key is
+// a filter that is on; a dark key with nothing behind it is out. On a desktop the
+// whole rail is in sight, so a key lights in place and only a filter with no key
+// of its own (a camera, a month, a day) gets a chip.
 const GLYPH = {
-  day: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
-  evening: '<path d="M3 16h18M6 20h12M7.5 16a4.5 4.5 0 0 1 9 0"/><path d="M12 6.5V9M5.8 9.6l1.6 1.4M18.2 9.6l-1.6 1.4"/>',
-  night: '<path d="M15.5 4.5a7.5 7.5 0 1 0 4 12.6A6.2 6.2 0 0 1 15.5 4.5z"/>',
-  film: '<rect x="4" y="3.5" width="16" height="17"/><path d="M8 3.5v17M16 3.5v17M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/>',
   close: '<path d="M7 7l10 10M17 7 7 17"/>',
   more: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/>',
 };
-const tagCount = (v) => all.reduce((n, p) => n + p._values.tag.includes(v), 0);
 const RAIL = {
   colour: { values: () => [BW, "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "grey", "black", "white"], kind: "swatch" },
-  light: { values: () => ["day", "evening", "night"], kind: "glyph" },
+  light: { values: () => KEYS, kind: "tone" },
   year: { values: (every) => [...every].sort((a, b) => b - a), kind: "text", then: ["medium", "film"] },
-  tag: { values: (every) => [...every].filter((v) => tagCount(v) >= 3).sort((a, b) => tagCount(b) - tagCount(a)), kind: "text" },
+  shape: { values: () => ["landscape", "portrait", "square"], kind: "glyph" },
 };
 // Phones see light and year first (the colour view has its own wheel); the
 // colour swatches step aside in the colour view, where the wheel is the control.
-const railOrder = () => (mqPhone.matches ? ["light", "year", "colour", "tag"] : ["colour", "light", "year", "tag"])
+const railOrder = () => (mqPhone.matches ? ["light", "year", "colour", "shape"] : ["colour", "light", "year", "shape"])
   .filter((k) => !(k === "colour" && state.view === "spectrum"));
-const GROUP_NAME = { colour: "Colour", light: "Light", year: "Year", tag: "Tags" };
-let railReveal = true, railSig = null;
+const GROUP_NAME = { colour: "Colour", light: "Light", year: "Year", shape: "Shape" };
+// Chips keep one order in every view.
+const CHIP_ORDER = ["colour", "light", "year", "medium", "shape", "camera"];
+let railReveal = true, railSig = null, railAnchor = null;
 const activeSig = () => JSON.stringify([state.q, state.month, state.day, FACETS.map((f) => [...state.sel[f.key]])]);
 // Scroll the rail itself (scrollIntoView would also scroll the page sideways).
 function railShow(el) {
@@ -344,43 +377,50 @@ function renderRail(hits) {
   };
   const face = (fkey, v, kind) => {
     if (kind === "swatch") return [h("span", { class: "key-gel", style: `background:${FAMILY[v]}` })];
-    if (kind === "glyph" && GLYPH[v]) return [icon(GLYPH[v])];
+    if (kind === "tone") return [toneIcon(v)];
+    if (kind === "glyph" && SHAPES[v]) return [icon(SHAPES[v])];
     return [h("span", { text: fkey === "shape" ? SHAPE_WORDS[v] || v : v })];
   };
-  const kindOf = (fkey) => (fkey === "colour" ? "swatch" : fkey === "light" ? "glyph" : "text");
+  const kindOf = (fkey) => (fkey === "colour" ? "swatch" : fkey === "light" ? "tone" : fkey === "shape" ? "glyph" : "text");
   const key = (fkey, v, kind) => {
     const on = state.sel[fkey].has(v), n = countOf(fkey, v);
     const words = valueWords(fkey, v);
     const b = h("button", { type: "button", class: `key key-${kind}`, "data-k": `${fkey}:${v}`, "aria-pressed": String(on),
       "aria-label": `${cap(words)}, ${plural(n)}`, title: `${words}, ${n}`, disabled: !n && !on,
-      onclick: () => { on ? state.sel[fkey].delete(v) : state.sel[fkey].add(v); update(); } }, ...face(fkey, v, kind));
+      onclick: (e) => {
+        // The key stays under the finger: the rail scrolls by whatever the chips add or take away.
+        railAnchor = { k: `${fkey}:${v}`, x: e.currentTarget.getBoundingClientRect().left };
+        on ? state.sel[fkey].delete(v) : state.sel[fkey].add(v); update();
+      } }, ...face(fkey, v, kind));
     return h("li", {}, b);
   };
-  // Every filter that is on, whatever its bank (or none: a day, a camera, a rare
-  // tag), gathered at the start as lit chips, each with its own way out.
-  const chips = [];
-  const chip = (k, content, spoken, remove, cls = "") => chips.push(h("li", {}, h("button", { type: "button", class: `key key-chip ${cls}`,
-    "data-k": `x:${k}`, "aria-label": `Remove ${spoken}`, title: `remove ${spoken.toLowerCase()}`, onclick: () => { remove(); update(); } }, ...content, icon(GLYPH.close))));
-  if (state.month) { const [y, m] = state.month.split("-"); chip(`month:${state.month}`, [h("span", { text: `${mon(m - 1)} ${y}` })], `${MONTHS[m - 1]} ${y}`, () => { state.month = null; }); }
-  if (state.day) chip(`day:${state.day}`, [h("span", { text: dayWords(state.day) })], spokenDay({ date: state.day }), () => { state.day = null; });
-  const chipOrder = [...railOrder(), ...FACETS.map((f) => f.key)].filter((k, i, a) => a.indexOf(k) === i);
-  for (const fk of chipOrder) {
-    if (!state.sel[fk]) continue;
-    for (const v of state.sel[fk]) {
-      const kind = kindOf(fk);
-      chip(`${fk}:${v}`, face(fk, v, fk === "medium" && v === "film" ? "glyph" : kind), valueWords(fk, v), () => state.sel[fk].delete(v), kind === "swatch" ? "key-chip-swatch" : "");
-    }
-  }
-  if (chips.length) ul.append(h("li", { class: "rail-group rail-on" }, h("ul", { role: "group", "aria-label": "On" }, ...chips)));
+  const groups = [], keyed = new Set();
   for (const gk of railOrder()) {
     const g = RAIL[gk];
     const every = new Set(all.flatMap((p) => p._values[gk]));
     const values = g.values(every).filter((v) => every.has(v));
     if (values.length < 2) continue;
-    const lis = values.map((v) => key(gk, v, g.kind));
-    if (g.then && all.some((p) => p._values[g.then[0]].includes(g.then[1]))) lis.push(key(g.then[0], g.then[1], "glyph"));
-    ul.append(h("li", { class: `rail-group rail-${gk}` }, h("ul", { role: "group", "aria-label": GROUP_NAME[gk] }, ...lis)));
+    const lis = values.map((v) => { keyed.add(`${gk}:${v}`); return key(gk, v, g.kind); });
+    if (g.then && all.some((p) => p._values[g.then[0]].includes(g.then[1]))) { keyed.add(g.then.join(":")); lis.push(key(g.then[0], g.then[1], "text")); }
+    groups.push(h("li", { class: `rail-group rail-${gk}` }, h("ul", { role: "group", "aria-label": GROUP_NAME[gk] }, ...lis)));
   }
+  // What is on, gathered at the start as lit chips, each with its own way out. On a
+  // phone every filter, as keys scroll out of sight; on a desktop only those with no key.
+  const phone = mqPhone.matches;
+  const chips = [];
+  const chip = (k, content, spoken, remove, cls = "") => chips.push(h("li", {}, h("button", { type: "button", class: `key key-chip ${cls}`,
+    "data-k": `x:${k}`, "aria-label": `Remove ${spoken}`, title: `remove ${spoken.toLowerCase()}`, onclick: () => { remove(); update(); } }, ...content, icon(GLYPH.close))));
+  if (state.month) { const [y, m] = state.month.split("-"); chip(`month:${state.month}`, [h("span", { text: `${mon(m - 1)} ${y}` })], `${MONTHS[m - 1]} ${y}`, () => { state.month = null; }); }
+  if (state.day) chip(`day:${state.day}`, [h("span", { text: dayWords(state.day) })], spokenDay({ date: state.day }), () => { state.day = null; });
+  for (const fk of CHIP_ORDER) {
+    for (const v of state.sel[fk]) {
+      if (!phone && keyed.has(`${fk}:${v}`)) continue;
+      const kind = kindOf(fk);
+      chip(`${fk}:${v}`, face(fk, v, kind), valueWords(fk, v), () => state.sel[fk].delete(v), kind === "swatch" ? "key-chip-swatch" : kind === "tone" ? "key-chip-tone" : "");
+    }
+  }
+  if (chips.length) ul.append(h("li", { class: "rail-group rail-on" }, h("ul", { role: "group", "aria-label": "On" }, ...chips)));
+  ul.append(...groups);
   ul.append(h("li", { class: "rail-group rail-more" }, h("button", { type: "button", class: "key key-glyph", id: "rail-more", "aria-label": "All filters", title: "all filters",
     "aria-controls": "filters", onclick: () => setFilters(true) }, icon(GLYPH.more))));
   // The counter: how many are showing, and the one way to put everything back.
@@ -404,11 +444,16 @@ function renderRail(hits) {
   keys.forEach((k) => (k.tabIndex = k === stop ? 0 : -1));
   const back = had ? (ul.querySelector(`[data-k="${CSS.escape(had)}"]`) || document.getElementById(had) || box.querySelector("button") || ul.querySelector("button:not(:disabled)")) : null;
   back?.focus({ preventScroll: true });
-  // Whenever what is on changes, the rail goes back to its start, where the lit
+  // A key tapped on the rail stays where it was under the finger (the rail scrolls
+  // by whatever the chips added or took away). Any other change (a link, the viewer,
+  // the wheel, Back, clear, a chip) takes the rail back to its start, where the lit
   // chips are; otherwise it stays where it was. Keys keep the focused key in sight.
   const sig = activeSig();
-  if (sig !== railSig || railReveal) { scroller.scrollLeft = 0; railSig = sig; railReveal = false; }
+  const anchor = railAnchor && ul.querySelector(`[data-k="${CSS.escape(railAnchor.k)}"]`);
+  if (anchor) { scroller.scrollLeft = left; scroller.scrollLeft += anchor.getBoundingClientRect().left - railAnchor.x; railSig = sig; railReveal = false; }
+  else if (sig !== railSig || railReveal) { scroller.scrollLeft = 0; railSig = sig; railReveal = false; }
   else scroller.scrollLeft = left;
+  railAnchor = null;
   if (byKeys && back && scroller.contains(back)) railShow(back);
   railEdges();
 }
@@ -417,7 +462,7 @@ function railEdges() {
   $("#rail").classList.toggle("more-left", s.scrollLeft > 2);
   $("#rail").classList.toggle("more-right", s.scrollLeft + s.clientWidth < s.scrollWidth - 2);
 }
-const SORT_SPOKEN = { picks: "picks first", newest: "newest first", oldest: "oldest first", colour: "by colour" };
+const SORT_SPOKEN = { likeness: "by likeness", newest: "newest first", oldest: "oldest first", colour: "by colour" };
 function renderSort() {
   $("#sort-label").textContent = state.sort;
   $("#sort").setAttribute("aria-label", `Sort: ${SORT_SPOKEN[state.sort]}`);
@@ -476,7 +521,7 @@ let driftLast = null, driftRestore = null;
 
 // ---------- view: drift ----------
 // Photographs float in a fogged room, arranged so that look-alikes sit
-// together; the picks hang nearest. Drag to turn, scroll or pinch
+// together (measured from the pixels). Drag to turn, scroll or pinch
 // to move closer. Arrow keys move between frames.
 // The room is painted on one canvas. A DOM element per photograph meant a
 // compositing layer per photograph, and on phones that ran the tab out of
@@ -508,18 +553,19 @@ function renderDrift() {
     }
     return im;
   };
-  // The hero: the photograph you walked through the door with, else the cover.
-  // It hangs nearest, largest and in the middle when the room comes to rest.
-  const heroP = (doorPhoto && list.find((p) => p.id === doorPhoto)) || list.find((p) => p.cover) || null;
+  // The hero: the photograph you walked through the door with, if any. It hangs
+  // nearest, largest and in the middle when the room comes to rest. Otherwise the
+  // room faces the first frame of the order (by likeness: the middle of the map).
+  const heroP = (doorPhoto && list.find((p) => p.id === doorPhoto)) || null;
   doorPhoto = null;
   const items = list.map((p) => {
     const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)];
     const el = h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p),
       onclick: () => openViewer(p.id) });
     names.append(h("li", {}, el));
-    const r = ratio(p), base = p === heroP ? 360 : p.featured ? 300 : 200;
-    // Spread in depth: the picks hang near, the rest recede through the fog.
-    const z = p.featured ? -R * (0.3 + rnd(p, 3) * 0.35) : (rnd(p, 3) - 0.35) * 1.7 * R;
+    const r = ratio(p), base = p === heroP ? 360 : 220;
+    // Spread in depth: some hang near, the rest recede through the fog.
+    const z = (rnd(p, 3) - 0.35) * 1.7 * R;
     return { el, p, w: r >= 1 ? base : base * r, h: r >= 1 ? base / r : base, x: (ux - 0.5) * 2 * R, y: (uy - 0.5) * 1.1 * R, z,
       sx: 0, sy: 0, depth: 0, s: 0, small: null, big: null, rest: 0 };
   });
@@ -529,7 +575,7 @@ function renderDrift() {
   for (const it of items) { it.x -= mx; it.y -= my; it.z -= mz; spread = Math.max(spread, Math.hypot(it.x, it.y, it.z)); }
   const hero = items.find((it) => it.p === heroP) || null;
   if (hero) { hero.x = 0; hero.y = 0; hero.z = Math.min(...items.map((it) => it.z)) - R * 0.12; }
-  const cover = hero || items.find((it) => it.p.featured) || items[0];
+  const cover = hero || items[0];
   // Face the hero (straight ahead: it sits on the room's axis).
   const theta0 = cover ? -Math.atan2(cover.x, -cover.z) : 0.2, phi0 = -0.06;
   let restD = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400));
@@ -557,6 +603,8 @@ function renderDrift() {
   };
   size();
 
+  // Up to this many, every frame is seen whole: none tucked, none off the stage.
+  const SMALL = 24;
   // At rest nothing hides anything: frames are pushed apart on screen, for the
   // pose the room arrives at, and the push is carried back into the room.
   function relax() {
@@ -566,7 +614,7 @@ function renderDrift() {
       const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
       const s = F / Math.max(120, z2 + restD);
       const turn = Math.cos((x1 / R) * 0.28);
-      return { it, s, x: x1 * s, y: y1 * s, ox: x1 * s, oy: y1 * s, hw: (it.w * s * turn) / 2, hh: (it.h * s) / 2, m: it === hero ? 0.001 : it.p.featured ? 0.3 : 1 };
+      return { it, s, x: x1 * s, y: y1 * s, ox: x1 * s, oy: y1 * s, hw: (it.w * s * turn) / 2, hh: (it.h * s) / 2, m: it === hero ? 0.001 : 1 };
     });
     const gap = Math.max(8, Math.min(14, W / 70));
     for (let k = 0; k < 140; k++) {
@@ -576,8 +624,9 @@ function renderDrift() {
         for (let j = i + 1; j < P.length; j++) {
           const b = P[j];
           const dx = b.x - a.x, dy = b.y - a.y;
-          // Frames at very different depths may tuck a little behind one another, which keeps the room deep.
-          const g = Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
+          // Frames at very different depths may tuck a little behind one another, which keeps
+          // the room deep; never in a small set, where every frame must be seen whole.
+          const g = P.length > SMALL && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
           const ox = a.hw + b.hw + g - Math.abs(dx), oy = a.hh + b.hh + g - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
           worst = Math.max(worst, Math.min(ox, oy));
@@ -596,11 +645,11 @@ function renderDrift() {
     // Recentre on screen (on the hero, so it stays in the middle), then move
     // each frame in the room by its screen push.
     // A handful is centred on its own extent, so it can fill the stage both ways.
-    const hq = (P.length > 12 || (fromDoor && !renderDrift.done)) && hero && P.find((q) => q.it === hero);
+    const hq = (P.length > SMALL || (fromDoor && !renderDrift.done)) && hero && P.find((q) => q.it === hero);
     const ext = (k, r) => [Math.min(...P.map((q) => q[k] - q[r])), Math.max(...P.map((q) => q[k] + q[r]))];
     const [xa, xb] = ext("x", "hw"), [ya, yb] = ext("y", "hh");
-    const cx = hq ? hq.x : P.length <= 12 ? (xa + xb) / 2 : P.reduce((s, q) => s + q.x, 0) / P.length;
-    const cy = hq ? hq.y : P.length <= 12 ? (ya + yb) / 2 : P.reduce((s, q) => s + q.y, 0) / P.length;
+    const cx = hq ? hq.x : P.length <= SMALL ? (xa + xb) / 2 : P.reduce((s, q) => s + q.x, 0) / P.length;
+    const cy = hq ? hq.y : P.length <= SMALL ? (ya + yb) / 2 : P.reduce((s, q) => s + q.y, 0) / P.length;
     for (const q of P) {
       q.x -= cx; q.y -= cy;
       const dx1 = (q.x - q.ox) / q.s, dy1 = (q.y - q.oy) / q.s;
@@ -612,9 +661,10 @@ function renderDrift() {
     }
   }
   relax();
-  // A handful of photographs fills the room instead of floating small in the
-  // middle of it: the rest pose comes closer until they span the stage (twice, as
-  // a closer eye changes the perspective the frames were spread for).
+  // A small set fills the stage exactly: a handful comes closer instead of floating
+  // small in the middle, and a couple of dozen steps back until none is off the
+  // edge (twice, as the distance changes the perspective the frames were spread
+  // for). A large room only ever comes closer; it is explored by turning.
   function extent(D) {
     const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
     let ex = 0, ey = 0;
@@ -629,14 +679,15 @@ function renderDrift() {
     return Math.max(ex, ey);
   }
   for (let pass = 0; pass < 2; pass++) {
-    if (extent(restD) >= 1) break;
-    let lo = restD * 0.25, hi = restD;
+    const e = extent(restD);
+    if (e >= 1 && (n > SMALL || e < 1.02)) break;
+    let lo = e > 1 ? restD : restD * 0.25, hi = e > 1 ? restD * 3 : restD;
     for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (extent(mid) > 1) lo = mid; else hi = mid; }
-    if (hi >= restD * 0.98) break;
+    if (Math.abs(hi - restD) < restD * 0.02) break;
     restD = hi; camD = target = restD;
     relax();
   }
-  const NEAR = Math.min(R * 0.55, restD * 0.6);
+  const NEAR = Math.min(R * 0.55, restD * 0.6), FAR = Math.max(R * 3.4, restD * 1.6);
 
   // Through the door you arrive with the door's photograph filling the view
   // (a match cut), and the room opens out around it. Otherwise the room
@@ -650,7 +701,7 @@ function renderDrift() {
     } else camD = target = restD * 2.8;
   }
   renderDrift.done = true;
-  const byNear = items.slice().sort((a, b) => ((b === hero) - (a === hero)) || (b.p.featured - a.p.featured) || (a.rest - b.rest));
+  const byNear = items.slice().sort((a, b) => ((b === hero) - (a === hero)) || (a.rest - b.rest));
   // The hero's small file first (the hallway has it already), then the larger one over it.
   if (hero) { hero.small = picture(hero.p, "s", door); hero.big = picture(hero.p, "m"); bigCount++; }
   byNear.slice(0, 40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
@@ -820,7 +871,7 @@ function renderDrift() {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
     if (touches.size === 2 && pinch0) {
       const [a, b] = [...touches.values()];
-      target = Math.max(NEAR, Math.min(R * 3.4, target0 * (pinch0 / Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))));
+      target = Math.max(NEAR, Math.min(FAR, target0 * (pinch0 / Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))));
       moved = 99; wake(); return;
     }
     if (!dragging) {
@@ -855,7 +906,7 @@ function renderDrift() {
   field.addEventListener("pointerleave", () => { field.classList.remove("is-over"); if (hover) { hover = null; wake(); } });
   field.addEventListener("wheel", (e) => {
     e.preventDefault();
-    target = Math.max(NEAR, Math.min(R * 3.4, target * Math.exp(e.deltaY * 0.0012)));
+    target = Math.max(NEAR, Math.min(FAR, target * Math.exp(e.deltaY * 0.0012)));
     wake();
   }, { passive: false });
   // Keyboard: one tab stop; arrows move to the nearest frame in that direction.
@@ -881,12 +932,14 @@ function renderDrift() {
   field.addEventListener("blur", () => focusItem(null));
   // After the viewer: face the last photograph seen there.
   field._restore = (id) => { const it = find(id); if (!it) return; driftLast = id; driftRestore = id; focusItem(it); };
+  // Where the frames are drawn (page coordinates, far to near), for tests; read-only.
+  field._frames = () => { const r = canvas.getBoundingClientRect(); return order.filter((it) => it.s).map((it) => { const w = it.w * it.s * it.turn, hh = it.h * it.s; return { id: it.p.id, x: r.left + it.sx - w / 2, y: r.top + it.sy - hh / 2, w, h: hh }; }); };
   field.addEventListener("keydown", (e) => {
     if (e.target !== field) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key === "Enter" && focused) { e.preventDefault(); openViewer(focused.p.id); return; }
     if (e.key === "+" || e.key === "=") { target = Math.max(NEAR, target * 0.8); wake(); return; }
-    if (e.key === "-") { target = Math.min(R * 3.4, target * 1.25); wake(); return; }
+    if (e.key === "-") { target = Math.min(FAR, target * 1.25); wake(); return; }
     const d = dirs[e.key];
     if (!d) return;
     e.preventDefault();
@@ -919,32 +972,20 @@ function renderDrift() {
 
 // ---------- view: index (a light table) ----------
 // Slides in justified rows: every slide in a row shares one height, and its
-// date sits right under it. The picks carry a numbered tab.
+// date sits right under it.
 function renderIndex() {
   const table = h("div", { class: "lighttable" });
   const grid = h("ol", { class: "index" });
   table.append(grid);
   stage.append(table);
-  // The picks get their tabs and rule only when they make at least a whole row:
-  // one pick alone on its row would read as the only result.
-  let block = state.sort === "picks" && rank.size > 0;
-  if (block && (activeCount() || state.q) && rank.size < list.length) {
-    const cs = getComputedStyle(grid);
-    const row = parseFloat(cs.getPropertyValue("--row")) || 210, gap = parseFloat(cs.columnGap) || 0;
-    const width = list.filter((p) => rank.has(p.id)).reduce((s, p) => s + ratio(p) * row + gap, -gap);
-    block = width >= grid.clientWidth - 2 * (parseFloat(cs.paddingLeft) || 0);
-  }
-  const lastFeat = block ? Math.max(0, ...rank.values()) : 0;
   let shown = 0;
   const more = () => {
     for (const p of list.slice(shown, shown + 96)) {
-      const r = ratio(p), k = block ? rank.get(p.id) : 0;
+      const r = ratio(p);
       grid.append(h("li", { style: `flex:${r.toFixed(3)} 1 calc(${r.toFixed(3)} * var(--row));--ar:${r.toFixed(3)}` },
-        h("button", { type: "button", class: k ? "mount is-featured" : "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
-          h("span", { class: "slide" }, img(p), k ? h("span", { class: "tab", "aria-hidden": "true", text: String(p.seq ?? k).padStart(2, "0") }) : null),
-          // The date, not the camera's file name; that lives in the viewer's "frame" row.
+        h("button", { type: "button", class: "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
+          h("span", { class: "slide" }, img(p)),
           h("span", { class: "mount-label", "aria-hidden": "true", text: isFilm(p) ? "film" : shortDate(p) || label(p) }))));
-      if (k && k === lastFeat && list.length > lastFeat) grid.append(h("li", { class: "rule", "aria-hidden": "true" }));
     }
     shown = Math.min(list.length, shown + 96);
     sentinel.hidden = shown >= list.length;
@@ -958,13 +999,17 @@ function renderIndex() {
 }
 
 // ---------- view: colour ----------
-// A filter wheel, like the colour head of an enlarger: opaque gels round a hub.
-// The photographs sit on the wheel by colour (round) and lightness (dark inside,
-// light outside); a dozen black-and-white ones fill the hub. Turn the wheel, or
-// tap a gel, to bring a colour into the gate: that colour's photographs come out
-// on the strip beside it, dark to light. Turning the wheel is the colour filter,
-// so the rail and the other views follow it. Tapping a photograph opens it.
+// A filter wheel, like the colour head of an enlarger: a ring of gels round a
+// plate. The photographs sit on the plate by colour (round) and lightness (dark
+// inside, light outside); a dozen black-and-white ones fill the hub. Every hue
+// has the same share of the ring (a gel, not a pie chart); how many photographs
+// it holds is a row of ticks on the steel inside it, like the ruler of the K dial.
+// Turn the ring, or tap a gel, to bring a colour into the gate: that colour's
+// photographs come out on the strip beside it, dark to light. Turning the wheel
+// is the colour filter, so the rail and the other views follow it. Tapping a
+// photograph opens it. The colours and the lightness are measured from the pixels.
 const GELS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"];
+// Where each family sits in the manifest's hue (for ordering frames within a gel).
 const GEL_HUE = { red: 0, orange: 30, yellow: 55, green: 120, cyan: 185, blue: 225, purple: 275, pink: 320 };
 const NEUTRALS = [BW, "grey", "black", "white"];
 function gelOf(p) {
@@ -975,45 +1020,43 @@ function gelOf(p) {
   return u < 15 || u >= 345 ? "red" : u < 45 ? "orange" : u < 70 ? "yellow" : u < 160 ? "green" : u < 200 ? "cyan" : u < 255 ? "blue" : u < 295 ? "purple" : "pink";
 }
 const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
-const lightness = (p) => p.light ?? 0.3;
 const HUB_MAX = 12;
 // Phones and tablets held upright: the wheel spans the screen, gate at the bottom.
 const mqUpright = window.matchMedia("(max-width: 900px) and (min-height: 501px)");
+// Phones on their side: the wheel takes the full height, the strip the rest of the width.
+const mqShort = window.matchMedia("(max-width: 900px) and (max-height: 500px)");
 function renderSpectrum() {
   const box = h("div", { class: "dial-box" });
   const canvas = h("canvas", { class: "dial-canvas", "aria-hidden": "true" });
   const dial = h("div", { class: "dial", tabindex: "0", role: "slider", "aria-label": "Colour wheel" }, canvas);
-  box.append(dial);
+  // The plate (the photographs and the hub) lets a finger scroll the view up and
+  // down; only the ring turns the wheel. A tap on the plate still opens a photograph.
+  // It sits beside the dial, not in it: touch-action is the intersection with every
+  // ancestor, and the dial's own is none.
+  const inner = h("div", { class: "dial-inner", "aria-hidden": "true" });
+  box.append(dial, inner);
   const strip = h("div", { class: "hue-strip" });
   const wrap = h("div", { class: "spectrum" }, box, strip);
   stage.append(wrap);
   const ctx = canvas.getContext("2d");
   const pool = listSkipping("colour");
 
-  // The wheel's gels: each as wide as its share of the archive (never too thin to
-  // tap), counted over every photograph so the wheel keeps its shape under filters.
+  // The gels: every hue the same share of the ring. Counted over every photograph,
+  // so the wheel keeps its shape under filters.
   const total = new Map(GELS.map((g) => [g, 0]));
   let hubAll = 0;
   for (const p of all) { const g = gelOf(p); if (g === BW) hubAll++; else total.set(g, total.get(g) + 1); }
   const present = GELS.filter((g) => total.get(g) > 0);
-  const wts = present.map((g) => Math.pow(total.get(g), 0.75));
-  let spans = wts.map(() => 360 / Math.max(1, present.length));
-  const MIN = Math.min(18, 360 / Math.max(1, present.length));
-  for (let k = 0; k < 6 && present.length; k++) {
-    const small = spans.map((s) => k > 0 && s <= MIN + 0.001);
-    const fixed = small.filter(Boolean).length * MIN;
-    const rest = wts.reduce((s, w, i) => s + (small[i] ? 0 : w), 0) || 1;
-    spans = wts.map((w, i) => (small[i] ? MIN : Math.max(MIN, ((360 - fixed) * w) / rest)));
-  }
-  { const sum = spans.reduce((a, b) => a + b, 0) || 1; spans = spans.map((s) => (s * 360) / sum); }
-  let at = -spans[0] / 2;
-  const sectors = present.map((g, i) => { const s = { g, a0: at, a1: at + spans[i], mid: at + spans[i] / 2, n: 0 }; at += spans[i]; return s; });
+  const span0 = 360 / Math.max(1, present.length);
+  const sectors = present.map((g, i) => ({ g, a0: i * span0 - span0 / 2, a1: i * span0 + span0 / 2, mid: i * span0, n: 0 }));
   const neutralFams = NEUTRALS.filter((f) => all.some((p) => family(p) === f || (f === BW && gelOf(p) === BW)));
   // Each colour's photographs, dark to light: the strip's order and the viewer's.
   const setOf = new Map([BW, ...GELS].map((g) => [g, pool.filter((p) => gelOf(p) === g).sort((a, b) => lightness(a) - lightness(b))]));
 
-  // Where each photograph sits, in fractions of the wheel's radius.
-  const HUB = 0.37, BAND0 = 0.43, BAND1 = 0.79, GEL0 = 0.82, GEL1 = 0.97;
+  // Where each photograph sits, in fractions of the wheel's radius. The ring's
+  // inner edge (GEL0) follows its width in pixels: 18 on a desktop, 14 on a phone.
+  const HUB = 0.37, BAND0 = 0.43, BAND1 = 0.79, GEL1 = 0.97;
+  let GEL0 = 0.89;
   const tiles = [];
   for (const s of sectors) {
     const ps = setOf.get(s.g);
@@ -1109,28 +1152,50 @@ function renderSpectrum() {
   let W = 1, H = 1, dpr = 1, cx = 0, cy = 0, R = 1, N = 90;
   let rho = 0, target = 0, raf = 0, last = performance.now();
   let hover = null;
-  let steel = "", steelHi = "", voidC = "", light = "", ink2 = "";
+  let steel = "", steelHi = "", voidC = "", light = "", exposure = 1;
+  // The ring takes the room's exposure (it dims and brightens with the dial like
+  // the rest of the chrome); its hues never shift. Photographs ignore it.
+  const gelCol = new Map();
+  const gel = (g, lit) => {
+    const k = `${g}|${lit ? 1 : 0}`;
+    let c = gelCol.get(k);
+    if (!c) {
+      const f = Math.max(0.7, Math.min(1.2, Math.sqrt(exposure)));
+      c = rgbCss(oklch((lit ? 0.68 : 0.62) * f, lit ? 0.16 : 0.1, OK_HUE[g]));
+      gelCol.set(k, c);
+    }
+    return c;
+  };
   const readColours = () => {
     const cs = getComputedStyle(document.documentElement);
     const rgb = (n) => `rgb(${cs.getPropertyValue(n).trim().split(/\s+/).join(",")})`;
-    steel = rgb("--steel2-rgb"); steelHi = rgb("--steel-hi-rgb"); voidC = rgb("--void-rgb"); light = rgb("--light-rgb"); ink2 = rgb("--ink2-rgb");
+    steel = rgb("--steel2-rgb"); steelHi = rgb("--steel-hi-rgb"); voidC = rgb("--void-rgb"); light = rgb("--light-rgb");
+    const ex = parseFloat(cs.getPropertyValue("--exposure"));
+    exposure = Number.isFinite(ex) && ex > 0 ? ex : 1;
+    gelCol.clear();
   };
   readColours();
   const toGate = (g, from = rho) => { const s = sectors.find((x) => x.g === g); return s ? from + wrap180(N - s.mid - from) : from; };
   const sectorAt = (screenDeg) => { const a = wrap180(screenDeg - rho); return sectors.find((s) => wrap180(a - s.a0) >= 0 && wrap180(a - s.a0) < s.a1 - s.a0) || null; };
   // Upright phones: the wheel runs gutter to gutter, its gate at the bottom over
-  // the strip; the strip takes the height that is left (the view scrolls if a short
-  // phone leaves too little). Elsewhere: the wheel fills its box, gate to the right.
-  const MARK = 20;
+  // the strip, and the view scrolls down through the strip. On a short phone the
+  // wheel gives up a little height so the strip's first row always peeks under the
+  // gate. Phones on their side: a square box the full height, the strip beside it.
+  // Elsewhere: the wheel fills its box, gate to the right.
+  const MARK = 20, PEEK = 44;
   function layout() {
     const upright = mqUpright.matches;
     if (upright) {
       const g = parseFloat(getComputedStyle(box).marginLeft) || 16;
-      // Phones: always the full width. Tablets: no taller than leaves the strip a good share.
       const full = wrap.clientWidth - 2 * g;
-      const d = Math.min(full, Math.max(Math.min(full, 420), wrap.clientHeight * 0.74 - MARK));
+      let d = Math.min(full, Math.max(Math.min(full, 420), wrap.clientHeight * 0.74 - MARK));
+      d = Math.max(Math.min(260, full), Math.min(d, wrap.clientHeight - MARK - 4 - PEEK));
       box.style.height = `${Math.round(d + MARK + 4)}px`;
-    } else box.style.height = "";
+      box.style.width = "";
+    } else {
+      box.style.height = "";
+      box.style.width = mqShort.matches ? `${Math.round(box.clientHeight + 36)}px` : "";
+    }
     return upright;
   }
   function size() {
@@ -1142,20 +1207,23 @@ function renderSpectrum() {
     N = upright ? 180 : 90;
     if (upright) { R = Math.max(40, Math.min(W / 2 - 1, (H - MARK - 4) / 2)); cx = W / 2; cy = R + 2; }
     else { R = Math.max(40, Math.min(W, H) / 2 - 18); cx = W / 2; cy = H / 2; }
+    GEL0 = GEL1 - (mqPhone.matches ? 14 : 18) / R;
+    const pr = R * (BAND1 + 0.03);
+    inner.style.cssText = `left:${(cx - pr).toFixed(1)}px;top:${(cy - pr).toFixed(1)}px;width:${(2 * pr).toFixed(1)}px;height:${(2 * pr).toFixed(1)}px`;
     if (was !== N) { const g = lastGel(); if (g) rho = target = toGate(g); }
     fitStrip();
     draw();
   }
-  // A phone's strip: one row of large frames with a colour chosen (two if it is tall);
-  // the colour cards with none.
+  // Beside the wheel (desktop, phones on their side): tiles sized to how many there
+  // are, two across for a handful, three for up to nine, then as many as fit, and
+  // never smaller than the colour cards they came out of. Phones upright: CSS, three across.
   function fitStrip() {
-    const sh = strip.clientHeight;
-    if (N === 180 && sh) {
-      const rows = chosen().length && sh >= 300 ? 2 : 1;
-      const tile = Math.floor((sh - 22 - rows * 12) / rows);
-      strip.style.setProperty("--rows", String(rows));
-      strip.style.setProperty("--tile", `${Math.max(72, Math.min(220, tile))}px`);
-    } else { strip.style.removeProperty("--rows"); strip.style.removeProperty("--tile"); }
+    if (N === 180) { strip.style.removeProperty("--cols"); return; }
+    const n = chosen().length ? list.length : 0;
+    const w = strip.clientWidth - 28;
+    const fit = Math.max(2, Math.floor((w + 8) / (148 + 8)));
+    const byN = n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    strip.style.setProperty("--cols", String(Math.min(byN, fit)));
   }
   // The hub is the axle: its dozen frames stay upright and still while the ring turns.
   const pos = (t) => {
@@ -1165,6 +1233,10 @@ function renderSpectrum() {
   const arc = (r0, r1, a0, a1) => {
     const s = ((a0 - 90) * Math.PI) / 180, e = ((a1 - 90) * Math.PI) / 180;
     ctx.beginPath(); ctx.arc(cx, cy, r1, s, e); ctx.arc(cx, cy, r0, e, s, true); ctx.closePath();
+  };
+  const radial = (a, r0, r1) => {
+    const t = (a * Math.PI) / 180, sn = Math.sin(t), cs = -Math.cos(t);
+    ctx.moveTo(cx + r0 * sn, cy + r0 * cs); ctx.lineTo(cx + r1 * sn, cy + r1 * cs);
   };
   // A frame is never tinted: a dimmed one is darkened with neutral black, not washed with the room.
   function drawTile(t, x, y, d, dim, big) {
@@ -1184,33 +1256,46 @@ function renderSpectrum() {
     const preview = rotating ? sectorAt(N)?.g : null;
     const lit = (g) => (preview ? g === preview : on.has(g));
     const dimGels = any || !!preview;
-    // The housing: a steel disc, then the gels, opaque, lit from behind.
+    // The housing: a steel disc.
     ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    // The gels: a thin ring of equal sectors, quiet at rest; the chosen one deepens and lights.
     for (const s of sectors) {
       arc(R * GEL0, R * GEL1, s.a0 + rho, s.a1 + rho);
-      ctx.fillStyle = FAMILY[s.g]; ctx.fill();
+      ctx.fillStyle = gel(s.g, lit(s.g)); ctx.fill();
       // An unlit gel goes dark (neutral black), it never turns see-through.
-      if (!s.n || (dimGels && !lit(s.g))) { ctx.fillStyle = `rgba(0,0,0,${!s.n ? 0.75 : 0.6})`; ctx.fill(); }
+      if (!s.n || (dimGels && !lit(s.g))) { ctx.fillStyle = `rgba(0,0,0,${!s.n ? 0.72 : 0.55})`; ctx.fill(); }
     }
-    // Backlight: brighter toward the middle of the ring, darker at its edges.
-    const g = ctx.createRadialGradient(cx, cy, R * GEL0, cx, cy, R * GEL1);
-    g.addColorStop(0, "rgba(0,0,0,0.32)"); g.addColorStop(0.45, "rgba(255,255,255,0.1)"); g.addColorStop(1, "rgba(0,0,0,0.38)");
-    ctx.fillStyle = g; arc(R * GEL0, R * GEL1, 0, 360); ctx.fill();
-    // Seams between the gels.
-    ctx.strokeStyle = steel; ctx.lineWidth = 2;
-    for (const s of sectors) {
-      const a = ((s.a0 + rho) * Math.PI) / 180;
-      ctx.beginPath(); ctx.moveTo(cx + R * GEL0 * Math.sin(a), cy - R * GEL0 * Math.cos(a)); ctx.lineTo(cx + R * GEL1 * Math.sin(a), cy - R * GEL1 * Math.cos(a)); ctx.stroke();
-    }
+    // Machined edges: fine steel lines round the ring, and 1px steel between the gels.
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = steelHi;
+    ctx.beginPath(); ctx.arc(cx, cy, R * GEL1 + 0.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = steel;
+    ctx.beginPath();
+    for (const s of sectors) radial(s.a0 + rho, R * GEL0, R * GEL1 + 1);
+    ctx.stroke();
     // A chosen gel glows on the rim.
     for (const s of sectors) {
       if (!lit(s.g)) continue;
-      ctx.save(); ctx.shadowColor = FAMILY[s.g]; ctx.shadowBlur = 16;
-      arc(R * GEL1, R * 0.998, s.a0 + rho + 0.6, s.a1 + rho - 0.6); ctx.fillStyle = FAMILY[s.g]; ctx.fill(); ctx.restore();
+      ctx.save(); ctx.shadowColor = gel(s.g, true); ctx.shadowBlur = 10;
+      arc(R * GEL1 + 1, R * GEL1 + 3, s.a0 + rho + 0.8, s.a1 + rho - 0.8); ctx.fillStyle = gel(s.g, true); ctx.fill(); ctx.restore();
     }
-    // The plate the photographs sit on, and the hub.
+    // The steel collar inside the ring, the plate the photographs sit on, and the hub.
     ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, R * GEL0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = steelHi; ctx.beginPath(); ctx.arc(cx, cy, R * GEL0 - 0.5, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = voidC; ctx.beginPath(); ctx.arc(cx, cy, R * (BAND1 + 0.012), 0, Math.PI * 2); ctx.fill();
+    // How many photographs each colour holds: one tick each on the collar inside its
+    // gel, every fifth a little longer, like the ruler of the K dial. Lit with its gel.
+    const tr = R * GEL0 - 2, tl = Math.max(4, Math.min(8, R * 0.028));
+    for (const s of sectors) {
+      if (!s.n) continue;
+      const step = Math.min(3.2, ((s.a1 - s.a0) * 0.8) / s.n), first = s.mid - (step * (s.n - 1)) / 2;
+      ctx.strokeStyle = lit(s.g) ? light : steelHi;
+      ctx.globalAlpha = lit(s.g) ? 0.95 : dimGels ? 0.35 : 0.75;
+      ctx.beginPath();
+      for (let i = 0; i < s.n; i++) radial(first + i * step + rho, tr, tr - (i % 5 === 4 ? tl * 1.6 : tl));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = hub ? light : steelHi; ctx.beginPath(); ctx.arc(cx, cy, R * (HUB + 0.035), 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#181a1b"; ctx.beginPath(); ctx.arc(cx, cy, R * (HUB + 0.02), 0, Math.PI * 2); ctx.fill();
     ctx.imageSmoothingQuality = "high";
@@ -1256,7 +1341,9 @@ function renderSpectrum() {
       if (Math.abs(d) > 0.05) { rho += reduce.matches ? d : d * (1 - Math.exp(-dt * 9)); moving = true; } else rho = target;
     }
     if (coloursDirty) { coloursDirty = false; readColours(); }
-    if (artDirty && cards.length && !cardsDone && (!loading.size || now - cardPainted > 600)) { artDirty = false; cardPainted = now; paintCards(); }
+    // The cards are painted from the atlas: once early, at most once more while it
+    // loads, and once when it has settled (each paint swaps every card's picture).
+    if (artDirty && cards.length && !cardsDone && (!loading.size || (cardPaints < 2 && now - cardPainted > 900))) { artDirty = false; paintCards(); }
     draw();
     if (moving && !document.hidden) raf = requestAnimationFrame(tick);
   }
@@ -1282,16 +1369,16 @@ function renderSpectrum() {
     dial.setAttribute("aria-valuenow", String(i + 1));
     dial.setAttribute("aria-valuetext", c.length ? `${c.map(nameOf).join(", ")}, ${plural(list.length)}` : `every colour, ${plural(pool.length)}`);
   }
-  // The strip. With a colour chosen: its photographs, dark to light, each over a
-  // bar of its own grey (the lightness axis); a tap opens one. With none: a card
-  // per colour, four of its frames and how many there are; a tap chooses it.
-  let cards = [], cardUrls = [], cardsDone = false;
-  const paper = document.createElement("canvas");
+  // The strip. With a colour chosen: its photographs, dark to light; a tap opens
+  // one. With none: a card per colour, its gel and how many, over four of its
+  // frames; a tap chooses it.
+  let cards = [], cardUrls = [], cardsDone = false, cardPaints = 0, cardPainted = 0;
   // Painted offscreen, then each card gets a plain picture: a canvas in the page
   // would be a compositing layer of its own (nine more on a phone).
   function paintCards() {
     if (!cards.length || cardsDone) return;
     const settled = !loading.size;
+    cardPaints++; cardPainted = performance.now();
     for (const { g, art, el } of cards) {
       const ps = tiles.filter((t) => t.g === g).map((t) => t.p);
       const pick = ps.length <= 4 ? ps : [0, 1, 2, 3].map((i) => ps[Math.round((i * (ps.length - 1)) / 3)]);
@@ -1310,18 +1397,21 @@ function renderSpectrum() {
         if (!blob || !el.isConnected) return;
         const u = URL.createObjectURL(blob);
         cardUrls.push(u);
-        const old = el.dataset.u;
-        el.onload = () => { if (old) URL.revokeObjectURL(old); };
-        el.dataset.u = u; el.src = u;
+        // Never swap a picture that is still loading (that aborts it): the newest waits for it.
+        const put = (v) => { const old = el.dataset.u; el.dataset.u = v; el.src = v; if (old) el.addEventListener("load", () => URL.revokeObjectURL(old), { once: true }); };
+        if (el.dataset.u && !el.complete) {
+          if (el._next) URL.revokeObjectURL(el._next);
+          el._next = u;
+          if (!el._waiting) { el._waiting = true; el.addEventListener("load", () => { el._waiting = false; const v = el._next; el._next = null; if (v && el.isConnected) put(v); }, { once: true }); }
+        } else put(u);
       }, "image/webp", 0.9);
     }
     if (settled) cardsDone = true;
   }
-  let cardPainted = 0;
   function fill() {
     const c = chosen().length > 0;
     const gl = lastGel() || (hubOn() ? BW : null);
-    strip.style.setProperty("--gel", gl ? FAMILY[gl] : "transparent");
+    strip.style.setProperty("--gel", gl ? (gl === BW ? "#d9d9d9" : gel(gl, true)) : "transparent");
     strip.classList.toggle("is-chosen", c);
     strip.classList.toggle("is-cards", !c);
     cards = [];
@@ -1339,14 +1429,13 @@ function renderSpectrum() {
           h("span", { class: "hue-card-foot" }, h("span", { class: "hue-bar", style: `background:${FAMILY[g]}` }), h("span", { class: "hue-card-n", text: String(n) })))));
       }
       strip.replaceChildren(ol);
-      cardsDone = false; paintCards();
+      cardsDone = false; cardPaints = 0; paintCards();
     } else {
       const shown = list.slice().sort((a, b) => lightness(a) - lightness(b));
       const ol = h("ol", { class: "hue-tiles", role: "group", "aria-label": `${chosen().map(nameOf).join(", ")}, dark to light` });
       for (const p of shown) {
-        const bar = `hsl(0 0% ${Math.round(Math.min(1, lightness(p) / 0.72) * 92 + 4)}%)`;
         ol.append(h("li", {}, h("button", { type: "button", class: "hue-tile", "data-id": p.id, "aria-label": ariaName(p),
-          onclick: () => openViewer(p.id, { set: shown }) }, img(p), h("span", { class: "hue-bar", style: `background:${bar}` }))));
+          onclick: () => openViewer(p.id, { set: shown }) }, img(p))));
       }
       if (!shown.length) ol.append(h("li", { class: "hue-none" }, h("p", { text: "nothing matches" })));
       strip.replaceChildren(ol);
@@ -1356,20 +1445,22 @@ function renderSpectrum() {
     if (btns.length) rove(strip.firstChild, btns, (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
   }
   // On a phone the strip comes out of the gate: with a colour chosen, the view
-  // scrolls just far enough to show it whole; with none, it goes back to the wheel.
+  // scrolls down until the strip's top sits just under the gate's mark; with none,
+  // it goes back to the wheel.
   let shownFor = null;
   function reveal() {
     const key = chosen().join();
     if (key === shownFor || N !== 180) { shownFor = key; return; }
     shownFor = key;
-    const want = key ? Math.max(0, strip.offsetTop + strip.offsetHeight - wrap.clientHeight + 8) : 0;
+    const max = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+    const want = key ? Math.max(0, Math.min(max, strip.offsetTop - MARK - 14)) : 0;
     if (Math.abs(wrap.scrollTop - want) > 2) wrap.scrollTo({ top: want, behavior: reduce.matches ? "auto" : "smooth" });
   }
   function refresh() {
     const g = lastGel();
     if (g) target = toGate(g);
     if (reduce.matches) rho = target;
-    describe(); fitStrip(); fill(); kick(); reveal();
+    describe(); fill(); fitStrip(); kick(); reveal();
   }
 
   // ---------- touch, mouse, keys ----------
@@ -1384,29 +1475,33 @@ function renderSpectrum() {
     }
     return best;
   }
-  let a0 = 0, x0 = 0, y0 = 0, moved = 0, vel = 0, tPrev = 0, pid = null;
-  dial.addEventListener("pointerdown", (e) => {
+  const setOver = (v) => { dial.classList.toggle("is-over", v); inner.classList.toggle("is-over", v); };
+  let a0 = 0, x0 = 0, y0 = 0, moved = 0, vel = 0, tPrev = 0, pid = null, tapOnly = false;
+  function down(e, onPlate) {
     if (e.button > 0 || pid != null) return;
     pid = e.pointerId; dragging = true; rotating = false; moved = 0; vel = 0;
+    // On the plate a finger only taps (or scrolls the view); a mouse may turn the wheel from anywhere.
+    tapOnly = onPlate && e.pointerType !== "mouse";
     a0 = angleAt(e); x0 = e.clientX; y0 = e.clientY; tPrev = e.timeStamp;
-  });
-  dial.addEventListener("pointermove", (e) => {
+  }
+  function move(e) {
     if (!dragging || e.pointerId !== pid) {
       if (e.pointerType !== "mouse" || dragging) return;
       const t = radiusAt(e) < BAND1 + 0.02 ? hitTile(e) : null;
-      dial.classList.toggle("is-over", !!t || radiusAt(e) <= 1);
+      setOver(!!t || radiusAt(e) <= 1);
       if (t !== hover) { hover = t; kick(); }
       return;
     }
     moved = Math.max(moved, Math.hypot(e.clientX - x0, e.clientY - y0));
-    if (moved > 8 && !rotating) { rotating = true; dial.setPointerCapture(e.pointerId); dial.classList.add("is-turning"); hover = null; a0 = angleAt(e); }
+    if (tapOnly) return;
+    if (moved > 8 && !rotating) { rotating = true; e.currentTarget.setPointerCapture(e.pointerId); dial.classList.add("is-turning"); hover = null; a0 = angleAt(e); }
     if (!rotating) return;
     if (radiusAt(e) < 0.12) return;
     const a = angleAt(e), d = wrap180(a - a0), dt = Math.max(1, e.timeStamp - tPrev);
     rho += d; target = rho; a0 = a; tPrev = e.timeStamp;
     vel = vel * 0.6 + (d / dt) * 1000 * 0.4;
     draw();
-  });
+  }
   const end = (e) => {
     if (e.pointerId !== pid) return;
     pid = null; dragging = false;
@@ -1420,11 +1515,13 @@ function renderSpectrum() {
       kick();
       return;
     }
-    if (e.type !== "pointerup") return;
-    // A tap: a gel or the hub chooses it (again puts it back); a photograph opens,
-    // and the wheel stays where it is under the finger.
+    // A scroll (the browser took the finger) or a drag on the plate is not a tap.
+    if (e.type !== "pointerup" || moved > 10) return;
+    // A tap: a gel, or the hub's rim, chooses it (again puts it back); a photograph
+    // opens, and the wheel stays where it is under the finger.
     const r = radiusAt(e);
     if (r > BAND1 + 0.02 && r <= 1.1) { const s = sectorAt(angleAt(e)); if (s && s.n) choose(s.g, true); return; }
+    if (hubAll && r >= HUB - 0.03 && r <= HUB + 0.05 && !hitTile(e, 0)) { choose(BW, true); return; }
     const t = hitTile(e, e.pointerType === "mouse" ? 0 : 4);
     // Opened on the tap's click, not here: a viewer opened on pointerup would take
     // the click that follows a touch, on its backdrop, and close again.
@@ -1437,10 +1534,17 @@ function renderSpectrum() {
     const t = tapOpen; tapOpen = null;
     if (t) openViewer(t.p.id, { set: setOf.get(t.g) });
   }
-  dial.addEventListener("pointerup", end);
-  dial.addEventListener("pointercancel", end);
-  dial.addEventListener("click", () => { if (tapOpen) openTapped(); });
-  dial.addEventListener("pointerleave", () => { dial.classList.remove("is-over"); if (hover) { hover = null; kick(); } });
+  for (const [el, onPlate] of [[dial, false], [inner, true]]) {
+    el.addEventListener("pointerdown", (e) => down(e, onPlate));
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("click", () => { if (tapOpen) openTapped(); });
+    el.addEventListener("pointerleave", (e) => {
+      if (e.relatedTarget === dial || e.relatedTarget === inner || dial.contains(e.relatedTarget)) return;
+      setOver(false); if (hover) { hover = null; kick(); }
+    });
+  }
   dial.addEventListener("keydown", (e) => {
     const cur = stops.indexOf(hubOn() && !lastGel() ? BW : lastGel());
     let next = null;
@@ -1456,6 +1560,7 @@ function renderSpectrum() {
   });
   // Where the frames are drawn (page coordinates), for tests; read-only.
   dial._frames = () => { const r = canvas.getBoundingClientRect(); return tiles.map((t) => ({ id: t.p.id, g: t.g, x: r.left + t.x, y: r.top + t.y, d: t.d })); };
+  dial._geom = () => { const r = canvas.getBoundingClientRect(); return { cx: r.left + cx, cy: r.top + cy, R, GEL0, GEL1, BAND1, HUB, N, sectors: sectors.map((s) => ({ g: s.g, mid: s.mid + rho, n: s.n })) }; };
   const ro = new ResizeObserver(() => size());
   ro.observe(wrap); ro.observe(strip);
   // Fired continuously while the dial is dragged: read the colours once per frame, in tick.
@@ -1571,10 +1676,10 @@ function showPhoto(i) {
   const film = isFilm(p);
   const when = film ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
   // Under the photo: one line. In the details: each fact once, each one a way in.
-  $("#viewer-line").textContent = [p.title || p.place, when, p.time, p.camera && lc(p.camera)].filter(Boolean).join("  ·  ");
+  $("#viewer-line").textContent = [p.title, when, p.camera && lc(p.camera)].filter(Boolean).join("  ·  ");
   const title = $("#viewer-title");
   title.replaceChildren();
-  if (p.title || p.place) title.append(p.title || p.place);
+  if (p.title) title.append(p.title);
   else if (film) title.append(specLink("film", null, () => { state.sel.medium.clear(); state.sel.medium.add("film"); }), `, ${scanWords(p)}`);
   // The date in the heading is a link, named by its own text, so the heading reads as a title.
   else if (p._day) title.append(specLink(shortDate(p), null, () => { state.day = p._day; state.view = "index"; }), clock(p) ? `, ${clock(p)}` : "");
@@ -1585,14 +1690,13 @@ function showPhoto(i) {
   spec.replaceChildren();
   const row = (k, v) => v && spec.append(h("div", {}, h("dt", { text: k }), h("dd", {}, v)));
   const fam = family(p);
-  if ((p.title || p.place) && !film && p._day) row("date", specLink(`${shortDate(p)}${clock(p) ? `, ${clock(p)}` : ""}`, `Show photographs from ${spokenDay(p)}`, () => { state.day = p._day; state.view = "index"; }));
-  if (p.place && p.title) row("place", specLink(lc(p.place), `Show photographs from ${p.place}`, () => state.sel.place.add(lc(p.place))));
-  if (p.time && !film) row("light", specLink(lc(p.time), `Show ${lc(p.time)} photographs`, () => state.sel.light.add(lc(p.time))));
+  if (p.title && !film && p._day) row("date", specLink(`${shortDate(p)}${clock(p) ? `, ${clock(p)}` : ""}`, `Show photographs from ${spokenDay(p)}`, () => { state.day = p._day; state.view = "index"; }));
   if (fam) row("colour", specLink(fam, `Show ${fam === BW ? "black & white" : fam} photographs`, () => state.sel.colour.add(fam), h("span", { class: "spec-swatch", style: `background:${FAMILY[fam] || p.avg}` })));
+  // Each fact is measured (pixels or the file's capture data), and each is a way in.
+  if (KEYS.includes(p.key)) row("light", specLink(p.key, `Show ${p.key} photographs`, () => state.sel.light.add(p.key), toneIcon(p.key)));
   if (p.camera) row("camera", specLink(lc(p.camera), `Show ${cap(lc(p.camera))} photographs`, () => state.sel.camera.add(lc(p.camera))));
-  if (p.medium && !(film && !(p.title || p.place))) row("medium", specLink(lc(p.medium), `Show ${lc(p.medium)} photographs`, () => state.sel.medium.add(lc(p.medium))));
-  if (p.series) row("series", specLink(lc(p.series), `Show the series ${p.series}`, () => state.sel.series.add(lc(p.series))));
-  if (p.tags?.length) row("tags", h("span", { class: "spec-tags" }, ...p.tags.map((t) => specLink(lc(t), `Show photographs tagged ${t}`, () => state.sel.tag.add(lc(t))))));
+  if (p.medium && !(film && !p.title)) row("medium", specLink(lc(p.medium), `Show ${lc(p.medium)} photographs`, () => state.sel.medium.add(lc(p.medium))));
+  { const sh = lc(p.orientation); if (SHAPES[sh]) row("shape", specLink(SHAPE_WORDS[sh], `Show ${SHAPE_WORDS[sh]} photographs`, () => state.sel.shape.add(sh), icon(SHAPES[sh]))); }
   row("lens", p.lens); row("exposure", exposure(p));
   $("#viewer-palette").replaceChildren(...(p.palette || []).map((col) => h("span", { style: `background:${col}` })));
   const near = $("#viewer-near");
@@ -1842,7 +1946,7 @@ vStage.addEventListener("click", (e) => {
 // ---------- slideshow ----------
 // A projection room: the photograph uncropped and unmoved, the words and
 // controls in the dark band under it, and they fade away when left alone.
-// In "picks" it plays the twelve, then offers the rest.
+// It plays what is showing, in the order chosen (by likeness unless sorted otherwise).
 const amb = $("#ambient");
 const ambImgs = amb.querySelectorAll(".ambient-img");
 let ai = 0, layer = 0, timer = 0, paused = false, ambList = [], ambRest = [], idleT = 0;
@@ -1857,7 +1961,7 @@ function ambShow(i) {
   a.onload = () => { a.classList.add("on"); b.classList.remove("on"); };
   a.src = p.src.l; a.alt = altText(p); b.alt = "";
   const when = isFilm(p) ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
-  $("#ambient-meta").textContent = [p.title || p.place, when, p.time, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
+  $("#ambient-meta").textContent = [p.title, when, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
   const nx = ambList[ai + 1] || ambRest[0] || ambList[0];
   if (nx) new Image().src = nx.src.l;
   schedule();
@@ -1886,9 +1990,7 @@ function ambAwake() {
 ["pointermove", "pointerdown", "keydown"].forEach((t) => amb.addEventListener(t, ambAwake));
 function ambOpen() {
   if (!list.length) return;
-  const feat = state.sort === "picks" ? list.filter((p) => p.featured) : [];
-  if (feat.length && feat.length < list.length) { ambList = feat.slice(); ambRest = spaceBursts(list.filter((p) => !p.featured)); }
-  else { ambList = spaceBursts(list); ambRest = []; }
+  ambList = spaceBursts(list); ambRest = [];
   // The slideshow is a layer: Back (or an edge swipe on a phone) ends it, not the visit.
   pushState({ layer: "play" }, here());
   amb.hidden = false;
@@ -1971,7 +2073,7 @@ $("#clear-all").addEventListener("click", () => { clearAll(); $("#facets").query
 $("#route-here").addEventListener("click", (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
   e.preventDefault();
-  go(() => { state.q = ""; q.value = ""; state.month = null; state.day = null; state.sort = "picks"; for (const f of FACETS) state.sel[f.key].clear(); state.view = "drift"; });
+  go(() => { state.q = ""; q.value = ""; state.month = null; state.day = null; state.sort = DEFAULT_SORT; for (const f of FACETS) state.sel[f.key].clear(); state.view = "drift"; });
   window.scrollTo(0, 0);
 });
 // To the hallway ("sean duncan", "projects"): the lights go out here, and the
@@ -2102,6 +2204,7 @@ fetch("/photos/manifest.json", { cache: "no-cache" })
   .then((data) => {
     all = (data.photos || []).map(prepare);
     byId = new Map(all.map((p) => [p.id, p]));
+    prune();
     filmNo = new Map(all.filter(isFilm).sort((a, b) => String(a.frame || a.id).localeCompare(String(b.frame || b.id))).map((p, i) => [p.id, i + 1]));
     // A photograph in the address opens over the archive; Back returns to the archive.
     const photo = state.photo && byId.has(state.photo) ? state.photo : null;

@@ -347,6 +347,10 @@ button, input, select { font: inherit; color: inherit; }
 /* Touch: the glyph's column is the whole box tall, so the ruler is five
    44x50 targets; a drag that starts on one still drags. */
 @media (pointer: coarse) { .kelvin-preset { height: auto; bottom: -7px; } }
+/* The last glyph's button stops where the level's reset target starts (halfway
+   from the glyph to the bar), so a press on its right edge snaps to 7000K
+   instead of resetting the brightness. */
+.kelvin-preset:last-of-type { width: 33px; }
 
 /* Exposure level: a dark-to-light bar, the vertical twin of the white
    balance track (top is brighter). A tap on it, or on the readout, glides the
@@ -357,6 +361,7 @@ button, input, select { font: inherit; color: inherit; }
   position: absolute;
   inset: -7px -5px; /* the box's padding and half of each gap */
 }
+.kelvin-level::before { left: -7px; } /* meets the 7000K button's right edge */
 .kelvin-level-bar {
   position: absolute;
   left: 3px;

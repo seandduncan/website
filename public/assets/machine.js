@@ -57,7 +57,7 @@
     [2700, { bg: "#060b26", bg2: "#0f1a40", ink: "#e6eeff", ink2: "#a2b6dc", light: "#d6e4ff", exposure: 0.85 }],
     [3200, { bg: "#0a1822", bg2: "#132a37", ink: "#d8f1fb", ink2: "#8fbacd", light: "#9cdcf8", exposure: 1.0 }],
     [4000, { bg: "#0e1b21", bg2: "#16272e", ink: "#e8f4ec", ink2: "#a0b5b7", light: "#dcf5e4", exposure: 0.95 }],
-    [5600, { bg: "#1b130a", bg2: "#2e2111", ink: "#fbecd4", ink2: "#d0b38a", light: "#ffd690", exposure: 0.95 }],
+    [5600, { bg: "#1c1209", bg2: "#302010", ink: "#fdebd0", ink2: "#d8ad74", light: "#ffc980", exposure: 0.95 }],
     [7000, { bg: "#1a1209", bg2: "#34240d", ink: "#fff0c8", ink2: "#e2bd66", light: "#ffc54a", exposure: 1.0 }],
   ];
   const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -83,8 +83,11 @@
   // the midtones (grey 110) and the highlights (grey 235); the per-channel
   // gains between them follow the input's luminance. So at 2700 a dark wall is
   // deep ultramarine, a lit wall steel blue (about 215 degrees, under 55%
-  // saturation) and a lamp near-white blue; at 7000 the shadows are brown-black,
-  // the walls amber (#8c6a2a at EV 0) and the lamps sodium yellow (#ffc54a).
+  // saturation) and a lamp near-white blue; at 5600 tungsten: orange-amber walls
+  // (about 34 degrees, HSL saturation above 40%) under orange lamps; at 7000 the
+  // shadows are brown-black, the walls amber (#8c6a2a at EV 0) and the lamps
+  // sodium yellow (#ffc54a). The warm end's hue stays at 30-45 degrees at every
+  // band, so nothing it lights can read green.
   // FLOOR is what black lifts to (the film base), per white balance.
   const TONE_AT = [32, 110, 235];
   const TONES = [
@@ -92,8 +95,8 @@
     [2700, [[12, 18, 60], [68, 102, 146], [200, 214, 246], [2, 4, 14]]],
     [3200, [[8, 24, 36], [72, 108, 132], [205, 236, 250], [0, 6, 10]]],
     [4000, [[24, 32, 36], [95, 112, 123], [204, 238, 250], [0, 5, 7]]],
-    [4900, [[31, 32, 30], [109, 110, 106], [232, 235, 228], [2, 2, 2]]],
-    [5600, [[36, 26, 15], [140, 108, 68], [252, 224, 172], [5, 3, 0]]],
+    [4900, [[31, 31, 30], [110, 109, 106], [234, 233, 229], [2, 2, 2]]],
+    [5600, [[42, 26, 12], [158, 106, 50], [255, 202, 110], [6, 3, 0]]],
     [7000, [[34, 22, 8], [140, 106, 42], [240, 186, 72], [6, 3, 0]]],
   ];
   // Gains (output / input) of each band, normalised per band.
@@ -189,10 +192,16 @@
     return gainsAt(k, lum).slice();
   }
   const luma = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  // Out of range, a colour is scaled down whole rather than clipped per
+  // channel: clipping red alone would push the warm end's ambers toward green.
+  const fit = (o) => {
+    const top = Math.max(o[0], o[1], o[2]);
+    return (top > 255 ? o.map((v) => (v * 255) / top) : o).map(byte);
+  };
   // Pass a neutral scene colour through the camera: lights and emitters.
   function shoot(c, k = shown) {
     const g = gainsAt(k, luma(c)), fl = bandsAt(k)[3];
-    return c.map((v, j) => byte(v * g[j] + fl[j] * (1 - v / 255)));
+    return fit(c.map((v, j) => v * g[j] + fl[j] * (1 - v / 255)));
   }
   // Diffuse surfaces: the same split-toning camera. split (0-1, default 1)
   // gates the shadows' own tone (0: they take the midtone cast); lift
@@ -200,7 +209,7 @@
   function surface(c, k = shown, { split = 1, lift } = {}) {
     const lum = luma(c);
     const g = gainsAt(k, lum, split), fl = lift || bandsAt(k)[3];
-    return c.map((v, j) => byte(v * g[j] + fl[j] * (1 - lum)));
+    return fit(c.map((v, j) => v * g[j] + fl[j] * (1 - lum)));
   }
 
   // Painted steel, glass and ink, written as CSS variables so every sign
@@ -549,14 +558,19 @@
       cancelAnimationFrame(evAnim);
       held = true;
       el.classList.add("is-pointer");
-      const preset = e.target.closest?.(".kelvin-preset");
+      // What is under the exact point, not the (touch-adjusted) target: the
+      // glyph buttons and the level abut, and a finger on a boundary must get
+      // the one it is on.
+      let at = document.elementFromPoint(e.clientX, e.clientY);
+      if (!at || !el.contains(at)) at = e.target;
+      const preset = at.closest?.(".kelvin-preset");
       drag = {
         id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY,
         p0: posOf(current), ev0: ev, k0: current, evStart: ev,
         axis: "", lockX: e.clientX, lockY: e.clientY,
         preset: preset ? Number(preset.dataset.k) : null,
-        onTrack: !preset && e.target.closest?.(".kelvin-ruler") !== null,
-        toZero: !!e.target.closest?.(".kelvin-level, output"),
+        onTrack: !preset && at.closest?.(".kelvin-ruler") !== null,
+        toZero: !!at.closest?.(".kelvin-level, output"),
         detent: detentAt(posOf(current)), zero: Math.abs(ev) < 0.06,
       };
       try { el.setPointerCapture(e.pointerId); } catch (err) {}

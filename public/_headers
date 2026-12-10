@@ -3,14 +3,26 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
+# Photographs are named by a hash of the original file: a name never changes content
+# (re-encoding an image in place needs a new name).
 /photos/img/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Fetched by the corridor and the archive with cache: "no-cache" anyway.
 /photos/manifest.json
   Cache-Control: no-cache
 
+# Caching. Cloudflare's default for every static file is "public, max-age=0,
+# must-revalidate" with an ETag: the browser keeps a copy but asks (a cheap 304)
+# before each use. That is what the HTML (/, /photos/, /404.html, the app routes),
+# favicon.svg and cover.jpg get, so a release shows at once.
+#
+# /assets/* is only ever loaded from the HTML, by URLs that carry a version
+# (?v=..., added at release), so a copy can be kept for good: a new release
+# changes the URL. Ship this rule together with the versioned URLs: an
+# unversioned file kept under it would stay old until its URL changes.
 /assets/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=31536000, immutable
 
 # The projects' routes serve the home page (see _redirects): one canonical address for search engines.
 /krisha-mapper
