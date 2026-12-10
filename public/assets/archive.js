@@ -611,7 +611,8 @@ const doorCut = (() => {
       put(im, place(im));
       if (size === "m") { lay.append(im); lay.querySelectorAll(".door-cut-img").forEach((x) => x !== im && x.remove()); }
       else if (!lay.querySelector(".door-cut-img")) lay.append(im);
-      if (!cut.up) { cut.up = true; lay.classList.add("is-up"); lightsUp(); done(true); }
+      // It comes up out of the black over about d1, as the hallway went down into it.
+      if (!cut.up) { cut.up = true; lay.classList.add("is-up"); lay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" }); lightsUp(); done(true); }
     }, () => {});
   }
   // Not decoded in time: the lights come up anyway, and the room arrives without it.
@@ -657,6 +658,9 @@ const FOG_RGB = "12,12,12";
 const keepPics = new Map();
 const MOUNT = "rgb(14,14,14)";
 let driftOpened = false;
+// Whether the viewer or the slideshow covers the stage.
+const covered = () => !!(document.querySelector("#viewer")?.open || !document.querySelector("#ambient")?.hidden);
+const uncover = () => window.dispatchEvent(new Event("archive-uncover"));
 function renderDrift() {
   const field = h("div", { class: "drift", tabindex: "0", role: "group", "aria-label": "Photographs. Arrow keys move between them, Enter opens one" });
   const canvas = h("canvas", { class: "drift-canvas", "aria-hidden": "true" });
@@ -676,7 +680,12 @@ function renderDrift() {
     if (!im) {
       im = new Image();
       im.decoding = "async";
-      im.onload = () => { im.ok = true; im.okAt = now0(); im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
+      // Drawn only once decoded off the main thread: drawing a fresh one decodes it in the
+      // frame (forty at once on arrival was a half-second stall on a slow phone).
+      im.onload = () => {
+        const go = () => { if (!im.src) return; im.ok = true; im.okAt = now0(); im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
+        (im.decode ? im.decode() : Promise.resolve()).then(go, go);
+      };
       im.onerror = () => { im.bad = true; loaded++; };
       im.src = p.src[size];
       cache.set(key, im);
@@ -692,11 +701,12 @@ function renderDrift() {
 
   let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = now0(), idleSince = now0(), vx = 0;
   const FADE = 48;
-  let fadeTop = null, fadeBottom = null;
+  let fadeTop = null, fadeBottom = null, moved2x = false;
   const size = () => {
     W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
-    // The phone's own density (3x): at 2x the whole room was stretched half again and soft.
-    dpr = Math.min(3, window.devicePixelRatio || 1);
+    // The phone's own density (3x) at rest: at 2x the whole room was stretched half again
+    // and soft. While a finger moves it, 2x (2.25 times fewer pixels a frame on a slow phone).
+    dpr = Math.min(moved2x ? 2 : 3, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
     // The edges under the bars darken (neutral black, on the frames only), never thin out.
     fadeTop = ctx.createLinearGradient(0, 0, 0, FADE);
@@ -725,8 +735,10 @@ function renderDrift() {
       const v = view(q, o, D), s = F / Math.max(120, v.depth), turn = Math.cos((v.x1 / Rn) * 0.28);
       return { q, s, x: v.x1 * s, y: v.y1 * s, ox: v.x1 * s, oy: v.y1 * s, hw: (q.w * s * turn) / 2, hh: (q.h * s) / 2, m: q === hq0 ? 0.001 : 1 };
     });
-    // The nearest dozen never tuck behind anything: they are the photographs you see first.
-    const near = new Set(P.slice().sort((a, b) => b.s - a.s).slice(0, 12));
+    // The largest frames on (or at the edge of) the stage never tuck behind anything:
+    // they are the photographs you see first. Frames off to the sides don't count.
+    const onStage = (x) => Math.abs(x.x) < W / 2 + x.hw && Math.abs(x.y) < H / 2 + x.hh;
+    const near = new Set(P.filter(onStage).sort((a, b) => b.hw * b.hh - a.hw * a.hh).slice(0, 16));
     const gap = Math.max(8, Math.min(14, W / 70));
     const S = P.slice();
     const maxHw = Math.max(...P.map((x) => x.hw));
@@ -742,7 +754,9 @@ function renderDrift() {
           const dx = b.x - a.x, dy = b.y - a.y;
           // Frames at very different depths, far from the eye, may tuck a little behind
           // one another, which keeps the room deep; never in a small set.
-          const g = S.length > SMALL && !near.has(a) && !near.has(b) && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
+          // Two near frames keep a little more room, so the room's slow sway (parallax) never crosses them.
+          const g = S.length > SMALL && !near.has(a) && !near.has(b) && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2
+            : near.has(a) && near.has(b) && S.length > SMALL ? gap + 0.12 * Math.min(a.hw, b.hw, a.hh, b.hh) : gap;
           const ox = a.hw + b.hw + g - Math.abs(dx), oy = a.hh + b.hh + g - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
           worst = Math.max(worst, Math.min(ox, oy));
@@ -861,6 +875,10 @@ function renderDrift() {
         if (Math.abs(D2 - D) < D * 0.03) break;
         D = D2; relax(L, th, ph, D, Rn, hq, !!hq);
       }
+      // Once more at the final distance, so nothing near tucks after the last move closer;
+      // and if that brought a large frame in, step back and push apart again.
+      relax(L, th, ph, D, Rn, hq, !!hq);
+      for (let pass = 0; pass < 2 && nearest(L, th, ph, D, Rn) > nearFrac() * W * 1.15; pass++) { D = fit(); relax(L, th, ph, D, Rn, hq, !!hq); }
     }
     // A small set fills the stage exactly: a handful comes closer instead of floating
     // small in the middle, and a couple of dozen steps back until none is off the
@@ -993,7 +1011,8 @@ function renderDrift() {
     target = restD;
     if (door) {
       openAt = now0();
-      for (const it of items) if (it !== hero && it.t0 === Infinity) { it.t0 = openAt; it.born = true; }
+      // The room's other frames clear out of the fog over d2 as the door's photograph lands (no cut).
+      for (const it of items) if (it !== hero && it.t0 === Infinity) { it.t0 = openAt + (cut ? DUR[3] - DUR[2] : 0); it.dur = it.vdur = DUR[2]; it.born = false; }
     }
     byNear.slice(40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
     wake();
@@ -1123,6 +1142,9 @@ function renderDrift() {
   }
   function tick(now) {
     raf = 0;
+    // Under the viewer or the slideshow the room isn't seen: it stops drawing (on a 3x
+    // phone it cost every viewer frame double) and picks up where it was when uncovered.
+    if (covered()) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     let moving = false;
@@ -1136,6 +1158,8 @@ function renderDrift() {
     } else if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
     // Shadows out while a finger turns or pinches the room (or it coasts), back once it settles.
     const busy = (dragging && captured) || pinch0 > 0 || Math.abs(vx) > 0.002 || !arrived;
+    const hand = (dragging && captured) || pinch0 > 0 || Math.abs(vx) > 0.002;
+    if (hand !== moved2x && (window.devicePixelRatio || 1) > 2) { moved2x = hand; size(); }
     const sa = busy ? 0 : Math.min(1, shadowA + dt * 4);
     if (sa !== shadowA) { shadowA = sa; moving = true; }
     // Keep the focused frame in the middle band of the screen.
@@ -1160,7 +1184,8 @@ function renderDrift() {
     // Left alone, the room sways a little, like air moving through it.
     const idle = now - idleSince;
     if (!reduce.matches && arrived && !dragging && !hover && !focused && idle > 2500 && idle < 24000) {
-      theta += 0.035 * 0.45 * Math.cos(((idle - 2500) / 1000) * 0.45) * dt;
+      // ±0.018 rad: enough to feel the air, too little for near frames to cross by parallax.
+      theta += 0.018 * 0.45 * Math.cos(((idle - 2500) / 1000) * 0.45) * dt;
       moving = true;
     }
     if (lightDirty) { lightDirty = false; readLight(); }
@@ -1171,8 +1196,10 @@ function renderDrift() {
     // The last frame of a movement is drawn again at full quality.
     else if (!still && !document.hidden) { wasBusy = false; raf = requestAnimationFrame(tick); }
   }
-  function kick() { if (!raf) { last = now0(); raf = requestAnimationFrame(tick); } }
+  function kick() { if (!raf && !covered()) { last = now0(); raf = requestAnimationFrame(tick); } }
   function wake() { idleSince = now0(); kick(); }
+  const onUncover = () => wake();
+  window.addEventListener("archive-uncover", onUncover);
   wake();
   // The frontmost frame under a point.
   function hit(cx, cy) {
@@ -1331,6 +1358,7 @@ function renderDrift() {
       cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("kelvin", onKelvin);
+      window.removeEventListener("archive-uncover", onUncover);
       for (const im of keepPics.values()) im.src = "";
       keepPics.clear();
       const keep = new Set(byNear.slice(0, 40).map((it) => it.small).filter((im) => im?.ok));
@@ -2379,15 +2407,17 @@ function stepViewer(d, dragged = false, speed = 0) {
   if (reduce.matches || closing) { vFrame.style.transform = vFrame.style.opacity = ""; showPhoto(current + d); return; }
   const W = vStage.clientWidth || innerWidth;
   // A swipe carries on at the speed the finger let go (decelerating), never stopping first.
-  let out = DUR[1], curve = "cubic-bezier(.4,0,1,1)";
+  let out = DUR[1], curve = "cubic-bezier(.4,0,1,1)", leaveX = W * 0.8;
   if (dragged) {
     const at = new DOMMatrixReadOnly(getComputedStyle(vFrame).transform).m41 || 0;
-    const left = Math.abs(-d * W * 0.8 - at);
+    // All the way out: past the stage's edge by the photograph's own width and a gap.
+    leaveX = (W + vFrame.offsetWidth) / 2 + 16;
+    const left = Math.abs(-d * leaveX - at);
     out = Math.round(Math.max(120, Math.min(240, left / Math.max(0.6, speed))));
     curve = "cubic-bezier(0.25, 0.6, 0.45, 1)";
   }
   vFrame.style.transition = `transform ${out}ms ${curve}, opacity ${out}ms linear`;
-  vFrame.style.transform = `translateX(${(-d * (dragged ? W * 0.8 : W * 0.05)).toFixed(0)}px)`;
+  vFrame.style.transform = `translateX(${(-d * (dragged ? leaveX : W * 0.05)).toFixed(0)}px)`;
   vFrame.style.opacity = "0";
   stepPending = () => {
     stepPending = null;
@@ -2469,6 +2499,7 @@ viewer.addEventListener("cancel", (e) => {
   if (viewer.classList.contains("info-open")) setInfo(false); else closeViewer();
 });
 viewer.addEventListener("close", () => {
+  uncover();
   const id = viewList[current]?.id || state.photo;
   const how = quietClose;
   quietClose = "";
@@ -2730,6 +2761,7 @@ function ambClose(fromHistory) {
   // It fades away over the archive (d2), never cuts out.
   const gone = () => {
     amb.hidden = true;
+    uncover();
     amb.classList.remove("is-idle");
     ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); x.style.top = x.style.height = ""; });
   };
@@ -2889,7 +2921,7 @@ veil.addEventListener("click", () => setFilters(false));
 // came from (the right on a phone, the left on a desktop). Vertical moves scroll it.
 {
   let x0 = 0, y0 = 0, id = null, dx = 0, lock = "";
-  panel.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" || id != null) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; lock = ""; });
+  panel.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" || id != null) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; lock = ""; }, true);
   panel.addEventListener("pointermove", (e) => {
     if (e.pointerId !== id) return;
     const mx = e.clientX - x0, my = e.clientY - y0;
@@ -2899,7 +2931,7 @@ veil.addEventListener("click", () => setFilters(false));
     dx = Math.max(0, mx * out);
     panel.style.transition = "none";
     panel.style.transform = `translateX(${out * dx}px)`;
-  });
+  }, true);
   const end = (e) => {
     if (e.pointerId !== id) return;
     id = null;
@@ -2907,8 +2939,8 @@ veil.addEventListener("click", () => setFilters(false));
     panel.style.transition = ""; panel.style.transform = "";
     if (e.type === "pointerup" && dx > 60) setFilters(false);
   };
-  panel.addEventListener("pointerup", end);
-  panel.addEventListener("pointercancel", end);
+  panel.addEventListener("pointerup", end, true);
+  panel.addEventListener("pointercancel", end, true);
 }
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("filters-open")) setFilters(false);

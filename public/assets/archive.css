@@ -526,6 +526,10 @@ img.is-broken { visibility: hidden; }
   touch-action: pan-y;
   transition: transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2);
 }
+/* Everything in the drawer scrolls up and down natively and leaves sideways swipes to it
+   (a scroller's own default would otherwise take them over the facets). */
+.filters * { touch-action: pan-y;
+}
 .filters-open { overflow: hidden; }
 .filters-open .filters { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
 /* The veil fades with the drawer, both ways. */
