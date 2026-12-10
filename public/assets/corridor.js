@@ -351,7 +351,7 @@
   }
 
   // ---------- the scene ----------
-  let doorTint = [255, 255, 255], slideUp = false;
+  let doorTint = [255, 255, 255], slideUp = false, hud = [];
   function rows(fn, end) {
     const first = Math.floor((zc + zn - 0.8 - ROW0) / ROW_GAP);
     for (let k = first; ; k++) {
@@ -794,9 +794,14 @@
         for (const u of [-0.34, 0.34]) line(ctx, [el._x + u * el._w, yt, zt], [el._x + u * el._w, YC, zt]);
         continue;
       }
-      // The ceiling channel the hangers drop from.
+      // The ceiling channel the hangers drop from: just wider than the hangers, and
+      // left out where it would line up with the route bar or the dial (it would
+      // read as if the panels held the sign up).
+      const ch = [[el._x - 0.37 * el._w, YC - 0.05, zt], [el._x + 0.37 * el._w, YC - 0.05, zt], [el._x + 0.37 * el._w, YC, zt], [el._x - 0.37 * el._w, YC, zt]];
+      const [bx, by, bw, bh] = bbox(ch);
+      const meets = hud.some((r) => bx < r[2] * dpr && bx + bw > r[0] * dpr && by < (r[3] + 14) * dpr && by + bh > (r[3] - 14) * dpr);
       ctx.fillStyle = rgba(C.under);
-      if (quad(ctx, [[el._x - 0.42 * el._w, YC - 0.05, zt], [el._x + 0.42 * el._w, YC - 0.05, zt], [el._x + 0.42 * el._w, YC, zt], [el._x - 0.42 * el._w, YC, zt]])) ctx.fill();
+      if (!meets && quad(ctx, ch)) ctx.fill();
       for (const u of [-0.34, 0.34]) {
         const x = el._x + u * el._w, r = 0.014;
         ctx.fillStyle = rgba(C.mullBody);
@@ -1200,7 +1205,7 @@
       if ((p.vis < 0.01 && p.svis < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
       items.push([v[2], p, v]);
     }
-    if (!items.length) { crowdPass([], ctx, null); if (foreCtx) crowdPass([], foreCtx, foreBox); crowdMs += performance.now() - t0; return; }
+    if (!items.length) { crowdPass([], ctx, null); if (foreCtx) { crowdPass([], foreCtx, foreBox); foreShow(false); } crowdMs += performance.now() - t0; return; }
     items.sort((a, b) => b[0] - a[0]);
     const k103 = 1 / 103;
     // Contact shadows on the floor, under everything.
@@ -1231,8 +1236,17 @@
       (near && !far ? front : back).push(it);
     }
     crowdPass(back, ctx, null);
-    if (foreCtx) crowdPass(front, foreCtx, foreBox);
+    foreN = front.length;
+    if (foreCtx) { crowdPass(front, foreCtx, foreBox); foreShow(front.length > 0); }
     crowdMs += performance.now() - t0;
+  }
+  // The fore layer leaves the page (no compositing, no layer memory) after half a
+  // second with nobody on it, and comes back the frame someone crosses a sign or the slide.
+  let foreOn = true, foreIdle = 0, foreN = 0;
+  function foreShow(any) {
+    foreIdle = any ? 0 : foreIdle + 1;
+    const on = any || foreIdle < 30;
+    if (on !== foreOn) { foreOn = on; foreC.style.display = on ? "" : "none"; }
   }
   // Screen boxes (device px) and depths of the page elements laid over the hall.
   function occluders() {
@@ -1390,6 +1404,7 @@
     const fCss = f / dpr, cyC = cy / dpr;
     // Keep each sign clear of the route bar (and the dial, wherever it sits) when you stand at it.
     const rr = route?.getBoundingClientRect(), kr = kelvinEl?.getBoundingClientRect();
+    hud = [rr, kr].filter((r) => r && r.height).map((r) => [r.left, r.top, r.right, r.bottom]);
     let barB = rr ? rr.bottom : 0, botLimit = vh;
     if (kr && kr.height) { if (kr.top < vh / 2) barB = Math.max(barB, kr.bottom); else botLimit = kr.top; }
     signs.forEach((el) => {
@@ -2072,7 +2087,7 @@
   }));
 
   // stats(): the crowd and its budget, for tests.
-  const stats = () => ({ signs: signs.map((el) => ({ id: el.id, bottom: +(el._y - (el._hw / 2) * Math.cos(el._tilt)).toFixed(3), eye: EYE, readPx: Math.round(el._base * el._sRead) })), crowd: crowd.length, queued: later.length, max: crowdMax, cap: crowdCap, floor: crowdFloor, visible: crowd.filter((p) => { const v = camv(p.x, YF, p.z - zc); return v[2] > 0.9 && v[2] < 30 && Math.abs(v[0] / v[2]) < (W / 2) / f && presence(p.x, p.z, v[2], Math.abs(v[0] / v[2])) > 0.3; }).length });
+  const stats = () => ({ signs: signs.map((el) => ({ id: el.id, bottom: +(el._y - (el._hw / 2) * Math.cos(el._tilt)).toFixed(3), eye: EYE, readPx: Math.round(el._base * el._sRead) })), crowd: crowd.length, fore: foreN, foreShown: foreOn, queued: later.length, max: crowdMax, cap: crowdCap, floor: crowdFloor, visible: crowd.filter((p) => { const v = camv(p.x, YF, p.z - zc); return v[2] > 0.9 && v[2] < 30 && Math.abs(v[0] / v[2]) < (W / 2) / f && presence(p.x, p.z, v[2], Math.abs(v[0] / v[2])) > 0.3; }).length });
   // Tests only: a page that defines window.__corridorTest (an object) before this
   // script runs can stage people (occlusion checks). Nothing else reads it.
   if (window.__corridorTest && typeof window.__corridorTest === "object") {
@@ -2566,7 +2581,8 @@
       let list = bySeq.length ? bySeq : photos.filter((p) => p.cover).concat(photos.filter((p) => p.featured && !p.cover));
       const cover = list.find((p) => p.cover);
       if (cover && list[0] !== cover) list = [cover, ...list.filter((p) => p !== cover)];
-      if (!list.length) list = photos.slice(0, 8);
+      // Without a selection in the manifest: the newest photographs (from their own capture dates).
+      if (!list.length) list = photos.slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 8);
       slides = list.map((p) => {
         const img = new Image();
         img.alt = "";
