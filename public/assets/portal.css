@@ -71,53 +71,17 @@ body.app-open::after { display: none; }
   .app-rail { height: calc(44px + env(safe-area-inset-top)); }
 }
 
-/* The exit: a small lit station sign, the same face as the corridor's signs. */
-.app-exit {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
-  max-height: 44px;
-  min-width: 44px;
-  margin: 0;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  color: var(--sign-ink);
-  font: inherit;
-  cursor: pointer;
-}
-.app-exit-plate {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  box-sizing: border-box;
-  height: 26px;
-  padding: 0 10px 0 7px;
-  border: 1px solid transparent;
-  border-radius: 0;
-  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
-  box-shadow: inset 0 0 12px rgb(0 0 0 / 0.14), 0 0 22px rgb(var(--light-rgb) / 0.26);
-  font-size: var(--t-s);
-  font-weight: 600;
-  font-variation-settings: var(--wide);
-  letter-spacing: 0.01em;
-  line-height: 1;
-  transition: background-color var(--dur-1), color var(--dur-1);
-}
-.app-exit svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
+/* The exit: the hall's compact lit plate (machine.css .lit-plate.is-s: a 28px
+   face, a 44px target) with its tab holding the arrow, the same as every
+   "close". Its states are the shared ones (hover, press, the "on" focus). The
+   button is the plate, so it keeps the controls' own 6px off the rail's
+   padding: its edge sits at the gutter. */
+.app-exit { margin: 0 6px; }
+/* Plate words in the hall's sign face (numerals in the tabs stay narrow). */
+.app-word { font-variation-settings: var(--wide); }
+.app-exit svg, .app-retry svg { transition: transform var(--dur-2) var(--ease); }
 @media (hover: hover) {
-  .app-exit:hover .app-exit-plate { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
   .app-exit:hover svg { transform: translateX(-2px); }
-}
-/* The shared control states (machine.css header). The plate is a lit face:
-   pressed dims it a step at once; focus is the "on" focus, a light border with
-   a dark hairline inside (its own light, the resting glow, stays as it is). */
-.app-exit:active .app-exit-plate { background: var(--press-lit); box-shadow: var(--press-shadow); transition: none; }
-.app-exit:focus-visible { outline: none; }
-.app-exit:focus-visible .app-exit-plate {
-  border-color: var(--light);
-  box-shadow: var(--focus-on), 0 0 22px rgb(var(--light-rgb) / 0.26);
 }
 
 /* The app's name, quiet, and a way out to its own address. */
@@ -131,9 +95,9 @@ body.app-open::after { display: none; }
   padding: 0 6px;
   color: var(--ink2);
   font-size: var(--t-s);
-  font-weight: 500;
-  font-variation-settings: var(--narrow);
-  letter-spacing: 0.03em;
+  font-weight: 400;
+  font-variation-settings: "wdth" 100; /* the route stations' face, which it replaces */
+  letter-spacing: 0;
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
@@ -142,6 +106,9 @@ body.app-open::after { display: none; }
 /* The label and its ↗ share one plate, so focus lights both as one band. */
 .app-name-plate { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 -4px; padding: 2px 4px; }
 .app-name-text { overflow: hidden; text-overflow: ellipsis; }
+/* Its sign's number, carried into the room: a 24px dark tab (the 404's lit "04"
+   is the same idea). It stays dark when the name lights, a tab on a lit face. */
+.app-name-tab { height: 24px; min-width: 24px; padding: 0 5px; font-size: var(--t-xs); font-variation-settings: var(--narrow-s); }
 .app-name svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; opacity: 0.8; transition: transform var(--dur-2) var(--ease); }
 @media (hover: hover) {
   .app-name:hover { color: var(--ink); }
@@ -228,39 +195,15 @@ body.app-open::after { display: none; }
 .app-fail .flapboard { --flap-max: 18px; --board-room: calc(100vw - var(--inset-l, var(--gutter)) - var(--inset-r, var(--gutter))); }
 .app-fail-text { margin: 0; color: var(--ink); font-size: var(--t-l); } /* only if flapboard.js didn't load */
 .app-fail-go { display: grid; justify-items: center; gap: 6px; }
-/* The lit plate: an opal face in a dark steel frame (the archive's .plate). */
-.app-retry {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: var(--h-3);
-  min-width: 112px;
-  padding: 0 18px 0 14px;
-  border: 3px solid rgb(var(--steel2-rgb));
-  border-radius: 0;
-  background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 62%, var(--light)));
-  box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 8px rgb(var(--light-rgb) / 0.35), 0 0 18px rgb(var(--light-rgb) / 0.12);
-  color: var(--sign-ink);
-  font: inherit;
-  font-size: var(--t-s);
-  font-weight: 600;
-  font-variation-settings: var(--wide);
-  letter-spacing: 0.01em;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color var(--dur-1), box-shadow var(--dur-1);
-}
-.app-retry svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
+/* Retry: the hall's lit plate (machine.css .lit-plate), its tab holding the
+   turn arrow; the shared states, so its focus (what every failed visitor sees
+   first: it is focused when it appears) is the same as every plate's. */
 @media (hover: hover) {
-  .app-retry:hover { background: linear-gradient(color-mix(in srgb, white 90%, var(--light)), color-mix(in srgb, white 70%, var(--light))); }
   .app-retry:hover svg { transform: rotate(40deg); }
 }
-.app-retry:active { background: var(--press-lit); box-shadow: var(--press-shadow); transition: none; }
-.app-retry:focus-visible { outline: none; border-color: var(--light); box-shadow: var(--focus-on); }
-/* The app at its own address: quiet, under the plate. */
-.app-open {
+/* The app at its own address: quiet, under the plate. (Not .app-open: that is
+   the body's class while an app is open.) */
+.app-addr {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -272,12 +215,12 @@ body.app-open::after { display: none; }
   text-decoration: none;
   transition: color var(--dur-1);
 }
-.app-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-open svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
-@media (hover: hover) { .app-open:hover { color: var(--ink); } }
-.app-open:focus-visible { outline: none; color: var(--light); }
-.app-open:focus-visible span { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
-@media (pointer: coarse) { .app-open { min-height: 44px; } }
+.app-addr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-addr svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+@media (hover: hover) { .app-addr:hover { color: var(--ink); } }
+.app-addr:focus-visible { outline: none; color: var(--light); }
+.app-addr:focus-visible span { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
+@media (pointer: coarse) { .app-addr { min-height: 44px; } }
 
 /* ---------- Split-flap board (shared: 404, app fail, archive "nothing matches") ----------
    One component for every "nothing here" state: a steel housing (machine.css
@@ -326,8 +269,7 @@ body.app-open::after { display: none; }
 
 /* Forced colours: the plates keep their edges and the focus shows in Highlight. */
 @media (forced-colors: active) {
-  .app-exit-plate, .app-retry { border: 1px solid ButtonText; }
-  .app-exit:focus-visible .app-exit-plate, .app-retry:focus-visible, .app-name:focus-visible, .app-open:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .app-exit:focus-visible, .app-retry:focus-visible, .app-name:focus-visible, .app-addr:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .app-wait::after { background: Highlight; }
 }
 

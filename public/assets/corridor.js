@@ -102,7 +102,8 @@
   };
   const DIFFUSE = new Set(["ceilNear", "ceilFar", "floorNear", "floorFar", "wallNear", "wallMid", "wallFar", "endWall", "mullBody", "rail", "railHi", "figDark", "leaf", "pane"]);
   const FLUORESCENT = new Set(["ceilNear", "ceilFar", "wallNear", "wallMid", "wallFar", "endWall", "pane"]);
-  const SODIUM = [255, 176, 96]; // #ffb060
+  const SODIUM = M.SODIUM || [255, 176, 96]; // the sodium light (machine.js owns its colour)
+  const LAMP = M.LAMP || [255, 241, 216];     // a lit panel at full sodium
   // amber: how far past tungsten the dial is (0 at 4300K, 1 from 6500K); the walls go sodium with it.
   let C = {}, warmth = 0, sodium = 0, amber = 0, bloomTint = null, comp = 1;
   // Light on the walls adds at the cool end and screens at the warm end: a plain
@@ -157,7 +158,7 @@
     // pools and bloom are pushed toward sodium at the warm end.
     // Brightness dims the emitters too (above +0 they stay put: they are the white point).
     const dimL = (c) => c.map((v) => Math.round(v * Math.min(1, comp)));
-    C.opal = dimL(mix(mix([255, 255, 255], light, 0.22), [255, 241, 216], sodium * 0.5));
+    C.opal = dimL(mix(mix([255, 255, 255], light, 0.22), LAMP, sodium * 0.9));
     C.glow = dimL(mix(mix(M.shoot([255, 255, 255], k), light, 0.3), SODIUM, sodium * 0.85));
     // What the corridor's light reaches just inside a passage.
     C.mouthWall = mix(C.wallMid, BLACK, 0.42);
@@ -730,8 +731,12 @@
         adCtx.fillStyle = vg;
         adCtx.fillRect(0, 0, aw, ah);
         adCtx.globalCompositeOperation = "lighter";
-        adCtx.globalAlpha = Math.min(1, 0.55 * comp); adCtx.drawImage(bloomA, 0, 0);
-        adCtx.globalAlpha = Math.min(1, (0.3 + 0.1 * sodium) * comp); adCtx.drawImage(bloomB, 0, 0);
+        // Brighter than 0 at the warm end, the bloom doesn't grow with the exposure:
+        // summed onto sodium panels it clips red and green and pales them toward
+        // cream (47 deg); the panels themselves carry the lift and keep their yellow.
+        const bc = comp > 1 ? 1 + (comp - 1) * (1 - 0.8 * sodium) : comp;
+        adCtx.globalAlpha = Math.min(1, 0.55 * bc); adCtx.drawImage(bloomA, 0, 0);
+        adCtx.globalAlpha = Math.min(1, (0.3 + 0.1 * sodium) * bc); adCtx.drawImage(bloomB, 0, 0);
         if (warmth > 0.5) {
           // Film halation: a red fringe around the brightest light.
           bhCtx.globalCompositeOperation = "source-over";
@@ -1076,9 +1081,12 @@
   // Places people come from and go to (world x/z): [inside, mouth], or null for
   // "near" (behind you: people overtaking you, or walking past you). At the
   // entryway, people come out of it only along its jambs (never past the slide).
+  // Round the jamb: inside the entryway, out of sight behind its edge (the hole
+  // cuts them), and the mouth, right at the jamb (clear of the slide's line of sight).
+  const JAMB_IN = DOOR_W + 0.42, JAMB_MOUTH = DOOR_W + 0.02;
   function endPts(e, r) {
     if (e.kind === "far") {
-      if (doorZone()) { const s = r < 0.5 ? -1 : 1; return [[s * (DOOR_W - 0.04), DOOR_Z + 0.9], [s * (DOOR_W - 0.08), DOOR_Z - 0.35]]; }
+      if (doorZone()) { const s = r < 0.5 ? -1 : 1; return [[s * JAMB_IN, DOOR_Z + 0.45], [s * JAMB_MOUTH, DOOR_Z - 0.3]]; }
       const x = (r - 0.5) * 0.9; return [[x, DOOR_Z + 0.9], [x * 0.9, DOOR_Z - 0.35]];
     }
     if (e.kind === "open") { const z = e.o.zm + (r - 0.5) * 0.6; return [[e.o.s * (XW + 0.9), z], [e.o.s * (XW - 0.45), z]]; }
@@ -1108,12 +1116,16 @@
     // Standing at the entryway, people keep to the sides: the slide stays clear.
     const atDoor = doorZone();
     let lane = (rand() < 0.8 ? dir : -dir) * (atDoor ? DOOR_CLEAR + 0.02 + rand() * (0.95 - DOOR_CLEAR - 0.02) : 0.15 + rand() * 0.65);
-    if (atDoor) lane += camX;
+    // Out of the entryway, along the side of the jamb they came round (never across the slide).
+    if (atDoor && A && A[1][1] > DOOR_Z - 0.5) lane = Math.sign(A[1][0]) * Math.abs(lane);
+    if (atDoor && B && B[1][1] > DOOR_Z - 0.5) lane = Math.sign(B[1][0]) * Math.abs(lane);
+    if (atDoor) lane += camXs[3];
     // At a project's stop the hall's traffic keeps to the other half: the black
     // passage, and the hall between it and the far end, stay in view (only
     // those going in or coming out cross to it, at its mouth).
     const so = stopOpening();
-    if (so && lane * so.s > -0.2) lane = -so.s * (0.2 + rand() * 0.6);
+    // (|x| >= 0.35: nearer than the opening, nobody's shoulder reaches across its line of sight.)
+    if (so && lane * so.s > -0.35) lane = -so.s * (0.35 + rand() * 0.55);
     lane = Math.max(-0.95, Math.min(0.95, lane));
     // Whoever passes you (overtaking, or on the way out) keeps to an outer lane
     // in the front row, so they leave through the frame's edge instead of
@@ -1249,10 +1261,14 @@
           wp = pathBetween(...(s.out ? [other, e] : [e, other]));
         } else n = 1;
       }
+      // (Near the entryway a group keeps to its lane, one after another and well
+      // spaced: side by side, one of them would stand in front of the slide.)
+      // (At a project's stop, where they all keep to one half, a little more room too.)
+      const atDoor = doorZone(), atStop = !!so;
       for (let i = 0; i < n; i++) {
-        const p = person(i ? follow(wp, (i % 2 ? 1 : -1) * 0.3 * Math.ceil(i / 2)) : wp);
+        const p = person(i ? follow(wp, atDoor ? 0 : (i % 2 ? 1 : -1) * 0.3 * Math.ceil(i / 2)) : wp);
         p.v = v * (0.95 + rand() * 0.1);
-        later.push({ at: now + i * (320 + rand() * 380), p });
+        later.push({ at: now + i * (atDoor ? 1100 + rand() * 400 : atStop ? 700 + rand() * 400 : 320 + rand() * 380), p });
       }
     }
   }
@@ -1346,18 +1362,32 @@
     if (reduce.matches || mode !== "hall" || doorFlight) return;
     const door = doorZone(), so = door ? null : stopOpening();
     if (!door && !so) return;
-    const step = 1.1 * dt;
+    // (Briskly while you walk up to the entryway: it is clear when you get there.)
+    const step = (door && glide && glide.target === 3 ? 1.6 : 1.1) * dt;
+    // No queue at the entryway: two walking the same way within 1.2 m of each
+    // other there, the one behind falls back (their own pace, a little slower).
+    // (Not in the hall at a project's stop: slowed walkers there would pile up at
+    // the entryway by the time you walk on to it.)
+    const z0 = DOOR_Z - 3.5, z1 = DOOR_Z + 0.5;
+    if (door) for (let i = 0; i < crowd.length; i++) {
+      const a = crowd[i];
+      if (a.staged || a.z < z0 || a.z > z1) continue;
+      for (let j = i + 1; j < crowd.length; j++) {
+        const b = crowd[j];
+        if (b.staged || b.z < z0 || b.z > z1 || Math.sign(a.hz) !== Math.sign(b.hz)) continue;
+        const dz = b.z - a.z;
+        if (Math.abs(dz) >= 1.2 || Math.abs(b.x - a.x) > 0.5) continue;
+        const behind = (dz > 0) === (a.hz > 0) ? a : b, ahead = behind === a ? b : a;
+        if (behind.v > ahead.v * 0.82) behind.v = Math.max(0.6, ahead.v * 0.82);
+      }
+    }
     for (const p of crowd) {
       if (p.staged || !p.wp.lane) continue;
       const inLane = p.wp.lane.includes(p.wi), n = p.wp.length;
       if (door) {
-        if (!p.jamb && n >= 3 && p.wp[n - 1][1] > DOOR_Z && p.wi <= n - 2 && p.z < DOOR_Z - 0.4) {
-          p.jamb = true;
-          const sd = Math.sign(p.x - camX) || (rand() < 0.5 ? -1 : 1);
-          p.wp[n - 2] = [sd * (DOOR_W - 0.08), DOOR_Z - 0.35]; p.wp[n - 1] = [sd * (DOOR_W - 0.04), DOOR_Z + 0.9];
-        }
+        if (!p.jamb && n >= 3 && p.wp[n - 1][1] > DOOR_Z && p.wi <= n - 2 && p.z < DOOR_Z - 0.4) toJamb(p);
         if (!inLane || p.z < DOOR_Z - 4 || p.z > DOOR_Z - 0.2 || p.z - zc < -0.3) continue;
-        const d = p.x - camX;
+        const d = p.x - camXs[3];
         if (Math.abs(d) >= DOOR_CLEAR) continue;
         const dir = Math.sign(d) || (p.x > 0 ? 1 : -1);
         shiftLane(p, dir * Math.min(step, DOOR_CLEAR - Math.abs(d) + 0.01));
@@ -1365,11 +1395,71 @@
       }
       if (!inLane || p.z > so.za + 0.2) continue;
       const cz = p.z - zc;
-      if (cz < 0.3 || p.x * so.s <= -0.2) continue;
+      if (cz < 0.3 || p.x * so.s <= -0.35) continue;
       const a0 = (so.s * XW - camX) / Math.max(0.3, so.za - zc), a1 = (so.s * XW - camX) / Math.max(0.3, so.zb - zc);
       const lo = Math.min(a0, a1), hi = Math.max(a0, a1), l0 = (p.x - 0.22 - camX) / cz, l1 = (p.x + 0.22 - camX) / cz;
       if ((Math.min(l1, hi) - Math.max(l0, lo)) / Math.max(1e-3, hi - lo) <= 0.15) continue;
-      shiftLane(p, -so.s * Math.min(step, p.x * so.s + 0.21));
+      shiftLane(p, -so.s * Math.min(step, p.x * so.s + 0.36));
+    }
+  }
+  // Walking up to the entryway (art R6 B1): whoever would stand in the slide's line
+  // of sight when you get there leaves it now, while you walk, not after you arrive.
+  // The line of sight: from the camera at stop 3 to the slide and its halo, plus a
+  // body's half width. Going in, they hurry on (1.6x) and turn round a jamb, out of
+  // sight; coming out of the entryway, they cross to the nearer jamb and come out
+  // along it; out in the hall, their lane moves past DOOR_CLEAR (keepClear steps
+  // them there). Their followers' lanes are their own, so a pair splits by the jambs.
+  // Going in while you stand at (or walk up to) the entryway: along the wall to the
+  // nearer jamb's mouth, never across the slide's line of sight, then round the jamb.
+  function toJamb(p, s) {
+    s = s || Math.sign(p.x - camXs[3]) || (rand() < 0.5 ? -1 : 1);
+    const n = p.wp.length, keep = (p.wp.lane || []).filter((i) => i < p.wi);
+    const lx = camXs[3] + s * Math.min(0.95, DOOR_CLEAR + 0.05 + rand() * 0.1);
+    const pts = p.z < DOOR_Z - 1.6 ? [[lx, Math.min(p.z + 0.5, DOOR_Z - 1.1)], [lx, DOOR_Z - 1.0]] : [];
+    p.wp.splice(p.wi, n, ...pts, [s * JAMB_MOUTH, DOOR_Z - 0.3], [s * JAMB_IN, DOOR_Z + 0.45]);
+    p.wp.lane = keep.concat(pts.map((_, i) => p.wi + i));
+    p.jamb = true;
+  }
+  function clearDoor() {
+    if (reduce.matches) return;
+    // Those about to step out of the far end (a stream's next few): round the jambs.
+    for (const { p } of later) {
+      if (p.wp[0][1] <= DOOR_Z) continue;
+      const s = Math.sign(p.wp[1][0]) || (rand() < 0.5 ? -1 : 1);
+      p.wp = p.wp.map((q) => q.slice()); p.wp.lane = [...(p.wp.lane || [])];
+      p.wp[0] = [s * JAMB_IN, DOOR_Z + 0.45]; p.wp[1] = [s * JAMB_MOUTH, DOOR_Z - 0.3];
+      for (let i = 2; i < p.wp.length - 1; i++) if (p.wp[i][1] > stops[3] + 0.6 && Math.abs(p.wp[i][0] - camXs[3]) < DOOR_CLEAR) { p.wp[i] = [camXs[3] + s * Math.min(0.95, DOOR_CLEAR + 0.06), p.wp[i][1]]; if (!p.wp.lane.includes(i)) p.wp.lane.push(i); }
+      p.x = p.wp[0][0]; p.z = p.wp[0][1];
+    }
+    for (const p of crowd) {
+      if (p.staged || p.dead || p.z < DOOR_Z - 4.5 || p.z > DOOR_Z + 1.4) continue;
+      const n = p.wp.length, goingIn = p.wp[n - 1][1] > DOOR_Z;
+      const s = Math.sign(p.x - camXs[3]) || (rand() < 0.5 ? -1 : 1);
+      const lane0 = p.wp.lane || [];
+      p.wp.lane = lane0.filter((i) => i < p.wi);
+      if (goingIn) {
+        // Nearly there (or inside): on in, quicker, round the nearer jamb.
+        if (p.z > DOOR_Z - 1.6) { p.v = Math.max(p.v, 1.6 * Math.min(p.v, 1.3)); p.wp.splice(p.wi, n, [s * JAMB_MOUTH * (p.z > DOOR_Z - 0.3 ? 1.2 : 1), Math.max(p.z + 0.25, DOOR_Z - 0.3)], [s * JAMB_IN, DOOR_Z + 0.45]); p.jamb = true; }
+        else { p.wp.lane = lane0; toJamb(p, s); p.v = Math.max(p.v, 1.25); }
+        continue;
+      }
+      // Coming out (or standing about) in the line of sight.
+      if (p.z > DOOR_Z - 0.35) {
+        // Inside the entryway: across to the jamb and out along it, briskly.
+        const lx = camXs[3] + s * Math.min(0.95, DOOR_CLEAR + 0.08);
+        const rest = p.wp.slice(p.wi).filter((q) => q[1] < DOOR_Z - 1.2);
+        p.wp.splice(p.wi, n, [s * (DOOR_W - 0.06), Math.min(p.z - 0.25, DOOR_Z - 0.3)], [lx, DOOR_Z - 1.2], ...rest.map((q) => (Math.abs(q[0] - camXs[3]) < DOOR_CLEAR && q[1] > stops[3] - 0.5 ? [lx, q[1]] : q)));
+        p.wp.lane = p.wp.lane.concat([p.wi + 1]);
+        p.v = Math.max(p.v, 1.5);
+        continue;
+      }
+      // Out in the hall: its lane (and the rest of the way to you) moves out of the sight line.
+      const L = new Set(lane0);
+      for (let i = p.wi; i < n; i++) {
+        const q = p.wp[i];
+        if (q[1] > stops[3] + 0.6 && Math.abs(q[0] - camXs[3]) < DOOR_CLEAR + 0.02) { p.wp[i] = [camXs[3] + s * Math.min(0.95, DOOR_CLEAR + 0.06), q[1]]; L.add(i); }
+      }
+      p.wp.lane = [...L].sort((a, b) => a - b);
     }
   }
   function fillCrowd() {
@@ -1446,6 +1536,9 @@
         p.vis = tgt > p.vis ? Math.min(tgt, p.vis + dt / 0.2) : Math.max(tgt, p.vis - dt / 0.12);
         p.svis = tgt >= p.svis ? p.vis : Math.max(tgt, p.svis - dt / 0.25);
       }
+      // Near you (2.5 m), the streak dies with the body: no giant soft ghost on a
+      // wall after the core has gone (art R6 M2).
+      if (v[2] < 2.5) p.svis = Math.min(p.svis, p.vis);
       if (TEST) popCheck(p, v);
       if ((p.vis * p.nf < 0.01 && p.svis * p.nf < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
       items.push([v[2], p, v]);
@@ -1580,7 +1673,10 @@
         const ov = camv(p.hist[(n - 1) * 3], YF, p.hist[(n - 1) * 3 + 1] - zc);
         return ov[2] > 0.3 ? Math.hypot(cx + (f * ov[0]) / ov[2] - sx, cy - (f * YF) / Math.max(ov[2], cz) - sy) : 0;
       };
-      if (soft === 1 && !inDoor && p.svis * nf > 0.01) {
+      // Anyone taller than most of the screen is drawn as a body only: an aura or a
+      // trail that size reads as a see-through giant, not as motion.
+      const tall = h > 0.9 * H;
+      if (soft === 1 && !inDoor && !tall && p.svis * nf > 0.01) {
         // The exposure around a body in focus, on the soft quarter-size layer under
         // it: an aura (the body a touch larger, so its edges blur), and a smear of
         // the last 0.3 s along the way they walked, closely spaced so it reads as
@@ -1605,7 +1701,7 @@
         }
         if (hole) sctx.restore();
       }
-      if (soft < 1 && p.svis * nf > 0.01) {
+      if (soft < 1 && !tall && p.svis * nf > 0.01) {
         // The front row's trail: continuous, attached, on the body's own soft layer.
         const m = pick(true, h * soft * 1.02);
         if (hole) clipHole(g, soft, hole);
@@ -1703,6 +1799,9 @@
   // Arriving from /photos/ by one of its links: the target hash ("", "#projects", ...).
   // And the photograph the archive had in front of you ("sd-from-photos-photo",
   // its id): the black lifts on that one, not on the cover.
+  // A door hand-off left by an interrupted push-in (a reload mid-push) is dropped
+  // here: the hall is showing, so nobody is on their way into the archive.
+  try { ["sd-door", "sd-door-at", "sd-door-photo", "sd-door-frame"].forEach((k) => sessionStorage.removeItem(k)); } catch (err) {}
   let fromPhotos = null, fromPhoto = null;
   try { fromPhotos = sessionStorage.getItem("sd-from-photos"); fromPhoto = sessionStorage.getItem("sd-from-photos-photo"); } catch (err) {}
   // The page's head script honours the hand-off only on a fresh navigation from
@@ -1854,10 +1953,29 @@
     crowdFloor = Math.min(cap, phone || shortLand() ? 8 : 10);
     crowdMax = Math.max(crowdFloor, Math.min(crowdMax, crowdCap));
     bloomKey = "";
+    // Where the dial sits at the bottom corner on the opening's side (a small phone
+    // on its side), it would cover the bottom of that opening when you stand at its
+    // stop: there, the dial slides to the other corner (art m3, devices minor 7).
+    dodgeStop = -1;
+    // (Only where home.css puts the dial in a bottom corner and can slide it.)
+    if (kr && kr.height && kr.top > vh / 2 && matchMedia("(max-height: 500px) and (min-width: 560px) and (max-width: 729px)").matches) {
+      const cxC = cx / dpr;
+      for (const o of openings) {
+        const zs = stops[o.stop], cxs = camXs[o.stop], X = o.s * XW;
+        const dn = Math.max(0.4, o.za - zs), df = Math.max(0.5, o.zb - zs);
+        const xs = [cxC + (fCss * (X - cxs)) / dn, cxC + (fCss * (X - cxs)) / df];
+        const box = [Math.min(...xs), cyC - (fCss * YO) / df, Math.max(...xs), cyC - (fCss * YF) / dn];
+        // (The dial's own place, not where a slide may have it now: offsets ignore translate.)
+        const k0 = kelvinEl.offsetLeft, k1 = k0 + kelvinEl.offsetWidth, kt = kelvinEl.offsetTop;
+        const onSide = o.s > 0 ? k0 + k1 > vw : k0 + k1 < vw;
+        if (onSide && k0 < box[2] && k1 > box[0] && kt < box[3]) dodgeStop = o.stop;
+      }
+    }
     ready = true;
     apply();
     if (!crowd.length) fillCrowd();
   }
+  let dodgeStop = -1, dodged = false;
 
   // Style writes only when a value changes (a z-index write every frame
   // restacks the layers).
@@ -2005,7 +2123,10 @@
         const s3 = (fCss * DOOR_W * 2) / Math.max(0.3, DOOR_Z - stops[3]) / 124;
         const [px, py] = loc(0, DOOR_TOP + LINTEL + 0.03, dz);
         if (plate) put(plate, "_tf", "transform", `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${((sd * plateK) / sw).toFixed(4)}) translate(-50%, -100%)`);
-        setPlate(clamp01((sd / s3 - 0.45) / 0.35).toFixed(3));
+        // (Nothing at all until you are well on the way: never a faint, oversized
+        // ghost of it floating over the far door from the stop before.)
+        const pv = clamp01((sd / s3 - 0.55) / 0.3) * clamp01((t - 2.3) / 0.4);
+        setPlate(pv < 0.02 ? "0" : pv.toFixed(3));
         // Far down the hall the plate dims toward the wall's tone, as the lightboxes do.
         const far = (Math.round(0.3 * clamp01((dz - 11) / 8) * 33) / 33).toFixed(2);
         if (portal._far !== far) { portal._far = far; plate?.style.setProperty("--far", far); }
@@ -2064,6 +2185,9 @@
       yaw = 0;
     }
     const h = Math.round(t);
+    // (The dial goes over as you set off for that stop, and back as you leave it.)
+    const dodge = dodgeStop >= 0 && mode === "hall" && (glide ? glide.target === dodgeStop : h === dodgeStop);
+    if (dodge !== dodged) { dodged = dodge; document.documentElement.classList.toggle("dial-dodge", dodge); }
     if (h !== here) {
       here = h;
       routeStops.forEach((a) => {
@@ -2112,6 +2236,8 @@
     const m0 = opts.m0 != null ? opts.m0 : ms && v ? Math.max(-1.5, Math.min(2.5, (v * ms) / (target - t))) : 0;
     // (From a moving glide, timed from its last frame, so the next frame moves on.)
     glide = { from: t, target, kind, ms, t0: fin(opts.t0) ? opts.t0 : m0 && fin(last) ? last : -1, m0, m1: 0, v: 0 };
+    // Walking up to the entryway: its line of sight clears while you walk.
+    if (target === 3 && t < 2.999) clearDoor();
     if (kind === "door" && ms && target === 3) {
       // Run on into the entryway: the walk ends moving, at the speed the push
       // starts with (its slope s0, from the push's geometric zoom), so there's no stop.
@@ -2269,18 +2395,37 @@
     if (e.touches.length !== 1 || zoomed() || still()) { ty = null; return; }
     ty = e.touches[0].clientY; tx = e.touches[0].clientX;
   }, { passive: true });
+  // A decisive vertical move walks at once (36 px, clearly more up/down than
+  // sideways), before the finger lifts; the rest of that gesture is ignored.
+  // A shorter or more diagonal swipe still walks on lift.
+  let swiped = false;
+  window.addEventListener("touchstart", () => { swiped = false; }, { passive: true, capture: true });
   window.addEventListener("touchmove", (e) => {
     if (e.touches.length !== 1) { ty = null; return; }
     if (ty === null) return;
     if (e.cancelable) e.preventDefault();
+    if (swiped || M.dialHeld) return;
+    const dy = ty - e.touches[0].clientY, dx = tx - e.touches[0].clientX;
+    if (Math.abs(dy) >= 36 && Math.abs(dy) > 1.5 * Math.abs(dx)) { swiped = true; stepBy(Math.sign(dy), { kind: "touch" }); }
+    else if (Math.abs(dx) >= 24 && Math.abs(dx) > 1.5 * Math.abs(dy)) nudge(Math.sign(dx));
   }, { passive: false });
   window.addEventListener("touchend", (e) => {
     if (ty === null || e.touches.length) return;
     const dy = ty - e.changedTouches[0].clientY, dx = tx - e.changedTouches[0].clientX;
     ty = null;
-    if (M.dialHeld) return;
+    if (M.dialHeld || swiped) return;
     if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) stepBy(Math.sign(dy), { kind: "touch" });
   });
+  // A sideways swipe moves nothing but the hall answers it: the camera leans 7 px
+  // that way and settles (the hall is alive; up and down is the way it goes).
+  let nudged = 0;
+  function nudge(dir) {
+    if (reduce.matches || still() || glide || nudged || !canvas.animate) return;
+    nudged = dir;
+    const px = 7 * -dir;
+    for (const el of [canvas.parentElement, foreC, signsEl]) el?.animate?.([{ translate: "0 0" }, { translate: `${px}px 0`, offset: 0.35 }, { translate: "0 0" }], { duration: DUR[3] * 0.6, easing: "cubic-bezier(0.3, 0.6, 0.4, 1)" });
+    setTimeout(() => { nudged = 0; }, DUR[3]);
+  }
   window.addEventListener("keydown", (e) => {
     if (still() || e.target.closest?.("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key, src = { kind: "key", repeat: e.repeat };
@@ -2687,6 +2832,8 @@
         }
         dirty = true; kick();
       },
+      // Everyone in the hall, in world metres (crowd checks).
+      people: () => crowd.map((p) => ({ x: +p.x.toFixed(2), z: +(p.z - DOOR_Z).toFixed(2), hz: +p.hz.toFixed(2), v: +p.v.toFixed(2), vis: +p.vis.toFixed(2), svis: +p.svis.toFixed(2), nf: +(p.nf ?? 1).toFixed(2), cz: +camv(p.x, YF, p.z - zc)[2].toFixed(2), wi: p.wi, n: p.wp.length, jamb: !!p.jamb, end: p.wp[p.wp.length - 1].map((q) => +q.toFixed(2)), wp: p.wp.map((q) => [+q[0].toFixed(2), +(q[1] - DOOR_Z).toFixed(2)]), lane: p.wp.lane })),
       // The camera and the mode (motion checks).
       pose: () => ({ t, zc, camX, yaw, mode, door: !!doorFlight, veil: veilA, glide: !!glide, pops: popN, cam: cam.lvl, camLit: flashEl?.parentElement?.style.getPropertyValue("--cam-lit") || "" }),
       // A staged person's core on screen (CSS px): [x0, y0, x1, y1], and their depth.
@@ -2751,7 +2898,7 @@
     const s = slides[cur];
     const WZ = DOOR_Z + WIN_Z, r0 = Math.max(0.06, WZ - zc), r1 = Math.min(r0, Math.max(0.05, fillDist()));
     try {
-      sessionStorage.setItem("sd-door", "1");
+      sessionStorage.setItem("sd-door", "1"); sessionStorage.setItem("sd-door-at", String(Date.now()));
       if (s?.id) { sessionStorage.setItem("sd-door-photo", s.id); sessionStorage.setItem("sd-door-frame", doorFrame(s, reduce.matches ? 0 : r1)); }
     } catch (err) {}
     // Back from the archive with the browser's Back: you're standing at the entryway.
@@ -2822,7 +2969,8 @@
       t = 3; apply();
       arrivedAt = now;
       setTimeout(() => document.documentElement.classList.remove("from-photos", "is-back"), 900);
-      if (d.target !== 3) walkTo(d.target, GLIDE + Math.abs(3 - d.target) * DUR[2], "hash", d.m1 ? { m0: Math.min(1.5, d.walkM0), t0: d.t0 + DUR[2] * 0.5 + ENTER } : {});
+      // (The walk takes this same frame: no held pose between the back-out and the walk.)
+      if (d.target !== 3) { walkTo(d.target, GLIDE + Math.abs(3 - d.target) * DUR[2], "hash", d.m1 ? { m0: Math.min(1.5, d.walkM0), t0: d.t0 + DUR[2] * 0.5 + ENTER } : {}); if (glide) stepGlide(now); }
       // Staying at the entryway: the projector carries on from the photograph you came back with.
       else afterFrames(2, () => { hashFor(3); atStop(3, true); });
     }
@@ -2836,7 +2984,7 @@
     const e = d.t0 < 0 ? 0 : herm(clamp01((now - d.t0) / ENTER), d.s0 || 0, 0);
     d.rev = { t0: now, e0: e, ms: Math.max(DUR[2] + 120, ENTER * e), v0: veilA };
     document.body.classList.remove("is-entering");
-    try { ["sd-door", "sd-door-photo", "sd-door-frame"].forEach((k) => sessionStorage.removeItem(k)); } catch (err) {}
+    try { ["sd-door", "sd-door-at", "sd-door-photo", "sd-door-frame"].forEach((k) => sessionStorage.removeItem(k)); } catch (err) {}
     kick();
     return true;
   }
@@ -2870,6 +3018,7 @@
   }
   window.addEventListener("pageshow", (e) => {
     if (!e.persisted) return;
+    try { ["sd-door", "sd-door-at", "sd-door-photo", "sd-door-frame"].forEach((k) => sessionStorage.removeItem(k)); } catch (err) {}
     if (hi?.img.isConnected) hi.img.remove();
     dropHi();
     doorFlight = null;
@@ -2931,8 +3080,11 @@
   const camC = document.querySelector("canvas.art-cam"), K = camC?.getContext("2d");
   const flashEl = document.querySelector(".portal-flash");
   const dots = [];
-  for (let lat = -80; lat <= 80; lat += 8) for (let lon = -180; lon < 180; lon += 8) {
-    dots.push({ lat: (lat * Math.PI) / 180, lon: (lon * Math.PI) / 180, land: isLand(lon, lat) });
+  // Each row's dots are spaced as far apart as at the equator (fewer toward the
+  // poles), so the tilted north cap reads as globe, not as concentric stripes.
+  for (let lat = -80; lat <= 80; lat += 8) {
+    const n = Math.max(6, Math.round(45 * Math.cos((lat * Math.PI) / 180))), step = 360 / n;
+    for (let i = 0; i < n; i++) { const lon = -180 + i * step; dots.push({ lat: (lat * Math.PI) / 180, lon: (lon * Math.PI) / 180, land: isLand(lon, lat) }); }
   }
   const SPIN = 0.26, SHADES = 5;
   let spin = 2.2, globeLast = 0;

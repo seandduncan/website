@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script src="/assets/machine.js?v=d996bc04d2"></script>
-  <link rel="stylesheet" href="/assets/machine.css?v=6e3d89467f">
-  <link rel="stylesheet" href="/assets/portal.css?v=248adaed65">
-  <script src="/assets/flapboard.js?v=19a2517e59" defer></script>
+  <script src="/assets/machine.js?v=145c3b8ed3"></script>
+  <link rel="stylesheet" href="/assets/machine.css?v=6ecf7ea728">
+  <link rel="stylesheet" href="/assets/portal.css?v=f931b65f16">
+  <script src="/assets/flapboard.js?v=f0b8d2ca6d" defer></script>
   <style>
     body {
       display: grid;
@@ -30,6 +30,8 @@
       padding-left: max(var(--gutter), env(safe-area-inset-left));
       padding-right: max(var(--gutter), env(safe-area-inset-right));
     }
+    /* Phones: the pill sits on the screen's axis, as on home. */
+    @media (max-width: 729px) { header { justify-content: center; } }
     main { display: grid; place-items: center; padding: 24px var(--gutter) 15vh; }
     /* The route stays over the rods. */
     header { position: relative; z-index: 1; }

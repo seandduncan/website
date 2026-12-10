@@ -45,6 +45,13 @@ From the pixels
   tone mapping), as CIE L* 0-100, on a 512 px copy. dark below 18, bright from
   38, dim between. Validated by eye on contact sheets of all 107 photographs
   (Dec 2026): 36 dark, 38 dim, 33 bright.
+- `strong` (0-1): how strong the frame reads, colourfulness x contrast:
+  Hasler and Suesstrunk's colourfulness M (spread and mean of the opponent
+  channels R-G and (R+G)/2-B, sRGB 0-255) / 100, times the standard
+  deviation of L* / 50, on a 512 px copy; capped at 1. b&w frames score
+  near 0. The manifest's top-level `start` is the id of the strongest frame:
+  the default likeness order (no filter, no search) starts from it. Checked
+  by eye on contact sheets of all 107 photographs (Dec 2026).
 - `orientation`, `w`, `h`: the shape.
 - `xy` and `near`: where look-alike photos sit together (colour, luminance
   and edge histograms, t-SNE), for drift and "likeness".
@@ -83,6 +90,12 @@ searchable: `alt` (read by screen readers), `title`, `caption`, `focus`
 door projector (corridor.js) and the link-preview crop; the archive itself
 ignores them. `og_focus` positions the cover's 1200x630 link-preview crop
 (default: `focus`).
+
+Share pages: one static page per photograph at /photos/p/<id>/ (written to
+public/photos/p/<id>/index.html), so a shared link previews that photograph:
+its link-preview tags (og:image = its -m file, og:image:alt = its alt text),
+then an immediate redirect to /photos/?photo=<id>. Nothing else: no capture
+data, no tracking. Pages of photographs that are gone are removed.
 """
 
 from __future__ import annotations
@@ -91,6 +104,7 @@ import argparse
 import colorsys
 import csv
 import hashlib
+import html
 import json
 import re
 import sys
@@ -106,6 +120,9 @@ DETAILS = ROOT / "photos" / "details.csv"
 OUT = ROOT / "public" / "photos"
 IMG = OUT / "img"
 SIZES = {"s": 480, "m": 1400, "l": 2048}
+SITE = "https://seanduncan.dev"
+SHARE_DIR = "p"  # share pages: public/photos/p/<id>/index.html
+PHOTO_ID = re.compile(r"^[0-9a-f]{10}$")
 EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 BURST_SECONDS = 120
 # The brightness key: log-average luminance as L*. Thresholds checked by eye
@@ -347,6 +364,28 @@ def key_info(img: Image.Image) -> dict:
     return {"key": key, "lum": round(float(lum), 1)}
 
 
+def strength(img: Image.Image) -> float:
+    """How strong a frame reads: colourfulness x contrast, 0-1.
+
+    Colourfulness is Hasler and Suesstrunk's M (2003): the spread plus 0.3 x
+    the mean of the opponent channels rg = R - G and yb = (R + G) / 2 - B
+    (sRGB 0-255); about 100 is very colourful. Contrast is the standard
+    deviation of L* (0-100); 50 is the most two tones can give. Each is scaled
+    by that figure and their product is capped at 1.
+    """
+    small = img.convert("RGB")
+    small.thumbnail((512, 512), Image.Resampling.BILINEAR)
+    a = np.asarray(small, dtype=np.float32)
+    rg = a[..., 0] - a[..., 1]
+    yb = 0.5 * (a[..., 0] + a[..., 1]) - a[..., 2]
+    m = float(np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean()))
+    x = a / 255.0
+    lin = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+    y = lin @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lstar = np.where(y > 0.008856, 116 * np.cbrt(y) - 16, 903.3 * y)
+    return round(min(1.0, m / 100 * float(lstar.std()) / 50), 3)
+
+
 def is_scan(meta: dict, name: str) -> bool:
     """Film, recognised from the file: a scanner's make in its EXIF, or a lab
     scanner's roll-and-frame numbering as the original file's name."""
@@ -502,6 +541,71 @@ def save_sizes(img: Image.Image, pid: str, rebuild: bool) -> dict:
     return out
 
 
+def share_page(p: dict, size: tuple[int, int]) -> str:
+    """A photograph's share page: link-preview tags, then straight on to the archive."""
+    e = lambda v: html.escape(str(v), quote=True)
+    url = f"{SITE}/photos/{SHARE_DIR}/{p['id']}/"
+    to = f"/photos/?photo={p['id']}"
+    title = f"{p['title']} | sean duncan" if p.get("title") else "photograph | sean duncan"
+    alt = p.get("alt") or ""
+    lines = [
+        "<!doctype html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="color-scheme" content="dark">',
+        f"<title>{e(title)}</title>",
+        f'<link rel="canonical" href="{e(url)}">',
+        '<meta property="og:type" content="website">',
+        f'<meta property="og:title" content="{e(title)}">',
+        f'<meta property="og:url" content="{e(url)}">',
+        f'<meta property="og:image" content="{e(SITE + p["src"]["m"])}">',
+        '<meta property="og:image:type" content="image/webp">',
+        f'<meta property="og:image:width" content="{size[0]}">',
+        f'<meta property="og:image:height" content="{size[1]}">',
+    ]
+    if alt:
+        lines.append(f'<meta property="og:image:alt" content="{e(alt)}">')
+    lines.append('<meta name="twitter:card" content="summary_large_image">')
+    if alt:
+        lines.append(f'<meta name="twitter:image:alt" content="{e(alt)}">')
+    lines += [
+        f'<meta http-equiv="refresh" content="0; url={e(to)}">',
+        f"<script>location.replace({json.dumps(to)})</script>",
+        "</head>",
+        "<body>",
+        f'<a href="{e(to)}">open the photograph</a>',
+        "</body>",
+        "</html>",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_share_pages(photos: list[dict]) -> int:
+    """One share page per photograph at /photos/p/<id>/; pages of removed photographs go.
+    A page is rewritten only when its text changes."""
+    root = OUT / SHARE_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    ids = set()
+    for p in photos:
+        ids.add(p["id"])
+        with Image.open(IMG / Path(p["src"]["m"]).name) as im:
+            size = im.size
+        page = root / p["id"] / "index.html"
+        text = share_page(p, size)
+        if not page.exists() or page.read_text(encoding="utf-8") != text:
+            page.parent.mkdir(exist_ok=True)
+            page.write_text(text, encoding="utf-8")
+    for d in root.iterdir():
+        if d.is_dir() and PHOTO_ID.match(d.name) and d.name not in ids:
+            (d / "index.html").unlink(missing_ok=True)
+            if not any(d.iterdir()):
+                d.rmdir()
+    return len(ids)
+
+
 def main() -> int:
     global OUT, IMG, DETAILS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -536,6 +640,7 @@ def main() -> int:
         w, h = img.size
         colours = colour_info(img)
         colours.update(key_info(img))
+        colours["strong"] = strength(img)
         colours["tone"] = tone_info(img)
         if colours["tone"] == "b&w":
             colours["families"] = ["b&w"]
@@ -622,13 +727,17 @@ def main() -> int:
     for p in photos:
         p.pop("og_focus", None)  # only for the link-preview crop
 
+    # Where the default likeness order starts: the strongest frame (the newest on a tie).
+    start = max(photos, key=lambda p: p.get("strong", 0))["id"] if photos else None
     manifest = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "count": len(photos),
+        "start": start,
         "photos": photos,
     }
     (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Wrote {len(photos)} photographs to {OUT / 'manifest.json'}")
+    print(f"Wrote {len(photos)} photographs to {OUT / 'manifest.json'} (start {start})")
+    print(f"Wrote {write_share_pages(photos)} share pages to {OUT / SHARE_DIR}")
     return 0
 
 

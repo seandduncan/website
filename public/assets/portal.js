@@ -49,6 +49,8 @@ const FAIL_MS = 12000;   // then say it didn't load
 const PROBE_MS = 8000;   // a probe that hasn't answered by then is "slow", not "down"
 const GRACE_MS = 1500;   // after load, how long an app that must say ready has to say it
 const RECEDE = 600;      // the app turning away into the black
+const EASE_RECEDE = "cubic-bezier(0.33, 0.12, 0.8, 0.6)"; // moves at once, leaves at speed
+const RECEDE_HALL = 0.3; // the hall starts turning back this far into the recede
 const REVEAL = 680;      // the app coming forward out of the black
 const EASE_REVEAL = "cubic-bezier(0.45, 0, 0.2, 1)"; // a toe, then a long settle
 const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 250, HOLD_HARD = 1200; // on black before the reveal (see settle())
@@ -147,15 +149,17 @@ const ARROW_AGAIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8.
 const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return url; } };
 // The rail's exit comes after the app's name in the document (it is drawn on the
 // left all the same), so it is the stop just before the app: Shift+Tab from the
-// app's first control lands on it.
+// app's first control lands on it. The exit is the hall's compact lit plate
+// (machine.css .lit-plate.is-s) with its tab holding the arrow, like every
+// "close"; the name carries its sign's number ("01") in a dark tab.
 function build(p) {
   const view = document.createElement("section");
   view.className = "app-view";
   view.setAttribute("aria-label", p.title);
   view.innerHTML = `
     <div class="app-rail">
-      <a class="app-name" href=""><span class="app-name-plate"><span class="app-name-text"></span>${ARROW_OUT}</span></a>
-      <button class="app-exit" type="button"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
+      <a class="app-name" href=""><span class="app-name-plate"><span class="num-cell app-name-tab" hidden></span><span class="app-name-text"></span>${ARROW_OUT}</span></a>
+      <button class="app-exit lit-plate is-s" type="button"><span class="num-cell">${ARROW_BACK}</span><span class="app-word">exit</span></button>
     </div>
     <p class="app-say visually-hidden" role="status"></p>
     <div class="app-wait" aria-hidden="true"></div>
@@ -164,6 +168,8 @@ function build(p) {
   const name = view.querySelector(".app-name");
   name.href = p.home;
   name.querySelector(".app-name-text").textContent = p.title;
+  const tab = p.sign.querySelector(".sign-tab")?.textContent.trim();
+  if (tab) Object.assign(name.querySelector(".app-name-tab"), { textContent: tab, hidden: false });
   name.setAttribute("aria-label", `${p.title}, open at ${hostOf(p.home)}`);
   view.querySelector(".app-exit").setAttribute("aria-label", `exit ${p.title}`);
   view.querySelector(".app-exit").addEventListener("click", () => close("ui"));
@@ -181,8 +187,8 @@ function failView(o, offline) {
   box.innerHTML = `
     <p class="visually-hidden"></p>
     <div class="app-fail-go">
-      <button class="app-retry" type="button">${ARROW_AGAIN}<span>retry</span></button>
-      ${offline ? "" : `<a class="app-open" href="">${ARROW_OUT}<span></span></a>`}
+      <button class="app-retry lit-plate" type="button"><span class="num-cell">${ARROW_AGAIN}</span><span class="app-word">retry</span></button>
+      ${offline ? "" : `<a class="app-addr" href="">${ARROW_OUT}<span></span></a>`}
     </div>`;
   box.querySelector("p").textContent = offline ? "no connection" : `${o.p.title} didn't load`;
   // The words are the hidden line above (the alert); the board is drawn only.
@@ -190,10 +196,10 @@ function failView(o, offline) {
   const board = fb ? fb.make(lines) : Object.assign(document.createElement("p"), { className: "app-fail-text", textContent: lines.join(" ") });
   board.setAttribute("aria-hidden", "true");
   box.querySelector(".app-fail-go").before(board);
-  const open = box.querySelector(".app-open");
-  if (open) {
-    open.href = o.p.home;
-    open.querySelector("span").textContent = `open ${hostOf(o.p.home)}`;
+  const addr = box.querySelector(".app-addr");
+  if (addr) {
+    addr.href = o.p.home;
+    addr.querySelector("span").textContent = `open ${hostOf(o.p.home)}`;
   }
   const again = box.querySelector(".app-retry");
   again.addEventListener("click", () => retry(o));
@@ -567,7 +573,10 @@ async function close(kind, { instant: uaInstant = false } = {}) {
       ],
       // Moves at once (it answers the press); it turns and slides toward its
       // side the way a frontal plane does when the camera yaws away from it.
-      { duration: RECEDE, easing: "cubic-bezier(0.33, 0.12, 0.6, 0.9)", fill: "forwards" },
+      // It ends still going (into the black), not settling: the hall's turn has
+      // started under it by then and is speeding up, so the two speeds cross and
+      // read as one turn of the camera, not two (see RECEDE_HALL).
+      { duration: RECEDE, easing: EASE_RECEDE, fill: "forwards" },
     );
     recede = a.finished.catch(() => {});
   }
@@ -575,7 +584,7 @@ async function close(kind, { instant: uaInstant = false } = {}) {
   // 2. The corridor turns back to the hallway. It starts black (facing the
   //    opening) as the app is going, so the two read as one turn of the camera.
   const turn = (async () => {
-    if (live && !instant) await later(RECEDE * 0.4);
+    if (live && !instant) await later(RECEDE * RECEDE_HALL);
     // Back while still flying in: if the corridor can turn the flight round where
     // it is (turnBack: a promise, settled at the sign; null when there's no
     // flight in the air to turn), it does; otherwise the flight finishes first.

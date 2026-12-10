@@ -13,35 +13,13 @@
      Every glow in the archive's chrome follows it, so the room brightens and
      dims with the dial as visibly as the hallway does. Photographs never do. */
   --lit: calc(var(--exposure, 1) * var(--lamp));
-  /* The room's light falls from the ceiling (the tubes: body.archive::before). */
+  /* The room's light falls from the bar's lit edge. */
   background:
     linear-gradient(to bottom, rgb(var(--light-rgb) / calc(0.09 * var(--lit))), rgb(var(--light-rgb) / 0) 40vh),
     var(--bg);
 }
-/* The ceiling: rows of fluorescent tubes between the bar's lit edge and the stage, long
-   and bright near the eye, shorter, thinner and closer together as they recede, each
-   with brighter end caps. They converge on the room's axis and fade out toward the side
-   walls, and they stop where the stage begins: nothing shows between the photographs. */
-body.archive::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  left: 0;
-  right: 0;
-  top: var(--bar-offset, 64px);
-  height: max(0px, calc(var(--ceiling, 148px) - var(--bar-offset, 64px)));
-  pointer-events: none;
-  --tube: rgb(var(--light-rgb) / calc(0.5 * var(--lit)));
-  --cap: rgb(var(--light-rgb) / calc(0.85 * var(--lit)));
-  background:
-    linear-gradient(90deg, transparent 38px, var(--cap) 38px 42px, var(--tube) 42px 158px, var(--cap) 158px 162px, transparent 162px) calc(50% - 100px) 18% / 200px 2px repeat-x,
-    linear-gradient(90deg, transparent 32px, var(--cap) 32px 35px, rgb(var(--light-rgb) / calc(0.34 * var(--lit))) 35px 105px, var(--cap) 105px 108px, transparent 108px) calc(50% - 70px) 52% / 140px 1.5px repeat-x,
-    linear-gradient(90deg, transparent 22px, rgb(var(--light-rgb) / calc(0.5 * var(--lit))) 22px 24px, rgb(var(--light-rgb) / calc(0.22 * var(--lit))) 24px 66px, rgb(var(--light-rgb) / calc(0.5 * var(--lit))) 66px 68px, transparent 68px) calc(50% - 45px) 80% / 90px 1px repeat-x;
-  -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 30%, #000 70%, transparent 96%);
-  mask-image: linear-gradient(90deg, transparent 4%, #000 30%, #000 70%, transparent 96%);
-}
-/* Phones: the rail sits right under the bar; there is no ceiling to see. */
-@media (max-width: 900px), (max-height: 500px) and (pointer: coarse) { body.archive::before { display: none; } }
+/* No ceiling tubes: nothing drawn crosses the bar, the deck or the rail. The bar's lit
+   edge and the light falling from it (above) say "a lit room". */
 /* clip, not hidden: a hidden box is still a scroll container, and anything that
    asks to be scrolled into view (a strip frame, a rail key) slid the page sideways. */
 .archive.fixed-view { height: 100vh; height: 100svh; overflow: hidden; overflow: clip; }
@@ -93,6 +71,7 @@ html.from-door:not(.hero-up) .bar::after { animation-play-state: paused; }
 .door-cut.is-up { visibility: visible; }
 .door-cut-img { position: absolute; max-width: none; transform-origin: 0 0; will-change: transform; }
 /* Leaving for the hallway: the lights go out, and the corridor takes over on black. */
+html.leaving body { pointer-events: none; }
 html.leaving .arrival { visibility: visible; animation: lights-out var(--dur-2) linear both; }
 html.leaving .arrival-tube { animation: none; opacity: 0; }
 @keyframes lights-out { from { opacity: 0; } to { opacity: 1; } }
@@ -142,11 +121,13 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
    in a recess, machine.css .inset-well), the lighting and filters are steel lamp
    keys like the rail's, and a count is a numbered tab (.num-cell), never a badge. */
 .search { flex: 0 1 300px; width: 300px; min-width: 140px; }
+/* The whole well is the field: a tap on its glyph types too (a narrow well is little more than its glyph). */
+.bar .search > input { position: absolute; inset: 0; padding-left: 35px; }
 .bar .key { height: var(--h-3); min-width: var(--h-3); }
 /* A count inside a key: a dark tab at its right end; it stays dark when the key lights. */
 .key > .num-cell { height: 24px; min-width: 24px; padding: 0 5px; font-size: var(--t-xs); }
 .key > .num-cell:last-child { margin-right: -4px; }
-.filters-btn { gap: 8px; padding: 0 10px; font-size: var(--t-s); }
+.key.filters-btn { gap: 8px; padding: 0 10px; font-size: var(--t-s); }
 .filters-btn svg rect { fill: none; }
 .filters-btn svg .lit, .rail-more svg .lit { fill: currentColor; }
 /* Lit while its drawer (or sheet) is open, like every key that is on. */
@@ -186,8 +167,8 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 .views button + button::before {
   content: "";
   position: absolute;
-  left: 0;
-  width: 24px;
+  left: 6px;
+  width: 20px;
   top: 50%;
   height: 1px;
   background: var(--line-strong);
@@ -197,16 +178,20 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   .views button:hover { color: var(--ink); }
   /* The key for each station, shown on hover; never read aloud (aria-keyshortcuts says it). */
   /* The key for each station, in the space after its label on the same line (never off its corner). */
-  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: var(--t-2xs); font-variation-settings: var(--narrow-s); font-variant-numeric: tabular-nums; color: var(--ink2); opacity: 0; transition: opacity var(--dur-1); }
+  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: var(--t-2xs); font-variation-settings: var(--narrow-s); font-variant-numeric: tabular-nums; color: var(--ink2); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
   .views button:hover::after, .views button:focus-visible::after { opacity: 0.8; }
 }
 .views button[aria-current="true"] { color: var(--ink); }
+/* A press lights the station's lamp, as on the route. */
+.views button:is(:active, .is-pressed) .dot { background: var(--light); border-color: var(--light); }
 .views button[aria-current="true"] .dot { background: var(--light); border-color: var(--light); box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55); }
 /* Sort: a steel key with a split-flap readout that states the order and turns once
    when it changes (machine.flip). Play: a lit plate with a dark tab holding the triangle. */
-.sort { flex: none; height: var(--h-3); gap: 8px; padding: 0 8px 0 12px; font-size: var(--t-s); }
-.sort-h { color: var(--ink2); font-variation-settings: var(--narrow); }
-.sort .sort-flap { width: 8.6ch; height: 30px; font-size: var(--t-s); letter-spacing: 0.03em; }
+/* (.key.sort, .key.filters-btn: after .key in the cascade's eyes, whatever the order here.) */
+.key.sort { flex: none; height: var(--h-3); gap: 10px; padding: 0 0 0 12px; font-size: var(--t-s); }
+.sort-h { color: var(--ink2); font-variation-settings: var(--narrow-s); }
+/* The flap is the plate's flush tab (as play's): full height, a steel seam on its left. */
+.key.sort .sort-flap { margin-right: 0; align-self: stretch; width: 8.6ch; height: auto; font-size: var(--t-s); letter-spacing: 0.04em; box-shadow: inset 1px 0 rgb(var(--steel2-rgb)); }
 .play { flex: none; }
 .play .num-cell svg path { fill: currentColor; stroke: none; }
 .play .num-cell svg { width: 13px; height: 13px; }
@@ -267,7 +252,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color var(--dur-1), color var(--dur-1);
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .key svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
 .key-glyph, .key-swatch { padding: 0; width: 32px; }
@@ -286,7 +271,9 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 }
 /* A lit swatch is a lit plate with its gel on it, like every other lit key. */
 .key-swatch[aria-pressed="true"] .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
-.key:disabled { opacity: 0.3; cursor: default; }
+.key:disabled { opacity: 0.35; cursor: default; }
+/* A gel with nothing behind it is an empty square, never its colour gone muddy. */
+.key:disabled .key-gel { background: none !important; box-shadow: inset 0 0 0 1px var(--ink2); }
 /* What is on: lit chips right after the counter, each with its own way out. */
 .key-chip { padding: 0 6px 0 10px; gap: 4px; border-color: var(--light); background: var(--light); color: var(--sign-ink); font-weight: 600;
   box-shadow: 0 0 12px rgb(var(--light-rgb) / calc(0.45 * var(--lit, 1))), inset 0 1px rgb(255 255 255 / 0.4); }
@@ -297,63 +284,23 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 @media (hover: hover) { .key-chip:hover { color: var(--sign-ink); filter: brightness(1.08); } .key-chip:hover svg:last-child { opacity: 1; } }
 /* The counter: how many are showing. Once anything is on, it is the way back to all. */
 .rail-count { flex: none; display: flex; align-items: center; }
-/* One width whatever it says ("107" or "107/107 ×"), so the keys after it never move. */
+/* One width whatever it says ("107" or "33/107 ×"), so the keys after it never move.
+   Unfiltered: a dark count cell (as the door plate's). Filtered: a steel key holding
+   the lit count, with its way back to all (the ×). */
 .counter {
   display: inline-flex;
-  align-items: baseline;
-  gap: 1px;
+  align-items: center;
   width: 92px;
   height: 32px;
   margin-right: 6px;
-  padding: 0 0 0 1px;
-  font-variation-settings: var(--narrow);
   font-variant-numeric: tabular-nums;
-  color: var(--ink2);
-  line-height: 32px;
 }
-.counter-n { font-size: var(--t-m); font-weight: 600; letter-spacing: 0.02em; }
-.counter-of { font-size: var(--t-2xs); opacity: 0.8; font-variation-settings: var(--narrow-s); }
-button.counter {
-  appearance: none;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 9px;
-  border: 1px solid rgb(var(--light-rgb) / 0.7);
-  border-radius: var(--r-1);
-  background: rgb(var(--light-rgb) / 0.12);
-  color: var(--ink);
-  cursor: pointer;
-}
-button.counter .counter-n { color: var(--light); text-shadow: 0 0 10px rgb(var(--light-rgb) / 0.6); }
-button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
-@media (hover: hover) { button.counter:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.2); } }
-
-/* A lightbox plate: an opal face in a dark steel frame. Used for the one
-   action that says "go" (show N, open, all N); never a loud filled accent. */
-.plate {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: var(--h-3);
-  padding: 0 16px;
-  border: 3px solid rgb(var(--steel2-rgb));
-  border-radius: var(--r-1);
-  outline-offset: 3px;
-  background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 62%, var(--light)));
-  box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 8px rgb(var(--light-rgb) / 0.35), 0 0 18px rgb(var(--light-rgb) / 0.12);
-  color: var(--sign-ink);
-  font-size: var(--t-s);
-  font-weight: 600;
-  font-variation-settings: var(--narrow);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-}
-.plate:disabled { background: rgb(var(--steel3-rgb)); color: var(--ink2); box-shadow: none; cursor: default; }
+.counter > .num-cell { height: 26px; padding: 0 7px; font-size: var(--t-m); font-weight: 600; font-variation-settings: var(--narrow); letter-spacing: 0.04em; }
+.key.counter { justify-content: flex-start; gap: 4px; padding: 0 6px 0 3px; }
+.key.counter > .num-cell { flex: none; }
+.key.counter svg { width: 14px; height: 14px; margin-left: auto; }
+.counter .num-cell-of { margin-left: 1px; }
 .filters-foot .lit-plate > .num-cell { min-width: 44px; }
-.plate[hidden] { display: none; }
 
 /* ---------- stage ---------- */
 .stage { grid-area: stage; position: relative; z-index: 2; min-height: 0; outline: none; }
@@ -427,11 +374,11 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   display: block;
   width: 100%;
   aspect-ratio: var(--ar);
-  background: #0e0e0e;
+  background: var(--avg, #0e0e0e);
   /* The mount: a neutral black card drawn outside the picture, so it never changes the row
      and never puts a colour next to a photograph. */
   box-shadow: 0 0 0 var(--mount) #0e0e0e, 0 1px 0 var(--mount) rgb(255 255 255 / 0.12), 0 6px 14px 4px rgb(0 0 0 / 0.22);
-  transition: transform var(--dur-1), box-shadow var(--dur-1);
+  transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .slide img { width: 100%; height: 100%; object-fit: cover; }
 /* A file that won't load leaves the plain mount, never the browser's broken-image icon. */
@@ -486,7 +433,7 @@ img.is-broken { visibility: hidden; }
 .hue-strip.is-chosen { box-shadow: inset 3px 0 0 var(--gel), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 4px rgb(var(--steel2-rgb)), 0 0 0 5px rgb(var(--steel-hi-rgb) / 0.5); }
 .hue-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 8px; }
 /* A chosen colour's frames: justified rows at their own shapes (archive.js sets each width). */
-.hue-strip.is-chosen .hue-tiles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.hue-strip.is-chosen .hue-tiles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; align-content: center; min-height: 100%; }
 .hue-strip.is-chosen .hue-tiles > li { flex: none; width: calc(var(--ar, 1) * 104px); max-width: 100%; }
 .hue-strip.is-chosen .hue-tile img { aspect-ratio: var(--ar, 1); height: auto; }
 .hue-strip.is-chosen .hue-none { width: 100%; }
@@ -501,8 +448,8 @@ img.is-broken { visibility: hidden; }
 .hue-card-art { display: block; width: 100%; height: auto; aspect-ratio: 1; background: #0b0b0b; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08); }
 .hue-card-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .hue-card-foot .hue-bar { flex: 1; height: 6px; box-shadow: 0 0 0 1px var(--line); }
-.hue-card-n { font-size: var(--t-xs); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); }
-.hue-card:disabled { opacity: 0.3; cursor: default; }
+.hue-card-n { font-size: var(--t-2xs); font-weight: 400; line-height: 1; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); }
+.hue-card:disabled { opacity: 0.35; cursor: default; }
 .hue-card:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
 @media (hover: hover) { .hue-card:not(:disabled):hover .hue-card-art { box-shadow: 0 0 0 2px var(--light); } .hue-card:not(:disabled):hover { color: var(--ink); } }
 .hue-none { grid-column: 1 / -1; color: var(--ink2); }
@@ -524,18 +471,20 @@ img.is-broken { visibility: hidden; }
   transform: translateX(-104%);
   visibility: hidden;
   touch-action: pan-y;
-  transition: transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2);
+  transition: transform var(--dur-2) var(--ease-in), visibility 0s linear var(--dur-2);
 }
 /* Everything in the drawer scrolls up and down natively and leaves sideways swipes to it
    (a scroller's own default would otherwise take them over the facets). */
 .filters * { touch-action: pan-y;
 }
 .filters-open { overflow: hidden; }
-.filters-open .filters { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
+.filters.is-open { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
 /* The veil fades with the drawer, both ways. */
-.veil { position: fixed; inset: 0; z-index: 590; background: rgb(0 0 0 / 0.5); touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease), visibility 0s linear var(--dur-2); }
-.filters-open .veil { opacity: 1; visibility: visible; transition: opacity var(--dur-2) var(--ease); }
+.veil { position: fixed; inset: 0; z-index: 590; background: rgb(0 0 0 / 0.5); touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease-in), visibility 0s linear var(--dur-2); }
+.veil.is-open { opacity: 1; visibility: visible; transition: opacity var(--dur-2) var(--ease); }
 .filters-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px max(24px, env(safe-area-inset-left)); padding-top: max(16px, env(safe-area-inset-top)); }
+/* One control height in the drawer's head: clear and close are both 44px faces. */
+.filters-head .key, .filters-head .lit-plate { height: var(--h-3); }
 .filters-head h2 { margin: 0 auto 0 0; font-size: var(--t-l); font-weight: 500; font-variation-settings: var(--wide); letter-spacing: -0.02em; }
 /* Sort lives here on phones, as a four-way switch. */
 .drawer-sort { display: none; padding: 0 24px 12px max(24px, env(safe-area-inset-left)); }
@@ -543,13 +492,15 @@ img.is-broken { visibility: hidden; }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
 .seg button { appearance: none; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink2); font-size: var(--t-xs); font-variation-settings: var(--narrow-s); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { color: var(--ink); background: rgb(var(--light-rgb) / 0.12); box-shadow: inset 0 -2px 0 var(--light); }
+.seg button[aria-pressed="true"] { color: var(--sign-ink); background: var(--light); box-shadow: var(--on-glow); }
 .link-btn { appearance: none; background: none; border: 0; padding: 4px 0; color: var(--ink2); font-size: var(--t-s); text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 @media (hover: hover) { .link-btn:hover { color: var(--ink); } }
 .facets { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 20px max(24px, env(safe-area-inset-left)); scrollbar-width: thin; }
 .facet { border-bottom: 1px solid var(--line); }
 .facet summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--t-s); font-weight: 500; cursor: pointer; list-style: none; }
 .facet summary::-webkit-details-marker { display: none; }
+.facet summary:focus-visible { outline: none; }
+.facet summary:focus-visible > span:first-child { padding: 2px 6px; margin: -2px -6px; background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
 .facet summary::after {
   content: "";
   width: 7px;
@@ -558,7 +509,7 @@ img.is-broken { visibility: hidden; }
   border-right: 1.5px solid var(--ink2);
   border-bottom: 1.5px solid var(--ink2);
   transform: rotate(45deg) translateY(-2px);
-  transition: transform var(--dur-1);
+  transition: transform var(--dur-1) var(--ease);
 }
 .facet[open] summary::after { transform: rotate(225deg) translateY(-2px); }
 /* Every value is drawn as the rail draws it: a lamp key, lit when it is on, with
@@ -576,7 +527,8 @@ img.is-broken { visibility: hidden; }
 .facet-list input:checked + .key { border-color: var(--light); background: var(--light); color: var(--sign-ink); box-shadow: 0 0 12px rgb(var(--light-rgb) / 0.45), inset 0 1px rgb(255 255 255 / 0.4); }
 .facet-list input:checked + .key-swatch .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
 @media (hover: hover) { .facet-list input:not(:disabled):hover + .key { color: var(--ink); border-color: rgb(var(--light-rgb) / 0.7); } .facet-list input:checked:hover + .key { color: var(--sign-ink); } }
-.facet-list .is-empty { opacity: 0.38; }
+.facet-list .is-empty { opacity: 0.35; }
+.facet-list .is-empty .key-gel { background: none !important; box-shadow: inset 0 0 0 1px var(--ink2); }
 .facet-count { color: var(--ink2); font-size: var(--t-2xs); line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); letter-spacing: 0.04em; }
 .facet-list li:has(input:checked) .facet-count { color: var(--ink); }
 /* The colours as one row of equal swatches (no orphan row). */
@@ -611,6 +563,7 @@ img.is-broken { visibility: hidden; }
   transition: background-color var(--dur-2) var(--ease);
 }
 .viewer[open] { display: block; }
+.viewer:focus { outline: none; }
 .viewer::backdrop { background: rgb(0 0 0 / 0.6); transition: opacity var(--dur-2) var(--ease); }
 /* Opening out of a tile and closing back into it: the surround and the chrome fade
    while the photograph flies; the archive stays in sight under it. */
@@ -643,7 +596,7 @@ img.is-broken { visibility: hidden; }
   background: var(--thumb, none) 0 0 / 100% 100% no-repeat;
   transition: transform var(--dur-2) var(--ease), opacity var(--dur-2), width var(--dur-2) var(--ease);
 }
-.viewer-frame img { display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-2); }
+.viewer-frame img { display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-2) var(--ease); }
 .viewer-frame img.in { opacity: 1; }
 /* A file that won't load: a plain neutral mount with a faint mark, never the browser's broken icon. */
 .viewer-frame.is-broken { background: var(--avg, #0e0e0e); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
@@ -667,7 +620,7 @@ img.is-broken { visibility: hidden; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: opacity var(--dur-1);
+  transition: opacity var(--dur-1) var(--ease);
 }
 /* With the details open, the facts live there; the line under the photo goes. */
 .viewer.info-open .viewer-line { opacity: 0; visibility: hidden; }
@@ -676,10 +629,10 @@ img.is-broken { visibility: hidden; }
 .viewer-next { right: 16px; }
 /* The viewer's chrome: a counter tab, steel keys (share, details) and the lit
    "close" plate of the app rail's exit, in one row of 44px targets. */
-.viewer-top { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; z-index: 3; }
+.viewer-top { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(24px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; z-index: 3; }
 .viewer .key { height: var(--h-3); min-width: var(--h-3); }
 .viewer .key-glyph { width: var(--h-3); }
-.viewer-pos { min-width: 58px; margin-right: 4px; }
+.viewer-pos { min-width: 58px; height: var(--h-3); margin-right: 4px; }
 .viewer-close { margin-left: 4px; }
 .share-done { display: none; }
 #viewer-share.is-copied { width: auto; padding: 0 12px; border-color: var(--light); background: var(--light); color: var(--sign-ink); box-shadow: var(--on-glow); }
@@ -699,9 +652,9 @@ img.is-broken { visibility: hidden; }
   background: oklch(from var(--bg2) calc(l * 0.92) 0.006 h / 0.97);
   border-left: 1px solid var(--line);
   transform: translateX(102%);
-  transition: transform var(--dur-2) var(--ease);
+  transition: transform var(--dur-2) var(--ease-in);
 }
-.viewer.info-open .viewer-panel { transform: none; }
+.viewer.info-open .viewer-panel { transform: none; transition-timing-function: var(--ease); }
 @media (min-width: 901px) {
   .viewer.info-open .viewer-stage { padding-right: 436px; }
   .viewer.info-open .viewer-next { right: 376px; }
@@ -783,8 +736,8 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .ambient .key[aria-pressed="true"] { border-color: #e9e9e7; background: linear-gradient(#e9e9e7, #c4c4c2); color: #0d0d0d; box-shadow: 0 0 12px rgb(255 255 255 / 0.18); }
 .ambient .key:focus-visible { border-color: #f2f2f0; box-shadow: inset 0 0 0 1px #f2f2f0, inset 0 0 0 100vmax rgb(255 255 255 / 0.1); color: #f2f2f0; }
 .ambient .key[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 1px #f2f2f0, inset 0 0 0 2px #0d0d0d; color: #0d0d0d; }
-.ambient .key:not(:disabled):active { background: #050505; box-shadow: var(--press-shadow); }
-.amb-pos { min-width: 58px; margin-right: 4px; background: #080808; color: #ededeb; }
+.ambient .key:not(:disabled):is(:active, .is-pressed) { background: #050505; box-shadow: var(--press-shadow); }
+.amb-pos { min-width: 58px; height: var(--h-3); margin-right: 4px; background: #080808; color: #ededeb; }
 
 
 /* ---------- touch and phone ---------- */
@@ -801,7 +754,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .key { height: 44px; min-width: 44px; }
   .key-glyph, .key-swatch { width: 44px; }
   .key-chip { padding-right: 10px; }
-  .counter { height: 44px; line-height: 44px; }
+  .counter { height: 44px; }
   .key-gel { width: 22px; height: 22px; }
 }
 /* Mid widths (small laptops, tablets on their side): the search gives way. */
@@ -906,7 +859,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 /* ---------- phones on their side: every pixel of height counts ---------- */
 /* One row for the route, the search, the lamp and filters; the views go to a column on
    the right, so the photographs keep the height (chrome was 45% of it). */
-@media (max-width: 900px) and (max-height: 500px) and (min-width: 640px) and (min-height: 421px), (max-height: 500px) and (min-height: 331px) and (min-width: 640px) and (pointer: coarse) {
+@media (max-width: 900px) and (max-height: 500px) and (min-width: 640px) and (min-height: 421px), (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
   .archive, .archive.fixed-view { padding-bottom: 0; }
   .archive.fixed-view .stage { margin-bottom: 0; }
   .rail, .stage { margin-right: calc(76px + env(safe-area-inset-right)); }
@@ -928,6 +881,27 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .views button + button::before { left: 50%; right: auto; width: 1px; top: -12px; height: 20px; margin-left: -0.5px; }
   .play { align-self: center; }
   .dial-sheet { bottom: 0; right: calc(76px + env(safe-area-inset-right)); }
+}
+/* Phones from 375px: the filters key says its word too (the glyph alone read as a pager). */
+@media (max-width: 900px) and (min-width: 375px) {
+  .bar .filters-label { display: inline; }
+  .key.filters-btn { padding: 0 12px 0 10px; }
+}
+/* The bar's route: centred on a phone (as on home); at 320 one size down and no connectors, so "photographs" fits. */
+@media (max-width: 640px) { .bar .route { justify-content: center; } }
+@media (max-width: 359px) {
+  .bar .route { font-size: 12px; }
+  .bar .route-stop { gap: 5px; padding-right: 4px; }
+  .bar .route-stop + .route-stop { padding-left: 8px; }
+  .bar .route-stop + .route-stop::before { display: none; }
+  .bar .route-stop:last-child { padding-right: 0; }
+}
+/* A narrow phone on its side: the search is its glyph until it is used, then it takes the route's place. */
+@media (max-height: 500px) and (max-width: 700px) and (pointer: coarse) and (orientation: landscape) {
+  .bar .search { flex: 0 0 56px; }
+  .bar .filters-label { display: none; }
+  .bar:has(.search:focus-within) .route { display: none; }
+  .bar .search:focus-within { flex: 1 1 auto; }
 }
 @media (max-width: 900px) and (max-height: 500px), (max-height: 500px) and (pointer: coarse) {
   .bar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
@@ -965,13 +939,12 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .archive-empty .deck, .archive-empty .rail, .archive-empty .filters-btn { display: none; }
 
 /* ---------- phones: the dial behind a lamp ---------- */
-/* The lighting key wears a small K-ruler: a scale with its thumb (the dial it opens). */
+/* The lighting key shows the dial's own readout ("3200K"): the thing it opens, and where it is set. */
 .dial-btn { display: none; flex: none; }
-.dial-btn svg { width: 22px; height: 22px; }
-.dial-btn .thumb { fill: currentColor; stroke: none; }
+.key.dial-btn > .dial-k { margin: 0; height: 30px; min-width: 0; padding: 0 7px; font-size: var(--t-s); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .dial-sheet { display: none; }
 @media (max-width: 900px), (max-height: 500px) and (pointer: coarse) {
-  .dial-btn { display: inline-flex; width: var(--h-3); height: var(--h-3); padding: 0; }
+  .dial-btn { display: inline-flex; width: auto; height: var(--h-3); padding: 0 6px; }
   .dial-sheet {
     display: flex;
     justify-content: center;
@@ -998,8 +971,8 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 
 /* ---------- the shared language for states (machine.css header): focus lights the thing,
    a press sinks it a step, on is a lit face; all square, all palette swaps ---------- */
-.archive :is(.key, .views button, button.counter, .seg button, .plate, .spec-link, .link-btn):focus-visible { outline: none; border-radius: 0; }
-.key:focus-visible, button.counter:focus-visible, .seg button:focus-visible { border-color: var(--light); box-shadow: var(--focus-lit); color: var(--ink); }
+.archive :is(.key, .views button, .seg button, .spec-link, .link-btn):focus-visible { outline: none; border-radius: 0; }
+.key:focus-visible, .seg button:focus-visible { border-color: var(--light); box-shadow: var(--focus-lit); color: var(--ink); }
 .key[aria-pressed="true"]:focus-visible, .key-chip:focus-visible { box-shadow: var(--focus-on), var(--on-glow); color: var(--sign-ink); }
 .facet-list input:focus-visible + .key { border-color: var(--light); box-shadow: var(--focus-lit); color: var(--ink); }
 .facet-list input:checked:focus-visible + .key { box-shadow: var(--focus-on), var(--on-glow); color: var(--sign-ink); }
@@ -1007,11 +980,8 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .views button:focus-visible .dot { border-color: var(--light); background: var(--light); }
 .views button:focus-visible .v-label { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
 .spec-link:focus-visible, .link-btn:focus-visible { text-decoration-color: var(--light); text-decoration-thickness: 2px; color: var(--ink); background: rgb(var(--light-rgb) / 0.12); box-shadow: 0 0 0 2px rgb(var(--light-rgb) / 0.12); }
-.plate:focus-visible { box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 0 2px var(--sign-ink), var(--focus-plate); }
-@media (hover: hover) { .plate:not(:disabled):hover { background: linear-gradient(color-mix(in srgb, white 88%, var(--light)), color-mix(in srgb, white 72%, var(--light))); } }
-.plate:not(:disabled):active { transition: none; background: var(--press-lit); }
-.key:not(:disabled):active, button.counter:active, .seg button:active, .facet-list input:not(:checked):active + .key { transition: none; background: var(--press-face); box-shadow: var(--press-shadow); }
-.key[aria-pressed="true"]:not(:disabled):active, .key-chip:active, .facet-list input:checked:active + .key { transition: none; background: var(--press-lit); }
+.key:not(:disabled):is(:active, .is-pressed), .seg button:is(:active, .is-pressed), .facet-list input:not(:checked):is(:active, .is-pressed) + .key { transition: none; background: var(--press-face); box-shadow: var(--press-shadow); }
+.key[aria-pressed="true"]:not(:disabled):is(:active, .is-pressed), .key-chip:is(:active, .is-pressed), .facet-list input:checked:is(:active, .is-pressed) + .key { transition: none; background: var(--press-lit); }
 .key[aria-pressed="true"], .facet-list input:checked + .key { box-shadow: var(--on-glow), inset 0 1px rgb(255 255 255 / 0.4); }
 
 
@@ -1025,17 +995,19 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 /* ---------- forced colours (high contrast): colours that carry meaning keep it ---------- */
 @media (forced-colors: active) {
   .key-gel, .swatch, .hue-bar, .spec-swatch, .viewer-palette span, .key svg, .spec-link svg, .drift-canvas, .dial-canvas, .slide, .hue-card-art, .viewer-frame { forced-color-adjust: none; }
-  .key[aria-pressed="true"], .facet-list input:checked + .key, .key-chip, button.counter { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .key[aria-pressed="true"], .facet-list input:checked + .key, .key-chip { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
   .views .dot { border-color: CanvasText; }
   .views button[aria-current="true"] .dot { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
   .views button[aria-current="true"] { text-decoration: underline; }
   .key { border: 1px solid ButtonText; }
 }
 
-/* ---------- very short windows (400% zoom, a laptop's sliver, a phone on its side at 320) ----------
+/* ---------- very short windows (400% zoom, a laptop's sliver) ----------
+   Only where there is a mouse: a phone on its side, however short, keeps the side
+   deck (above, compacted below) so every way round the archive stays in reach. 
    Nothing is pinned: the bar and the rail scroll away, the stage keeps most of the
    height, the views and play follow it as an ordinary row, and the page scrolls. */
-@media (max-height: 420px) and (hover: hover), (max-height: 330px) {
+@media (max-height: 420px) and (hover: hover) {
   .archive, .archive.fixed-view { height: auto; min-height: 0; overflow: visible; padding-bottom: 0; grid-template-areas: "bar" "rail" "stage" "deck"; }
   .bar { position: relative; }
   .archive .stage, .archive.fixed-view .stage { margin: 0; }

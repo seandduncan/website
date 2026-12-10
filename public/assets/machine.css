@@ -100,7 +100,7 @@
   --t-l: 1.3125rem;
 
   --gutter: clamp(16px, 3vw, 36px);
-  --r-1: 2px;
+  --r-1: 0; /* square everywhere, like the plates, cells and signs (focus no longer changes the shape) */
 
   /* Control heights. The dial keeps its own 50px minimum. */
   --h-1: 28px;
@@ -219,7 +219,7 @@ button, input, select { font: inherit; color: inherit; }
   text-decoration: none;
   color: var(--ink2);
   white-space: nowrap;
-  transition: color var(--dur-1);
+  transition: color var(--dur-1) var(--ease);
 }
 .route-stop + .route-stop { padding-left: 22px; }
 .route-stop + .route-stop::before {
@@ -237,13 +237,13 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 50%;
   border: 1.5px solid currentColor;
   flex: none;
-  transition: background-color var(--dur-1), box-shadow var(--dur-1), border-color var(--dur-1);
+  transition: background-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 /* Hover only where there is one: touch never leaves a stop lit. */
 @media (hover: hover) { .route-stop:hover { color: var(--ink); } }
 /* No grey tap box on touch; a press lights the stop's dot (a palette swap). */
 .route-stop { -webkit-tap-highlight-color: transparent; }
-.route-stop:active .dot { background: var(--light); border-color: var(--light); }
+.route-stop:is(:active, .is-pressed) .dot { background: var(--light); border-color: var(--light); }
 .route-stop[aria-current] { color: var(--ink); }
 .route-stop[aria-current] .dot {
   background: var(--light);
@@ -266,9 +266,9 @@ button, input, select { font: inherit; color: inherit; }
   height: 7px;
   border-radius: 50%;
   border: 1.5px solid currentColor;
-  transition: background-color var(--dur-1), border-color var(--dur-1);
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
-.route-stop:active > .dot::after,
+.route-stop:is(:active, .is-pressed) > .dot::after,
 .route-stop:focus-visible > .dot::after { background: var(--light); border-color: var(--light); }
 /* Floating: the route as a frosted pill over a scene (home, 404). */
 .route.is-floating {
@@ -343,7 +343,7 @@ button, input, select { font: inherit; color: inherit; }
 .kelvin > input[type="range"]:not(.kelvin-in) { opacity: 0; } /* before machine.js builds it */
 /* Keyboard focus: the box lights (the shared focus), and the axis in focus
    lights its scale (below). */
-.kelvin { transition: border-color var(--dur-1), box-shadow var(--dur-1); }
+.kelvin { transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
 .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) {
   border-color: var(--light);
   box-shadow: var(--focus-lit);
@@ -361,7 +361,7 @@ button, input, select { font: inherit; color: inherit; }
   stroke-width: 1;
   stroke-linecap: square;
   overflow: visible;
-  transition: stroke var(--dur-1);
+  transition: stroke var(--dur-1) var(--ease);
 }
 .kelvin-track {
   position: absolute;
@@ -400,7 +400,7 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--ink2);
   cursor: pointer;
   outline: none;
-  transition: color var(--dur-1);
+  transition: color var(--dur-1) var(--ease);
 }
 /* Glyphs at 14x11.7 with a 1.25px stroke (12x10 at 1px read as noise). */
 .kelvin-preset svg {
@@ -450,7 +450,7 @@ button, input, select { font: inherit; color: inherit; }
   fill: none;
   stroke: var(--ink2);
   stroke-width: 1;
-  transition: stroke var(--dur-1);
+  transition: stroke var(--dur-1) var(--ease);
 }
 .kelvin-level-mark {
   position: absolute;
@@ -507,7 +507,7 @@ button, input, select { font: inherit; color: inherit; }
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   font-variation-settings: var(--narrow-s);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--ink);
   min-width: 3.8em;
   text-align: right;
@@ -546,7 +546,7 @@ button, input, select { font: inherit; color: inherit; }
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .btn:disabled { opacity: 0.35; cursor: default; }
 .btn svg, .icon-btn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
@@ -561,7 +561,7 @@ button, input, select { font: inherit; color: inherit; }
   background: rgb(var(--bg-rgb) / 0.55);
   color: var(--ink);
   cursor: pointer;
-  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .icon-btn svg { width: 18px; height: 18px; }
 @media (pointer: coarse) {
@@ -583,13 +583,13 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: none;
 }
 /* Pressed: the face sinks (dark) or dims a step (lit), at once. */
-.btn:not(:disabled):active, .icon-btn:not(:disabled):active, .chip:active {
+.btn:not(:disabled):is(:active, .is-pressed), .icon-btn:not(:disabled):is(:active, .is-pressed), .chip:is(:active, .is-pressed) {
   background: var(--press-face);
   border-color: rgb(var(--light-rgb) / 0.7);
   box-shadow: var(--press-shadow);
   transition: none;
 }
-:is(.btn, .icon-btn):is([aria-pressed="true"], [aria-expanded="true"], .is-on):not(:disabled):active {
+:is(.btn, .icon-btn):is([aria-pressed="true"], [aria-expanded="true"], .is-on):not(:disabled):is(:active, .is-pressed) {
   background: var(--press-lit);
   border-color: var(--press-lit);
   box-shadow: var(--press-shadow);
@@ -629,7 +629,7 @@ button, input, select { font: inherit; color: inherit; }
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color var(--dur-1), background-color var(--dur-1), box-shadow var(--dur-1);
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 @media (hover: hover) { .chip:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.14); } }
 .chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; opacity: 0.75; }
@@ -690,8 +690,9 @@ button, input, select { font: inherit; color: inherit; }
    .lit-plate   a lightbox plate: an opal face lit by the room's lamp, in a thin
                 dark steel frame (the exit plate, the door plate). The one control
                 that says "go" or "out": play, close, show N, retry. 44px tall.
-                Add .is-s for a 28px face that keeps a 44px target (the app
-                rail's "exit"). Disabled (or aria-disabled="true"): unlit steel.
+                .is-s (a 28px face that keeps a 44px target) is only for the
+                app rail's 40px bar; plates beside 44px keys stay 44px.
+                Disabled (or aria-disabled="true"): unlit steel.
                 .is-neutral: a neutral opal for the slideshow's projection room,
                 which never takes the camera's colour.
    .num-cell    a numbered tab: a dark cell with flap-ink numerals (the "01" tab on
@@ -743,7 +744,7 @@ button, input, select { font: inherit; color: inherit; }
   text-decoration: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .lit-plate svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 /* A plate that starts with its tab: the tab is flush with the frame. */
@@ -752,14 +753,18 @@ button, input, select { font: inherit; color: inherit; }
 .lit-plate > .num-cell { align-self: stretch; height: auto; min-width: 34px; font-size: var(--t-m); box-shadow: inset -1px 0 rgb(var(--steel2-rgb)); }
 .lit-plate > .num-cell:last-child:not(:first-child) { box-shadow: inset 1px 0 rgb(var(--steel2-rgb)); }
 .lit-plate > .num-cell:only-child { flex: 1; box-shadow: none; }
-/* Compact: a 28px face inside a 44px target (the app rail's exit plate). */
-.lit-plate.is-s { height: 28px; padding: 0 10px; font-size: var(--t-s); font-variation-settings: var(--wide); letter-spacing: 0.01em; }
+/* Compact: a 28px face inside a 44px target. Only for the app rail (a 40px
+   bar); every other close or exit plate (viewer, drawer, slideshow) is the
+   44px face, beside the 44px keys. */
+.lit-plate.is-s { height: 28px; padding: 0 10px; font-size: var(--t-s); font-variation-settings: var(--wide); letter-spacing: 0.02em; }
 .lit-plate.is-s::before { content: ""; position: absolute; inset: -9px -4px; }
 .lit-plate.is-s > .num-cell { min-width: 26px; font-size: var(--t-s); }
 @media (hover: hover) {
   .lit-plate:not(:disabled, [aria-disabled="true"]):hover { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
+  /* and its tab half-lights, as a sign's does (78% lamp: sign ink stays above 5:1 at every setting) */
+  .lit-plate:not(:disabled, [aria-disabled="true"], .is-neutral):hover:not(:active, .is-pressed, :focus-visible, [aria-pressed="true"]) > .num-cell:not(.is-lit) { background: color-mix(in srgb, var(--light) 78%, rgb(var(--void-rgb))); color: var(--sign-ink); }
 }
-.lit-plate:not(:disabled, [aria-disabled="true"]):active {
+.lit-plate:not(:disabled, [aria-disabled="true"]):is(:active, .is-pressed) {
   background: var(--press-lit);
   box-shadow: 0 0 0 2px rgb(var(--steel-rgb)), 0 0 0 3px rgb(var(--steel-hi-rgb) / 0.55), var(--press-shadow);
   transition: none;
@@ -787,11 +792,14 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px rgb(255 255 255 / 0.16), inset 0 0 12px rgb(0 0 0 / 0.14), 0 0 22px rgb(255 255 255 / 0.1);
   color: #0d0d0d;
 }
-@media (hover: hover) { .lit-plate.is-neutral:not(:disabled):hover { background: linear-gradient(#f4f4f2, #d6d6d4); } }
-.lit-plate.is-neutral:not(:disabled):active { background: #a9a9a7; box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px rgb(255 255 255 / 0.16), var(--press-shadow); }
+@media (hover: hover) {
+  .lit-plate.is-neutral:not(:disabled):hover { background: linear-gradient(#f4f4f2, #d6d6d4); }
+  .lit-plate.is-neutral:not(:disabled):hover:not(:active, .is-pressed, :focus-visible, [aria-pressed="true"]) > .num-cell { background: #8e8e8c; color: #0d0d0d; }
+}
+.lit-plate.is-neutral:not(:disabled):is(:active, .is-pressed) { background: #a9a9a7; box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px rgb(255 255 255 / 0.16), var(--press-shadow); }
 .lit-plate.is-neutral:focus-visible { border-color: #f2f2f0; box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px #f2f2f0, inset 0 0 0 1px #f2f2f0, inset 0 0 0 2px #0d0d0d; }
 .lit-plate.is-neutral > .num-cell { background: #080808; color: #ededeb; box-shadow: inset -1px 0 #1b1b1b; }
-.lit-plate.is-neutral:is(:focus-visible, :active, [aria-pressed="true"]) > .num-cell { background: #f2f2f0; color: #0d0d0d; }
+.lit-plate.is-neutral:is(:focus-visible, :active, .is-pressed, [aria-pressed="true"]) > .num-cell { background: #f2f2f0; color: #0d0d0d; }
 
 .num-cell {
   position: relative;
@@ -817,7 +825,7 @@ button, input, select { font: inherit; color: inherit; }
   letter-spacing: 0.04em;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color var(--dur-1), color var(--dur-1);
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .num-cell svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .num-cell-of { font-size: var(--t-2xs); font-weight: 500; font-variation-settings: var(--narrow-s); letter-spacing: 0.02em; opacity: 0.72; }
@@ -825,10 +833,12 @@ button, input, select { font: inherit; color: inherit; }
 :is(.btn, .icon-btn) > .num-cell { height: 24px; min-width: 24px; padding: 0 5px; font-size: var(--t-xs); }
 .btn > .num-cell:last-child { margin-right: -6px; }
 .num-cell[hidden] { display: none; }
+/* A hidden control stays hidden whatever display a page gives it (archive's .key is flex). */
+:is(.key, .btn, .icon-btn, .chip)[hidden] { display: none; }
 /* Lit: the tab lights as a sign's does (focus, press, on). */
 .num-cell.is-lit,
 :is(.lit-plate, .btn, .icon-btn):is(:focus-visible, [aria-pressed="true"]) > .num-cell,
-:is(.lit-plate, .btn, .icon-btn):not(:disabled):active > .num-cell {
+:is(.lit-plate, .btn, .icon-btn):not(:disabled):is(:active, .is-pressed) > .num-cell {
   background: var(--light);
   color: var(--sign-ink);
   box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7);
@@ -892,7 +902,7 @@ button, input, select { font: inherit; color: inherit; }
   font-variation-settings: var(--narrow);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  transition: border-color var(--dur-1), box-shadow var(--dur-1);
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .inset-well > svg { flex: none; width: 16px; height: 16px; margin-left: 11px; fill: none; stroke: var(--ink2); stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
 .inset-well > input {

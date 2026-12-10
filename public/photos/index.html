@@ -19,13 +19,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script>try { if (sessionStorage.getItem("sd-door")) { sessionStorage.removeItem("sd-door"); document.documentElement.classList.add("from-door", "door-black"); document.documentElement.style.background = "#000"; var d = sessionStorage.getItem("sd-door-photo"); if (d && /^[0-9a-f]{6,16}$/.test(d)) { var l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.type = "image/webp"; l.href = "/photos/img/" + d + "-s.webp"; document.head.appendChild(l); var m = l.cloneNode(); m.href = "/photos/img/" + d + "-m.webp"; m.setAttribute("fetchpriority", "low"); document.head.appendChild(m); } } } catch (e) {}</script>
+  <script>try { var sdOk = false; try { var sdR = new URL(document.referrer); sdOk = sdR.origin === location.origin && sdR.pathname === "/"; } catch (e) {} var sdAt = +sessionStorage.getItem("sd-door-at"); if (sdAt && Date.now() - sdAt > 5000) sdOk = false; sessionStorage.removeItem("sd-door-at"); if (sessionStorage.getItem("sd-door") && !sdOk) { ["sd-door", "sd-door-photo", "sd-door-frame"].forEach(function (k) { sessionStorage.removeItem(k); }); } if (sessionStorage.getItem("sd-door")) { sessionStorage.removeItem("sd-door"); document.documentElement.classList.add("from-door", "door-black"); document.documentElement.style.background = "#000"; var d = sessionStorage.getItem("sd-door-photo"); if (d && /^[0-9a-f]{6,16}$/.test(d)) { var l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.type = "image/webp"; l.href = "/photos/img/" + d + "-s.webp"; document.head.appendChild(l); var m = l.cloneNode(); m.href = "/photos/img/" + d + "-m.webp"; m.setAttribute("fetchpriority", "low"); document.head.appendChild(m); } } } catch (e) {}</script>
   <style>html.from-door, html.leaving { background: #000; } html.door-black body, html.leaving body { background: #000; }</style>
-  <script src="/assets/machine.js?v=d996bc04d2"></script>
-  <link rel="stylesheet" href="/assets/machine.css?v=6e3d89467f">
-  <link rel="stylesheet" href="/assets/portal.css?v=248adaed65">
-  <link rel="stylesheet" href="/assets/archive.css?v=cf0ccae7f0">
-  <script src="/assets/flapboard.js?v=19a2517e59" defer></script>
+  <script src="/assets/machine.js?v=145c3b8ed3"></script>
+  <link rel="stylesheet" href="/assets/machine.css?v=6ecf7ea728">
+  <link rel="stylesheet" href="/assets/portal.css?v=f931b65f16">
+  <link rel="stylesheet" href="/assets/archive.css?v=b7403626f0">
+  <script src="/assets/flapboard.js?v=f0b8d2ca6d" defer></script>
 </head>
 <body class="archive">
   <a class="skip" href="#stage">skip to photographs</a>
@@ -45,10 +45,10 @@
         <input id="q" type="search" placeholder="search" autocomplete="off" spellcheck="false" enterkeyhint="search" title="search (/)" aria-describedby="announce">
       </div>
       <button type="button" class="key dial-btn" id="dial-open" aria-controls="dial-sheet" aria-expanded="false" aria-label="Lighting" title="lighting">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="ruler" d="M3 15.5h18M5 15.5v-3M9 15.5v-2M13 15.5v-2M17 15.5v-2M21 15.5v-3"/><path class="thumb" d="M11 6.5h4v12h-4z"/></svg>
+        <span class="num-cell dial-k" id="dial-k" aria-hidden="true">3200K</span>
       </button>
       <button type="button" class="key filters-btn" id="filters-open" aria-controls="filters" aria-expanded="false" aria-label="Filters">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="8.5" width="5" height="7"/><rect class="lit" x="9.5" y="8.5" width="5" height="7"/><rect x="16.5" y="8.5" width="5" height="7"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="5" height="12"/><rect class="lit" x="9.5" y="6" width="5" height="12"/><rect x="16.5" y="6" width="5" height="12"/></svg>
         <span class="filters-label" aria-hidden="true">filters</span><span class="num-cell" id="filter-count" aria-hidden="true" hidden></span>
       </button>
       <div class="kelvin" role="group" aria-label="Colour temperature">
@@ -60,9 +60,9 @@
 
   <div class="deck">
     <nav class="views" aria-label="View">
-      <button type="button" data-view="drift" title="drift (1)"><span class="dot"></span><span class="v-label">drift</span></button>
-      <button type="button" data-view="index" title="index (2)"><span class="dot"></span><span class="v-label">index</span></button>
-      <button type="button" data-view="spectrum" title="colour (3)"><span class="dot"></span><span class="v-label">colour</span></button>
+      <button type="button" data-view="drift" data-press title="drift (1)"><span class="dot"></span><span class="v-label">drift</span></button>
+      <button type="button" data-view="index" data-press title="index (2)"><span class="dot"></span><span class="v-label">index</span></button>
+      <button type="button" data-view="spectrum" data-press title="colour (3)"><span class="dot"></span><span class="v-label">colour</span></button>
     </nav>
     <button type="button" class="key sort" id="sort" title="sort">
       <span class="sort-h" aria-hidden="true">sort</span><span class="num-cell is-flap sort-flap" id="sort-label">likeness</span>
@@ -88,7 +88,7 @@
     <div class="filters-head">
       <h2 id="filters-h">filters</h2>
       <button type="button" class="key key-text" id="clear-all" hidden>clear</button>
-      <button type="button" class="lit-plate is-s" id="filters-close" aria-label="Close filters">
+      <button type="button" class="lit-plate" id="filters-close" aria-label="Close filters">
         <span class="num-cell"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span>close</span>
       </button>
     </div>
@@ -104,7 +104,7 @@
   </div>
   <div class="veil" id="veil"></div>
 
-  <dialog class="viewer" id="viewer" aria-label="Photograph">
+  <dialog class="viewer" id="viewer" aria-label="Photograph" tabindex="-1">
     <div class="viewer-stage" id="viewer-stage">
       <figure class="viewer-frame" id="viewer-frame">
         <img id="viewer-img" alt="">
@@ -125,7 +125,7 @@
       <button type="button" class="key key-glyph" id="viewer-info" aria-label="Details" aria-expanded="false" title="details (i)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path d="M12 11v6M12 7.5v1"/></svg>
       </button>
-      <button type="button" class="lit-plate is-s viewer-close" id="viewer-close" aria-label="Close">
+      <button type="button" class="lit-plate viewer-close" id="viewer-close" aria-label="Close">
         <span class="num-cell"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span>close</span>
       </button>
     </div>
@@ -146,15 +146,15 @@
     <div class="ambient-board">
       <p class="ambient-meta" id="ambient-meta"></p>
       <div class="ambient-controls">
-        <span class="num-cell amb-pos" id="ambient-pos" aria-hidden="true"></span>
+        <span class="num-cell is-flap amb-pos" id="ambient-pos" aria-hidden="true"></span>
         <button type="button" class="key key-glyph amb-key" id="ambient-prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button type="button" class="key key-glyph amb-key" id="ambient-pause" aria-label="Pause" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
         <button type="button" class="key key-glyph amb-key" id="ambient-next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-        <button type="button" class="lit-plate is-s is-neutral" id="ambient-close" aria-label="Close"><span class="num-cell"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span>close</span></button>
+        <button type="button" class="lit-plate is-neutral" id="ambient-close" aria-label="Close"><span class="num-cell"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span>close</span></button>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/assets/archive.js?v=12d1b921f9"></script>
+  <script type="module" src="/assets/archive.js?v=6eb917b848"></script>
 </body>
 </html>

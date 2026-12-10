@@ -17,7 +17,8 @@
 //
 // Every row is padded with blank flaps to the longest row (or data-cols on the
 // board), so the board is a clean rectangle; --cols is set for the sizing rule.
-// The flaps clatter into place once (still under reduced motion, or data-still).
+// The flaps clatter into place once, each step a turn of the flap's leaf, the
+// last one the sort flap's (still under reduced motion, or data-still).
 //
 // From script:
 //   flapboard.make(["krisha mapper", "didn't load"], { label, side, cols, still })
@@ -34,8 +35,38 @@
   const STAGGER = 26; // ms between flaps starting
   const step = () => ((window.machine && machine.DUR && machine.DUR[1]) || 120) / 2;
   const chars = (s) => [...String(s ?? "")];
+  // A flap's own glyph (not its leaves' copies, mid-turn).
+  const glyph = (f) => [...f.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("");
 
-  // One flap flips through a few letters and lands on ch.
+  // One turn of a flap's leaf, the sort flap's mechanic (machine.js flip, with
+  // the .flip-leaf styles in machine.css): the old top half falls about the
+  // seam, darkening as it turns away, then the new bottom half lands over the
+  // old one. The flap's own text changes at once; the leaves are copies. T is
+  // each half's time: short while it clatters, the sort flap's 90 ms (with its
+  // small overshoot) on the last turn, where it lands. Forced colours: a swap.
+  const forced = matchMedia("(forced-colors: active)");
+  function turn(f, ch, T, last) {
+    f.querySelectorAll(":scope > .flip-leaf").forEach((n) => n.remove());
+    const before = glyph(f);
+    f.textContent = ch;
+    if (!f.animate || forced.matches || !f.isConnected || before === ch) return;
+    const leaf = (text, half) => {
+      const n = document.createElement("span");
+      n.className = `flip-leaf is-${half}`;
+      n.textContent = text;
+      f.append(n);
+      return n;
+    };
+    const hold = leaf(before, "bottom"), fall = leaf(before, "top"), land = leaf(ch, "bottom");
+    const P = "perspective(2.2em) "; // in the flap's own size (the sort flap: 60px on a 44px cell)
+    land.style.transform = P + "rotateX(90deg)";
+    fall.animate([{ transform: P + "rotateX(0deg)", filter: "brightness(1)" }, { transform: P + "rotateX(-90deg)", filter: "brightness(0.55)" }], { duration: T, easing: "cubic-bezier(0.5, 0, 1, 1)", fill: "forwards" });
+    land.animate([{ transform: P + "rotateX(90deg)", filter: "brightness(0.55)" }, { transform: P + "rotateX(0deg)", filter: "brightness(1)" }], { duration: T, delay: T, easing: last ? "cubic-bezier(0, 0, 0.3, 1.4)" : "cubic-bezier(0, 0, 0.5, 1)", fill: "forwards" })
+      .finished.then(() => { if (land.isConnected) [hold, fall, land].forEach((n) => n.remove()); }, () => {});
+  }
+
+  // One flap flips through a few letters and lands on ch: each step a leaf
+  // turn (two half-steps), the last one the sort flap's full turn.
   function clatter(f, ch, i, flips) {
     const start = performance.now() + i * STAGGER;
     let n = flips;
@@ -43,8 +74,8 @@
     const tick = (now) => {
       if (!f.isConnected && now > start) { f.textContent = ch; return; } // gone (or never shown): just land
       if (now < start) return requestAnimationFrame(tick);
-      if (n-- <= 0) { f.textContent = ch; return; }
-      f.textContent = CHARS[(Math.random() * CHARS.length) | 0];
+      if (n-- <= 0) { turn(f, ch, 90, true); return; }
+      turn(f, CHARS[(Math.random() * CHARS.length) | 0], step() / 2, false);
       setTimeout(() => requestAnimationFrame(tick), step());
     };
     requestAnimationFrame(tick);
@@ -137,7 +168,7 @@
       r.dataset.text = list[k];
       [...r.children].forEach((f, c) => {
         const ch = (cs[c] || "").trim();
-        if (f.textContent === ch) return;
+        if (glyph(f) === ch) return;
         f.className = ch ? "flap" : "flap is-blank";
         if (still || !ch) { f.textContent = ch; return; }
         clatter(f, ch, i++, 1);

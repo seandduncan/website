@@ -33,10 +33,11 @@
 //   snapEv(v)    glide to an exposure compensation, as a tap on the level does (to 0)
 //   flip(el, text)  set a .num-cell's text with one split-flap turn (machine.css)
 //   MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR (motion tokens in ms, same as the CSS --dur-*)
+//   LAMP, SODIUM  rgb of a lit sodium panel's face and of the light it throws (7000K)
 //   dialHeld   true when the latest pointer gesture that started on a dial was
 //              taken by the dial: sideways anywhere sets white balance; up/down
-//              sets exposure (by mouse anywhere; by touch only from the 32px
-//              column at the level, after 12px, 160px per stop). Any other touch
+//              sets exposure (by mouse anywhere; by touch only from the 40px
+//              column at the level, after 12px, 96px per stop). Any other touch
 //              that goes up or down is let go (false), so it walks. Touch
 //              walkers check it on touchend.
 // Every change of either number fires a window "kelvin" event:
@@ -65,7 +66,7 @@
     [3200, { bg: "#0a1822", bg2: "#132a37", ink: "#d8f1fb", ink2: "#8fbacd", light: "#9cdcf8", exposure: 1.0 }],
     [4000, { bg: "#0e1b21", bg2: "#16272e", ink: "#e8f4ec", ink2: "#a0b5b7", light: "#dcf5e4", exposure: 0.95 }],
     [5600, { bg: "#1c1209", bg2: "#302010", ink: "#fdebd0", ink2: "#d8ad74", light: "#ffc980", exposure: 0.95 }],
-    [7000, { bg: "#1a1209", bg2: "#34240d", ink: "#fff0c8", ink2: "#e2bd66", light: "#ffc54a", exposure: 1.0 }],
+    [7000, { bg: "#1a1309", bg2: "#35270d", ink: "#fff1c6", ink2: "#e2bf62", light: "#ffcb4a", exposure: 1.0 }],
   ];
   const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const toSrgb = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -91,10 +92,11 @@
   // gains between them follow the input's luminance. So at 2700 a dark wall is
   // deep ultramarine, a lit wall steel blue (about 215 degrees, under 55%
   // saturation) and a lamp near-white blue; at 5600 tungsten: orange-amber walls
-  // (about 34 degrees, HSL saturation above 40%) under orange lamps; at 7000 the
-  // shadows are brown-black, the walls amber (#8c6a2a at EV 0) and the lamps
-  // sodium yellow (#ffc54a). The warm end's hue stays at 30-45 degrees at every
-  // band, so nothing it lights can read green.
+  // (about 36 degrees, HSL saturation above 40%) under orange lamps; at 7000
+  // sodium vapour: brown-black shadows, yellow-amber walls (#8c763e, about 43
+  // degrees) and yellow lamps. From the neutral pivot (4900) to 7000 the hue
+  // only climbs, from orange-amber toward yellow, and never past 46 degrees at
+  // any band, so nothing it lights can read green or khaki.
   // FLOOR is what black lifts to (the film base), per white balance.
   const TONE_AT = [32, 110, 235];
   const TONES = [
@@ -102,9 +104,9 @@
     [2700, [[12, 18, 60], [68, 102, 146], [200, 214, 246], [2, 4, 14]]],
     [3200, [[8, 24, 36], [72, 108, 132], [205, 236, 250], [0, 6, 10]]],
     [4000, [[24, 32, 36], [95, 112, 123], [204, 238, 250], [0, 5, 7]]],
-    [4900, [[31, 31, 30], [110, 109, 106], [234, 233, 229], [2, 2, 2]]],
-    [5600, [[42, 27, 12], [158, 110, 50], [255, 204, 110], [6, 3, 0]]],
-    [7000, [[34, 21, 11], [136, 94, 64], [240, 182, 104], [6, 3, 1]]],
+    [4900, [[31, 30, 29], [118, 108, 103], [237, 232, 227], [2, 2, 1]]],
+    [5600, [[42, 28, 12], [158, 112, 50], [255, 206, 112], [6, 3, 0]]],
+    [7000, [[40, 27, 8], [146, 116, 46], [255, 216, 112], [6, 3, 0]]],
   ];
   // Gains (output / input) of each band, normalised per band.
   const BANDS = TONES.map(([k, t]) => [k, [0, 1, 2].map((i) => t[i].map((c) => c / TONE_AT[i])).concat([t[3]])]);
@@ -145,11 +147,12 @@
     if (lum <= BAND_LUM[2]) return lerp3(m, h, (lum - BAND_LUM[1]) / (BAND_LUM[2] - BAND_LUM[1]));
     return h;
   }
-  // A saturated swatch of the midtone hue (brightest channel at 255): the
-  // dial's track.
+  // A saturated swatch of the midtone hue (brightest channel at 255, the
+  // others pushed 30% further from it): the dial's track, from deep blue at
+  // 2700 to sodium yellow (#ffcb46) at 7000.
   function swatch(k) {
     const m = bandsAt(k)[1], top = Math.max(...m);
-    return m.map((g) => byte((255 * g) / top));
+    return m.map((g) => byte(255 - (255 - (255 * g) / top) * 1.3));
   }
 
   // Exposure compensation on the interface palette, in OKLab lightness. Down
@@ -218,15 +221,49 @@
   // 5600K, where the authored amber already holds). Without this, a darker
   // wall slides into the ultramarine shadow band and reads as navy paint
   // (2700K at EV -1). Hue and lightness are untouched.
-  const desat = (k, e) => (e >= 0 ? 1 : 1 + (0.5 - 0.25 * Math.min(1, Math.max(0, (k - 4000) / 1600))) * e);
-  function surface(c, k = shown, { split = 1, lift, ev: e = ev } = {}) {
+  // (At 7000 only an eighth: a sodium wall that loses its colour reads khaki.)
+  const ramp = (k, a, b) => Math.min(1, Math.max(0, (k - a) / (b - a)));
+  const desat = (k, e) => (e >= 0 ? 1 : 1 + (0.5 - 0.25 * ramp(k, 4000, 5600) - 0.13 * ramp(k, 5600, 7000)) * e);
+  // Overexposed at the warm end, a lit surface also gets a lightness lift: the
+  // sodium light screens onto the walls (it can't add, or red clips toward
+  // green), and a screen lifts a bright wall less than an add does, so without
+  // this +1 lifted the 7000K hall half as much as the 2700K hall. The lift
+  // peaks at mid-grey and fades toward black and white; out of gamut the
+  // colour gives up chroma, never hue.
+  const WARM_LIFT = 0.15;
+  const warmLift = (k) => ramp(k, 4900, 5600);
+  function inGamut(lab) {
+    const [L, A, B] = lab;
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].every((v) => v >= -1e-4 && v <= 1.0001);
+  }
+  function rgbHue(lab) {
+    if (inGamut(lab)) return rgb(lab);
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 14; i++) { const t = (lo + hi) / 2; if (inGamut([lab[0], lab[1] * t, lab[2] * t])) lo = t; else hi = t; }
+    return rgb([lab[0], lab[1] * lo, lab[2] * lo]);
+  }
+  // Sodium light is nearly one wavelength: under it a surface keeps its
+  // lightness but not its own colour, so the warm end first pulls the input
+  // toward its grey. (The hall's greenish greys and plants would otherwise turn
+  // olive under the yellow gains.)
+  const mono = (k) => 0.85 * ramp(k, 4900, 5600);
+  function surface(c, k = shown, { split = 1, lift, ev: e = ev, warm = true } = {}) {
     const lum = luma(c);
+    const mo = warm ? mono(k) : 0;
+    if (mo) c = c.map((v) => v + (lum * 255 - v) * mo);
     const g = gainsAt(k, lum, split), fl = lift || bandsAt(k)[3];
     const out = fit(c.map((v, j) => v * g[j] + fl[j] * (1 - lum)));
-    const f = desat(k, e);
-    if (f >= 1) return out;
-    const [L, A, B] = oklab(out);
-    return rgb([L, A * f, B * f]);
+    const f = desat(k, e), w = warm && e > 0 ? warmLift(k) : 0;
+    if (f >= 1 && !w) return out;
+    let [L, A, B] = oklab(out);
+    if (w) {
+      // Chroma rises with the lightness, so a brighter sodium wall stays as yellow, not beige.
+      const L1 = Math.min(0.97, L + WARM_LIFT * e * w * 4 * L * (1 - L));
+      if (L > 0) { A *= L1 / L; B *= L1 / L; }
+      L = L1;
+    }
+    return rgbHue([L, A * f, B * f]);
   }
 
   // Deep shadow: what a figure against the light becomes. The darkest tone of
@@ -270,7 +307,7 @@
     // Painted surfaces follow the exposure like the room (a little less).
     const ls = e < 0 ? 1 - 0.45 * -e : 1 + 0.38 * e;
     for (const name in MATERIALS) {
-      const lab = oklab(surface(MATERIALS[name], k));
+      const lab = oklab(surface(MATERIALS[name], k, { warm: false }));
       out[name] = rgb([lab[0] * ls, (lab[1] * 0.7 + room[1]) / 2, (lab[2] * 0.7 + room[2]) / 2]);
     }
     // Photo surround: almost neutral (chroma <= 0.01) so black and white frames
@@ -379,7 +416,12 @@
       const out = el.querySelector("output");
       if (out) {
         const k = out.querySelector(".kelvin-read-k"), e = out.querySelector(".kelvin-read-ev");
-        if (k) { k.textContent = `${current}K`; e.textContent = fmtEv(ev); } else out.textContent = `${current}K`;
+        if (k) {
+          k.textContent = `${current}K`; e.textContent = fmtEv(ev);
+          // Only the two lines: anything else (the markup's own "3200K", if the
+          // parser added it after the dial was built) goes.
+          [...out.childNodes].forEach((n) => { if (n !== k && n !== e) n.remove(); });
+        } else out.textContent = `${current}K`;
       }
     });
   }
@@ -410,7 +452,7 @@
     const step = (now) => {
       const t = Math.max(0, (now - t0) / DUR[3]);
       if (t >= 1) { paint(target); return; }
-      paint(target + 150 * Math.exp(-4 * t) * Math.cos(t * Math.PI * 3));
+      paint(hunted(target, 150 * Math.exp(-4 * t) * Math.cos(t * Math.PI * 3)));
       hunt = requestAnimationFrame(step);
     };
     hunt = requestAnimationFrame(step);
@@ -426,20 +468,32 @@
   // changes two-thirds of its colour in 130ms (the palette changes fastest
   // between 4000 and 5600K).
   const sineInOut = (u) => (1 - Math.cos(Math.PI * u)) / 2;
+  // The room's share of the change over the glide: the thumb's sine, but never
+  // faster than 1.3x the mean rate (the sine peaks at 1.57x, which read as a
+  // lurch mid-glide). A sine-shaped ramp up to 1.3x, a steady run, a ramp down.
+  const PACE_V = 1.3, PACE_R = 1 - 1 / PACE_V;
+  const paceShare = (u) => {
+    u = Math.min(1, Math.max(0, u));
+    const ramp = (x) => PACE_V * (x / 2 - (PACE_R / (2 * Math.PI)) * Math.sin((Math.PI * x) / PACE_R));
+    if (u <= PACE_R) return ramp(u);
+    if (u >= 1 - PACE_R) return 1 - ramp(1 - u);
+    return PACE_V * (PACE_R / 2 + u - PACE_R);
+  };
   const PACE_WALL = [100, 110, 107]; // the corridor's mid wall, neutral
-  // Weights: [bg, bg2, ink2, light, the hall's wall]. Where the hall is on
-  // screen it is most of the picture; elsewhere the interface is all of it.
-  const PACE_HALL = [0.35, 0.1, 0.05, 0.05, 1], PACE_UI = [1, 0.3, 0.15, 0.15, 0];
+  // Distance is OKLab delta E summed over every role on screen: the page's
+  // ground, panel, inks, lamp and steel, and, where the hall is on screen, its
+  // wall (most of that picture).
   function pacer(p0, p1) {
     const N = 64, cum = [0];
-    const PACE_W = document.getElementById("corridor") ? PACE_HALL : PACE_UI;
+    const hall = !!document.getElementById("corridor");
     let prev = null, total = 0;
     for (let i = 0; i <= N; i++) {
       const k = kAt(p0 + ((p1 - p0) * i) / N), pal = palette(k);
-      const v = [pal.bg, pal.bg2, pal.ink2, pal.light, surface(PACE_WALL, k)];
+      const v = [pal.bg, pal.bg2, pal.ink, pal.ink2, pal.light, surface(MATERIALS.steel, k, { warm: false })].map(oklab);
+      if (hall) { const w = oklab(surface(PACE_WALL, k)); v.push(w, w, w); }
       if (prev) {
         let d = 0;
-        v.forEach((c, j) => { d += PACE_W[j] * Math.hypot(c[0] - prev[j][0], c[1] - prev[j][1], c[2] - prev[j][2]); });
+        v.forEach((c, j) => { d += Math.hypot(c[0] - prev[j][0], c[1] - prev[j][1], c[2] - prev[j][2]); });
         total += d;
         cum.push(total);
       }
@@ -454,6 +508,10 @@
       return p0 + ((p1 - p0) * (i - 1 + f)) / N;
     };
   }
+  // The hunt overshoots and swings back; at either end of the ruler there is
+  // nothing past it, so the swing folds back into the range (a bounce off the
+  // stop) instead of holding flat against it.
+  const hunted = (target, off) => (target + off > MAX || target + off < MIN ? target - off : target + off);
   function snap(k) {
     const target = clamp(k), from = shown;
     current = target;
@@ -475,11 +533,11 @@
     const step = (now) => {
       const e = now - t0;
       if (e < G) {
-        paint(kAt(at(sineInOut(e / G))));
+        paint(kAt(at(paceShare(e / G))));
       } else {
         const t = (e - G) / DUR[3];
         if (t >= 1) { paint(target); return; }
-        paint(target + dir * 160 * Math.exp(-4 * t) * Math.sin(t * Math.PI * 3));
+        paint(hunted(target, dir * 160 * Math.exp(-4 * t) * Math.sin(t * Math.PI * 3)));
       }
       hunt = requestAnimationFrame(step);
     };
@@ -543,6 +601,10 @@
     }, () => {});
   }
 
+  // The sodium lamp, for pages that draw their own light (the hall's coffers,
+  // pools and bloom): LAMP is a lit panel's face and SODIUM the light it throws,
+  // at full sodium (7000K). Both yellow (about 43 degrees), never cream or peach.
+  const LAMP = Object.freeze([255, 214, 116]), SODIUM = Object.freeze([255, 208, 92]);
   window.machine = {
     get kelvin() { return shown; },
     get target() { return current; },
@@ -555,7 +617,7 @@
     setEv: (v) => applyEv(v, true),
     snapEv,
     flip,
-    MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR,
+    MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR, LAMP, SODIUM,
   };
 
   paint(current);
@@ -644,11 +706,13 @@
   const EV_PX = 80;     // pixels of vertical travel per stop (mouse, pen)
   // Touch: brightness is a narrow column, so the rest of the dial (where a
   // thumb starts an upward swipe on home) walks. Only a vertical drag that
-  // starts in the column (the level and 23px of gap and readout to its right;
+  // starts in the column (the level and 31px of gap and readout to its right,
+  // so a thumb on the readout's ±0.0 still finds it;
   // the cloud's 44px target ends where the level starts) sets the exposure,
-  // once it has moved 12px, at half the mouse's rate. A tap there or on the
+  // once it has moved 12px, at 96px per stop (a 60px swipe is half a stop; a
+  // thumb's comfortable reach, about 100px, a whole one). A tap there or on the
   // readout still glides the exposure back to 0.
-  const EV_PX_TOUCH = 160, EV_COL = 32, EV_LOCK = 12;
+  const EV_PX_TOUCH = 96, EV_COL = 40, EV_LOCK = 12;
   const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch (e) {} };
   let held = false; // see machine.dialHeld
   window.addEventListener("pointerdown", () => { held = false; }, { capture: true, passive: true });
@@ -861,6 +925,26 @@
     el.addEventListener("focusout", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-pointer"); });
   }
 
+  // A touch press shows for at least 100ms (a quick tap otherwise lights a key
+  // for a frame or two, if at all): .is-pressed, styled as :active. Pages add
+  // it to their own :active rules.
+  const PRESSABLE = ".btn, .icon-btn, .chip, .lit-plate, .key, .route-stop, a.sign, .kelvin-preset, [data-press]";
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" || e.button > 0) return;
+    const el = e.target.closest?.(PRESSABLE);
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
+    clearTimeout(el._press);
+    el.classList.add("is-pressed");
+    const t0 = performance.now();
+    const up = () => {
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      el._press = setTimeout(() => el.classList.remove("is-pressed"), Math.max(0, 100 - (performance.now() - t0)));
+    };
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  }, { capture: true, passive: true });
+
   // The film grain rests after 15s without input (html[data-idle]), so an idle
   // laptop's compositor and GPU can sleep. Any input wakes it.
   const IDLE = 15000;
@@ -880,12 +964,15 @@
   ["pointermove", "pointerdown", "keydown", "wheel", "scroll", "touchstart"].forEach((ev) => window.addEventListener(ev, wake, { capture: true, passive: true }));
   wake();
 
-  // Build each dial as soon as the parser has its last child (the output), so
-  // the first paint already shows the ruler, never the bare native slider
-  // (which a view transition's first frame would otherwise capture).
+  // Build each dial as soon as the parser has closed its last child (the
+  // output), so the first paint already shows the ruler, never the bare native
+  // slider (which a view transition's first frame would otherwise capture).
+  // Not before the output is closed: a parser that yields between <output> and
+  // its text would add "3200K" after the readout's two lines (a third line).
   const early = new MutationObserver(() => {
     document.querySelectorAll(".kelvin").forEach((el) => {
-      if (!el.querySelector(".kelvin-ruler") && el.querySelector("output")) { buildDial(el); syncControls(); }
+      const out = el.querySelector("output");
+      if (!el.querySelector(".kelvin-ruler") && out && (out.nextSibling || el.nextSibling)) { buildDial(el); syncControls(); }
     });
   });
   early.observe(document.documentElement, { childList: true, subtree: true });
