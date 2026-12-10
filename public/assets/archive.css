@@ -106,8 +106,6 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 .from-door .bar::after { animation-delay: 0.18s; }
 @keyframes tube-on { 0% { opacity: 0; } 25% { opacity: 0.6; } 45% { opacity: 0.15; } 60% { opacity: 0.9; } 75% { opacity: 0.4; } 100% { opacity: 1; } }
 .bar .route { flex: none; min-width: 0; margin-right: auto; }
-/* One lamp per screen: the view station is lit, so "photographs" is lit hollow. */
-.bar .route-stop[aria-current] .dot { border-color: var(--light); background: none; box-shadow: none; }
 .bar-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
 .search { position: relative; flex: 0 1 300px; width: 300px; min-width: 140px; }
 .search svg {

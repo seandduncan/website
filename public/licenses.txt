@@ -4,3 +4,8 @@ Third-party software and fonts used on seanduncan.dev
 Archivo (typeface), by Omnibus-Type. SIL Open Font License 1.1.
 Served by Google Fonts: https://fonts.google.com/specimen/Archivo
 License: https://openfontlicense.org
+
+----------------------------------------------------------------
+
+Land outline on the krisha mapper sign's globe: derived from Natural Earth (public domain).
+https://www.naturalearthdata.com

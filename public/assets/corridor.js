@@ -13,6 +13,10 @@
 //                        resolves when the screen is black
 //   leave(id, {instant}) from black, turn from the opening back to the hallway and
 //                        settle at the sign; resolves when settled
+//   turnBack(id, {instant}) Back while flying in: turn the entering flight round
+//                        from where it is (outside the queue) and settle at the sign;
+//                        resolves when settled (the pending enter() resolves then
+//                        too); null when no entering flight is in the air
 //   pause() / resume()   stop / restart all rendering, timers and sign art
 //   ready                a promise, resolved once the corridor is laid out
 //   stats()              the crowd and its frame budget (for tests)
@@ -1255,6 +1259,18 @@
     const X = o.s * XW;
     return [[X, YF, o.za - zc], [X, YO, o.za - zc], [X, YO, o.zb - zc], [X, YF, o.zb - zc]];
   }
+  // Tests only: count anyone big on screen (over a fifth of its height) whose
+  // drawn opacity falls by more than 0.3 from one frame to the next (a pop).
+  const TEST = !!(window.__corridorTest && typeof window.__corridorTest === "object");
+  let popN = 0;
+  function popCheck(p, v) {
+    const big = v[2] > 0.05 && (f * p.h) / v[2] > 0.2 * H && Math.abs(v[0] / v[2]) < (W / 2) / f + 0.1;
+    const a = v[2] < 0.3 ? 0 : (p.vis || 0) * (p.nf ?? 1);
+    // A dissolve: from 0.7 or more to 0.1 or less within ten frames, while big.
+    if (a >= 0.7) p.hiAt = 0; else if (p.hiAt != null) p.hiAt++;
+    if (big && a <= 0.1 && p.hiAt != null && p.hiAt <= 10) { popN++; p.hiAt = null; }
+    p.lastA = a;
+  }
   // Layers: streaks at quarter size (soft, and cheap), cores at full size (one shared mass).
   let crowdLast = 0;
   const box = { c: [0, 0, 0, 0], s: [0, 0, 0, 0] };
@@ -1279,6 +1295,7 @@
         p.vis = tgt > p.vis ? Math.min(tgt, p.vis + dt / 0.2) : Math.max(tgt, p.vis - dt / 0.12);
         p.svis = tgt >= p.svis ? p.vis : Math.max(tgt, p.svis - dt / 0.25);
       }
+      if (TEST) popCheck(p, v);
       if ((p.vis * p.nf < 0.01 && p.svis * p.nf < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
       items.push([v[2], p, v]);
     }
@@ -1841,9 +1858,10 @@
     if (Math.abs(target - t) < 0.001) { glide = null; return; }
     projector(false);
     // Already moving: leave at the same speed (sine glides start from rest).
-    const v = glide?.v || 0;
+    const v = glide?.v || 0, last = glide?.last;
     const m0 = ms && v ? Math.max(-1.5, Math.min(2.5, (v * ms) / (target - t))) : 0;
-    glide = { from: t, target, kind, ms, t0: -1, m0, m1: 0, v: 0 };
+    // (From a moving glide, timed from its last frame, so the next frame moves on.)
+    glide = { from: t, target, kind, ms, t0: m0 && fin(last) ? last : -1, m0, m1: 0, v: 0 };
     if (kind === "door" && ms && target === 3) {
       // Run on into the entryway: the walk ends moving, at the speed the push
       // starts with (its slope s0, from the push's geometric zoom), so there's no stop.
@@ -1868,7 +1886,8 @@
     if (k >= 1) {
       glide = null; t = g.target; apply();
       // The route's "photographs": straight on through the entryway.
-      if (g.kind === "door" && mode === "hall") { arrivedAt = now; if (enterDoor(g.exit)) return; }
+      // (The push starts the moment the walk ended, not this frame: no held frame between them.)
+      if (g.kind === "door" && mode === "hall") { arrivedAt = now; if (enterDoor(g.exit)) { if (g.ms) doorFlight.t0 = Math.min(now, g.t0 + g.ms); return; } }
       arrive(g.target, g.kind);
     } else apply();
   }
@@ -2197,6 +2216,18 @@
   }
   function stepFlight(now) {
     const fl = flight;
+    if (fl.rev) {
+      // Turned round mid-flight (turnBack): from where it was, back to the stop,
+      // leaving at the speed it had and easing out at the sign.
+      const r = fl.rev;
+      if (r.t0 < 0) r.t0 = now;
+      const u = r.ms ? clamp01((now - r.t0) / r.ms) : 1;
+      poseAt(fl, clamp01(r.k0 * (1 - herm(u, r.m0, 0))));
+      if (flightK < 0.4) document.body.classList.remove("is-flying");
+      dirty = true;
+      if (u >= 1) { flight = null; fl.done(); }
+      return;
+    }
     if (fl.t0 < 0) fl.t0 = now;
     const p = clamp01((now - fl.t0) / fl.ms);
     poseAt(fl, fl.dir > 0 ? p : 1 - p);
@@ -2233,6 +2264,7 @@
         veilA = 1; setVeil();
         requestAnimationFrame(() => resolve());
       };
+      fl.resolveEnter = resolve;
       if (opts.instant || reduce.matches || !from) {
         fl.dir = 1;
         poseAt(fl, 1);
@@ -2284,6 +2316,40 @@
       afterFrames(2, () => { if (mode !== "leaving") return; flight = fl; kick(); });
       kick();
     }));
+  }
+  // Back while flying in (portal.js): turn the entering flight round from
+  // wherever it is, outside the queue, and settle at the sign. Resolves when
+  // settled (and resolves the pending enter() then too); null when no entering
+  // flight is in the air.
+  function turnBack(id, opts = {}) {
+    const fl = flight;
+    if (mode !== "entering" || !fl || fl.dir <= 0 || fl.rev || (id && fl.o.id !== id)) return null;
+    return new Promise((resolve) => {
+      const o = fl.o, now = performance.now();
+      const k0 = clamp01(fl.t0 < 0 ? 0 : (now - fl.t0) / fl.ms);
+      mode = "leaving";
+      fl.dir = -1;
+      fl.done = () => {
+        flight = null;
+        mode = "hall";
+        insideId = null;
+        veilA = 0; setVeil();
+        document.body.classList.remove("is-flying");
+        t = o.stop;
+        apply();
+        arrivedAt = performance.now();
+        lastInput = arrivedAt;
+        atStop(o.stop);
+        fl.resolveEnter?.();
+        resolve();
+      };
+      if (opts.instant || reduce.matches || k0 <= 0.001) { poseAt(fl, 0); fl.done(); return; }
+      // It was moving forward at 1/ms of k per ms: it carries on a moment, then comes back.
+      // (1.9x the time it took to get there, so the turn back stays under 180°/s.)
+      const ms = Math.max(500, 1.9 * k0 * fl.ms);
+      fl.rev = { k0, t0: -1, ms, m0: Math.max(-1.5, -(ms / fl.ms) / k0) };
+      dirty = true; kick();
+    });
   }
   function pause() {
     paused = true;
@@ -2340,7 +2406,7 @@
         dirty = true; kick();
       },
       // The camera and the mode (motion checks).
-      pose: () => ({ t, zc, camX, yaw, mode, door: !!doorFlight, veil: veilA, glide: !!glide }),
+      pose: () => ({ t, zc, camX, yaw, mode, door: !!doorFlight, veil: veilA, glide: !!glide, pops: popN, cam: cam.lvl, camLit: flashEl?.parentElement?.style.getPropertyValue("--cam-lit") || "" }),
       // A staged person's core on screen (CSS px): [x0, y0, x1, y1], and their depth.
       rect(i) {
         const pp = crowd[i]; if (!pp) return null;
@@ -2349,7 +2415,7 @@
       },
     });
   }
-  window.corridor = Object.freeze({ projects: Object.freeze(projects), enter, leave, pause, resume, ready: readyP, stats });
+  window.corridor = Object.freeze({ projects: Object.freeze(projects), enter, leave, turnBack, pause, resume, ready: readyP, stats });
 
   // ---------- into the photographs ----------
   // A match cut: the camera walks into the black entryway and up to the slide,
@@ -2395,7 +2461,7 @@
   }
   // s0: how fast the push sets off (the slope of its ease): a tap starts it at
   // once (the plate lights on the press), a walk from the route runs on into it.
-  function enterDoor(s0 = 0.9) {
+  function enterDoor(s0 = 0.35) {
     if (doorFlight || mode !== "hall") return false;
     if (navigator.onLine === false) { refuseDoor(); return false; }
     const s = slides[cur];
@@ -2414,7 +2480,7 @@
     useHi();
     // The zoom is even (the distance to the slide shrinks geometrically), so the
     // slide grows steadily and fills the screen before the fade begins.
-    doorFlight = { WZ, r0, r1, x0: camX, t0: -1, s0: fin(s0) ? s0 : 0.9 };
+    doorFlight = { WZ, r0, r1, x0: camX, t0: -1, s0: fin(s0) ? s0 : 0.35 };
     document.body.classList.add("is-entering");
     kick();
     return true;
