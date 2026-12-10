@@ -26,8 +26,12 @@
 /* 3D only while the app comes forward or turns away: the live app sits flat,
    untransformed, outside any 3D rendering context (touch and hit-testing in
    WebKit iframes). */
-.app-view.is-moving { perspective: 1400px; }
-.is-moving .app-stage { backface-visibility: hidden; }
+.app-view.is-moving, .app-view.is-poised { perspective: 1400px; }
+.is-moving .app-stage, .is-poised .app-stage { backface-visibility: hidden; }
+/* is-poised: the 3D context is set up on the black, before the reveal, so its
+   first frames change nothing but the animated values. The stage itself stays
+   flat until then: held at the reveal's smaller first keyframe, it would be
+   rastered at that scale and again at full size as it starts. */
 
 /* While an app is open, nothing behind it is drawn: the corridor's canvas,
    signs, header and the film grain give their layers back (iOS memory). The
@@ -44,11 +48,16 @@ body.app-open::after { display: none; }
   gap: 12px;
   min-width: 0;
   height: calc(40px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 0 4px;
+  /* The site's gutter (less the controls' own 6px), so the plate lines up with
+     every other page's edge. The exit is drawn first, on the left; in the
+     document it comes after the name (see build()). */
+  padding: env(safe-area-inset-top) calc(var(--gutter) - 6px) 0;
+  flex-direction: row-reverse;
   opacity: 0;
   visibility: hidden;
 }
-.is-dark .app-rail { opacity: 1; visibility: visible; }
+/* The rail comes up with the black, over d2, rather than popping on. */
+.is-dark .app-rail { opacity: 1; visibility: visible; transition: opacity var(--dur-2) linear; }
 .is-leaving .app-rail { opacity: 0; transition: opacity var(--dur-2) linear; }
 @media (pointer: coarse) {
   .app-rail { height: calc(44px + env(safe-area-inset-top)); }
@@ -78,7 +87,7 @@ body.app-open::after { display: none; }
   padding: 0 11px 0 8px;
   background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
   box-shadow: inset 0 0 12px rgb(0 0 0 / 0.14), 0 0 22px rgb(var(--light-rgb) / 0.26);
-  font-size: 13px;
+  font-size: var(--t-s);
   font-weight: 600;
   font-variation-settings: var(--wide);
   letter-spacing: 0.01em;
@@ -86,12 +95,18 @@ body.app-open::after { display: none; }
   transition: background-color var(--dur-1), color var(--dur-1);
 }
 .app-exit svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
-.app-exit:hover .app-exit-plate { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
-.app-exit:hover svg { transform: translateX(-2px); }
+@media (hover: hover) {
+  .app-exit:hover .app-exit-plate { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
+  .app-exit:hover svg { transform: translateX(-2px); }
+}
 .app-exit:active .app-exit-plate { background: color-mix(in srgb, white 45%, var(--light)); }
-/* Keyboard focus is a palette swap, square. */
+/* Keyboard focus: the thing lights (as a sign's tab does), square: a brighter
+   face with an inset ink hairline and a wider glow. */
 .app-exit:focus-visible { outline: none; }
-.app-exit:focus-visible .app-exit-plate { background: var(--sign-ink); color: var(--light); box-shadow: inset 0 0 0 1px var(--light); }
+.app-exit:focus-visible .app-exit-plate {
+  background: linear-gradient(color-mix(in srgb, white 92%, var(--light)), color-mix(in srgb, white 72%, var(--light)));
+  box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7), 0 0 26px rgb(var(--light-rgb) / 0.5);
+}
 
 /* The app's name, quiet, and a way out to its own address. */
 .app-name {
@@ -103,7 +118,7 @@ body.app-open::after { display: none; }
   max-height: 44px;
   padding: 0 6px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: var(--t-s);
   font-weight: 500;
   font-variation-settings: var(--narrow);
   letter-spacing: 0.03em;
@@ -114,8 +129,10 @@ body.app-open::after { display: none; }
 }
 .app-name span { overflow: hidden; text-overflow: ellipsis; }
 .app-name svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; opacity: 0.8; transition: transform var(--dur-2) var(--ease); }
-.app-name:hover { color: var(--ink); }
-.app-name:hover svg { transform: translate(2px, -2px); }
+@media (hover: hover) {
+  .app-name:hover { color: var(--ink); }
+  .app-name:hover svg { transform: translate(2px, -2px); }
+}
 .app-name:focus-visible { outline: none; }
 .app-name:focus-visible span, .app-name:focus-visible svg { color: var(--sign-ink); }
 .app-name:focus-visible { background: linear-gradient(transparent 8px, var(--light) 8px, var(--light) calc(100% - 8px), transparent calc(100% - 8px)); }
@@ -158,7 +175,9 @@ body.app-open::after { display: none; }
   pointer-events: none;
 }
 .is-waiting .app-wait { opacity: 1; }
-.is-live .app-wait, .is-failed .app-wait { opacity: 0; transition: none; }
+/* It goes as the app comes up under it (the stage is drawn over it). */
+.is-live .app-wait { opacity: 0; }
+.is-failed .app-wait { opacity: 0; transition: none; }
 .app-wait::after {
   content: "";
   display: block;
@@ -170,23 +189,94 @@ body.app-open::after { display: none; }
 }
 @keyframes app-scan { from { transform: translateX(-24px); } to { transform: translateX(72px); } }
 
-/* Didn't load: say so, and offer the app at its own address. */
+/* Didn't load: a small departures board says so (the 404's split flaps), and
+   a lit "retry" plate; when it isn't the connection, the app's own address too. */
 .app-fail {
   grid-row: 2;
   grid-column: 1;
   place-self: center;
   display: none;
   justify-items: center;
-  gap: 18px;
+  gap: 26px;
   max-width: 100%;
-  padding: 0 24px 8vh;
+  padding: 0 var(--gutter) 8vh;
   text-align: center;
 }
 .is-failed .app-fail { display: grid; }
-.app-fail p { margin: 0; color: var(--ink2); font-size: var(--t-s); }
-.app-fail .btn { max-width: 100%; }
-.app-fail .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-board {
+  /* Flaps as large as fit: the longest row is "spotify explorer" (16). */
+  --flap: clamp(13px, calc((100vw - 2 * var(--gutter) - 56px) / 17.6), 18px);
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 12px 14px 14px;
+  font-size: var(--flap);
+  line-height: 1;
+}
+.app-board .flaps { gap: 2px; }
+.app-fail-go { display: grid; justify-items: center; gap: 6px; }
+/* The lit plate: an opal face in a dark steel frame (the archive's .plate). */
+.app-retry {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--h-3);
+  min-width: 112px;
+  padding: 0 18px 0 14px;
+  border: 3px solid rgb(var(--steel2-rgb));
+  border-radius: 0;
+  background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 62%, var(--light)));
+  box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 8px rgb(var(--light-rgb) / 0.35), 0 0 18px rgb(var(--light-rgb) / 0.12);
+  color: var(--sign-ink);
+  font: inherit;
+  font-size: var(--t-s);
+  font-weight: 600;
+  font-variation-settings: var(--wide);
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-1), box-shadow var(--dur-1);
+}
+.app-retry svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
+@media (hover: hover) {
+  .app-retry:hover { background: linear-gradient(color-mix(in srgb, white 90%, var(--light)), color-mix(in srgb, white 70%, var(--light))); }
+  .app-retry:hover svg { transform: rotate(40deg); }
+}
+.app-retry:active { background: color-mix(in srgb, white 45%, var(--light)); }
+.app-retry:focus-visible {
+  outline: none;
+  background: linear-gradient(color-mix(in srgb, white 92%, var(--light)), color-mix(in srgb, white 72%, var(--light)));
+  box-shadow: 0 0 0 1px var(--light), inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7), 0 0 26px rgb(var(--light-rgb) / 0.5);
+}
+/* The app at its own address: quiet, under the plate. */
+.app-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--ink2);
+  font-size: var(--t-s);
+  text-decoration: none;
+  transition: color var(--dur-1);
+}
+.app-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-open svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+@media (hover: hover) { .app-open:hover { color: var(--ink); } }
+.app-open:focus-visible { outline: none; border-radius: 0; background: var(--light); color: var(--sign-ink); }
+@media (pointer: coarse) { .app-open { min-height: 44px; } }
+
+/* Forced colours: the plates keep their edges and the focus shows in Highlight. */
+@media (forced-colors: active) {
+  .app-exit-plate, .app-retry { border: 1px solid ButtonText; }
+  .app-exit:focus-visible .app-exit-plate, .app-retry:focus-visible, .app-name:focus-visible, .app-open:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .app-wait::after { background: Highlight; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .app-wait::after { animation: none; transform: translateX(24px); }
+  .is-dark .app-rail, .is-leaving .app-rail, .app-wait { transition: none; }
 }

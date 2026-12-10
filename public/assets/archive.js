@@ -54,7 +54,17 @@ const FROM_URL = { ...Object.fromEntries(Object.entries(URL_NAME).map(([k, v]) =
 
 // ---------- what a photograph is ----------
 const isFilm = (p) => !!p.scanned || lc(p.medium) === "film";
-const family = (p) => { const f = lc(p.family); return f === "black and white" || lc(p.tone) === BW ? BW : f; };
+// Colour families, measured (tools/ingest.py): a colour frame belongs to every family
+// that holds at least 30% of its colour, largest first; a frame with almost no colour
+// is "muted" and belongs to none; a black-and-white frame is "b&w".
+const famsOf = (p) => {
+  const one = (f) => { f = lc(f); return f === "black and white" || f === "bw" ? BW : f; };
+  if (lc(p.tone) === BW || one(p.family) === BW) return [BW];
+  if (p.muted) return [];
+  if (Array.isArray(p.families)) return p.families.map(one).filter(Boolean);
+  return p.family ? [one(p.family)] : [];
+};
+const family = (p) => (p._fams ? p._fams[0] : famsOf(p)[0]) || "";
 const neutral = (p) => [BW, "grey", "black", "white"].includes(family(p));
 
 // ---------- facets: only what is measured from the photograph itself ----------
@@ -64,7 +74,7 @@ const neutral = (p) => [BW, "grey", "black", "white"].includes(family(p));
 const SHAPES = { landscape: '<rect x="3" y="7" width="18" height="10"/>', portrait: '<rect x="7" y="3" width="10" height="18"/>', square: '<rect x="5" y="5" width="14" height="14"/>' };
 const KEYS = ["dark", "dim", "bright"];
 const FACETS = [
-  { key: "colour", label: "colour", get: (p) => (p.family ? [family(p)] : []), fixed: Object.keys(FAMILY), swatch: true },
+  { key: "colour", label: "colour", get: (p) => p._fams, fixed: Object.keys(FAMILY), swatch: true },
   { key: "light", label: "light", get: (p) => (KEYS.includes(p.key) ? [p.key] : []), fixed: KEYS, tone: true },
   // A film frame's date is the day it was scanned, so it has no year of its own.
   { key: "year", label: "year", get: (p) => (p.year && !isFilm(p) ? [String(p.year)] : []), order: (a, b) => b.value - a.value },
@@ -155,17 +165,26 @@ function go(mutate, { drill = false } = {}) {
 // ---------- data ----------
 const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 // Search matches measured values only: colour, light, shape, camera, year, month,
-// film or digital, and the file's own name. Never the alt text (that is for
-// screen readers), and nothing written by hand.
-const SHAPE_SEARCH = { portrait: "vertical tall upright", landscape: "horizontal wide", square: "square" };
-const SYNONYMS = { [BW]: "b&w bw mono monochrome black white", colour: "colour color", dark: "dark low-key lowkey", dim: "dim midtone", bright: "bright light high-key highkey", film: "film analogue analog scan", digital: "digital" };
+// film or digital (and a film frame's scan year), and a camera's own file name.
+// Never the alt text (that is for screen readers), nothing written by hand (a file
+// someone named, like "mirror_photo"), and words match from their start only.
+const SHAPE_SEARCH = { portrait: "vertical tall upright portrait", landscape: "horizontal wide landscape", square: "square" };
+const SYNONYMS = { [BW]: "b&w bw mono monochrome black white", colour: "colour color", dark: "dark low-key lowkey", dim: "dim midtone", bright: "bright light high-key highkey", film: "film analogue analog scan scanned", digital: "digital" };
+// Words that carry no measure: "black and white", "photos of the dark".
+const STOP = new Set(["and", "&", "+", "of", "the", "a", "an", "in", "on", "with", "or", "photo", "photos", "photograph", "photographs", "picture", "pictures", "pic", "pics", "image", "images", "shot", "shots"]);
+// A camera's or a scanner's own numbering (DSC01234, IMG_0318, 000270530014), never a name typed by hand.
+const CAMERA_FILE = /^(dsc|dscf|dscn|img|_dsc|_mg|pxl|p)_?\d{3,}$|^\d{9,}$/i;
+const queryWords = (q) => norm(q).split(/[\s,;]+/).map((w) => w.replace(/^[^a-z0-9&]+|[^a-z0-9&-]+$/g, "")).filter((w) => w && !STOP.has(w));
 function prepare(p) {
+  p._fams = famsOf(p);
   p._values = Object.fromEntries(FACETS.map((f) => [f.key, f.get(p)]));
   p._month = !isFilm(p) && p.year && p.month ? `${p.year}-${String(p.month).padStart(2, "0")}` : null;
   p._day = !isFilm(p) && p.date ? p.date.slice(0, 10) : null;
-  const tone = lc(p.tone) === BW || family(p) === BW ? BW : "colour";
-  p._text = norm([p.camera, p.frame, isFilm(p) ? "" : p.year, !isFilm(p) && p.month ? MONTHS[p.month - 1] : "", family(p), SYNONYMS[tone],
-    isFilm(p) ? SYNONYMS.film : lc(p.medium) === "digital" ? SYNONYMS.digital : "", SHAPE_SEARCH[lc(p.orientation)], SYNONYMS[p.key]].filter(Boolean).join(" "));
+  const bw = p._fams[0] === BW;
+  const scanYear = isFilm(p) ? p.scan_year || (p.scanned && p.date ? p.date.slice(0, 4) : "") : "";
+  p._toks = norm([p.camera, CAMERA_FILE.test(String(p.frame || "")) ? p.frame : "", isFilm(p) ? scanYear : p.year, !isFilm(p) && p.month ? MONTHS[p.month - 1] : "",
+    ...p._fams, bw ? SYNONYMS[BW] : SYNONYMS.colour, p.muted ? "muted" : "",
+    isFilm(p) ? SYNONYMS.film : lc(p.medium) === "digital" ? SYNONYMS.digital : "", SHAPE_SEARCH[lc(p.orientation)], SYNONYMS[p.key]].filter(Boolean).join(" ")).split(/[\s,]+/).filter(Boolean);
   let hash = 2166136261;
   for (const c of p.id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0;
   p._hash = hash;
@@ -174,7 +193,8 @@ function prepare(p) {
 const rnd = (p, salt) => (((p._hash ^ Math.imul(salt, 2654435761)) >>> 0) % 10000) / 10000;
 // How light a frame is, 0-1: its measured key (log-average L*), else its mean lightness.
 const lightness = (p) => (p.lum != null ? p.lum / 100 : p.light ?? 0.3);
-const colourKey = (p) => (neutral(p) ? 1000 + (1 - lightness(p)) * 100 : ((p.hue || 0) + 345) % 360);
+// By colour: the hues round the wheel, then the muted frames, then black and white, each dark to light where it has no hue.
+const colourKey = (p) => (neutral(p) ? 1000 + (1 - lightness(p)) * 100 : p.muted || !p._fams.length ? 600 + (1 - lightness(p)) * 100 : ((p.hue || 0) + 345) % 360);
 const dist = (a, b) => (a.xy && b.xy ? Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) : 0.5);
 
 // The frame the others gather round: nearest the middle of the likeness map.
@@ -219,11 +239,10 @@ function spaceBursts(arr) {
   return out;
 }
 
-function matchesText(p) {
-  const words = norm(state.q).split(/\s+/).filter(Boolean);
+function matchesText(p, q = state.q) {
+  const words = queryWords(q);
   if (!words.length) return true;
-  const toks = p._text.split(/[\s,./()-]+/);
-  return words.every((w) => toks.some((t) => t.startsWith(w)) || p._text.includes(w));
+  return words.every((w) => p._toks.some((t) => t.startsWith(w)));
 }
 function matches(p, skip) {
   if (state.month && skip !== "month" && p._month !== state.month) return false;
@@ -526,6 +545,13 @@ let driftLast = null, driftRestore = null;
 // The room is painted on one canvas. A DOM element per photograph meant a
 // compositing layer per photograph, and on phones that ran the tab out of
 // memory (iOS reloads the page when that happens).
+// Every frame is drawn opaque, and the fog is a neutral black veil laid over it:
+// the room's colour never shows through a photograph, whatever the dial says.
+// A filter changes the room in place: frames that leave sink back into the fog,
+// frames that stay glide to their new places, newcomers come out of the fog.
+const FOG_RGB = "12,12,12";
+const MOUNT = "rgb(14,14,14)";
+let driftOpened = false;
 function renderDrift() {
   const field = h("div", { class: "drift", tabindex: "0", role: "group", "aria-label": "Photographs. Arrow keys move between them, Enter opens one" });
   const canvas = h("canvas", { class: "drift-canvas", "aria-hidden": "true" });
@@ -533,9 +559,7 @@ function renderDrift() {
   const names = h("ul", { class: "visually-hidden" });
   field.append(canvas, names);
   stage.append(field);
-  const ctx = canvas.getContext("2d");
-  const n = list.length;
-  const R = 560 + Math.sqrt(n) * 52;
+  const ctx = canvas.getContext("2d", { alpha: true });
   const cache = new Map();
   let loaded = 0, arrived = false, bigCount = 0;
   const now0 = () => performance.now();
@@ -547,75 +571,55 @@ function renderDrift() {
       im = new Image();
       im.decoding = "async";
       im.onload = () => { im.ok = true; im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
-      im.onerror = () => { loaded++; };
+      im.onerror = () => { im.bad = true; loaded++; };
       im.src = p.src[size];
       cache.set(key, im);
     }
     return im;
   };
   // The hero: the photograph you walked through the door with, if any. It hangs
-  // nearest, largest and in the middle when the room comes to rest. Otherwise the
-  // room faces the first frame of the order (by likeness: the middle of the map).
-  const heroP = (doorPhoto && list.find((p) => p.id === doorPhoto)) || null;
+  // nearest, largest and in the middle when the room comes to rest.
+  const first = !driftOpened;
+  driftOpened = true;
+  const heroP = (first && doorPhoto && list.find((p) => p.id === doorPhoto)) || null;
   doorPhoto = null;
-  const items = list.map((p) => {
-    const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)];
-    const el = h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p),
-      onclick: () => openViewer(p.id) });
-    names.append(h("li", {}, el));
-    const r = ratio(p), base = p === heroP ? 360 : 220;
-    // Spread in depth: some hang near, the rest recede through the fog.
-    const z = (rnd(p, 3) - 0.35) * 1.7 * R;
-    return { el, p, w: r >= 1 ? base : base * r, h: r >= 1 ? base / r : base, x: (ux - 0.5) * 2 * R, y: (uy - 0.5) * 1.1 * R, z,
-      sx: 0, sy: 0, depth: 0, s: 0, small: null, big: null, rest: 0 };
-  });
-  // Centre the room on whatever is showing.
-  const mx = items.reduce((s, it) => s + it.x, 0) / n, my = items.reduce((s, it) => s + it.y, 0) / n, mz = items.reduce((s, it) => s + it.z, 0) / n;
-  let spread = 0;
-  for (const it of items) { it.x -= mx; it.y -= my; it.z -= mz; spread = Math.max(spread, Math.hypot(it.x, it.y, it.z)); }
-  const hero = items.find((it) => it.p === heroP) || null;
-  if (hero) { hero.x = 0; hero.y = 0; hero.z = Math.min(...items.map((it) => it.z)) - R * 0.12; }
-  const cover = hero || items[0];
-  // Face the hero (straight ahead: it sits on the room's axis).
-  const theta0 = cover ? -Math.atan2(cover.x, -cover.z) : 0.2, phi0 = -0.06;
-  let restD = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400));
-  let theta = theta0, phi = phi0, camD = restD, target = restD, centringY = false;
+
   let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = now0(), idleSince = now0(), vx = 0;
-  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
-  let fadeTop = null, fadeBottom = null;
-  let lightCol = "", mountCol = "";
-  const readLight = () => {
-    const cs = getComputedStyle(document.documentElement);
-    lightCol = `rgb(${cs.getPropertyValue("--light-rgb").trim().split(/\s+/).join(",")})`;
-    mountCol = `rgb(${cs.getPropertyValue("--steel3-rgb").trim().split(/\s+/).join(",")})`;
-  };
-  readLight();
-  let lightDirty = false;
   const FADE = 48;
+  let fadeTop = null, fadeBottom = null;
   const size = () => {
     W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+    // The edges under the bars darken (neutral black, on the frames only), never thin out.
     fadeTop = ctx.createLinearGradient(0, 0, 0, FADE);
-    fadeTop.addColorStop(0, "rgba(0,0,0,1)"); fadeTop.addColorStop(1, "rgba(0,0,0,0)");
+    fadeTop.addColorStop(0, `rgba(${FOG_RGB},1)`); fadeTop.addColorStop(1, `rgba(${FOG_RGB},0)`);
     fadeBottom = ctx.createLinearGradient(0, H - FADE, 0, H);
-    fadeBottom.addColorStop(0, "rgba(0,0,0,0)"); fadeBottom.addColorStop(1, "rgba(0,0,0,1)");
+    fadeBottom.addColorStop(0, `rgba(${FOG_RGB},0)`); fadeBottom.addColorStop(1, `rgba(${FOG_RGB},1)`);
   };
   size();
 
+  // ---------- where the frames hang ----------
   // Up to this many, every frame is seen whole: none tucked, none off the stage.
   const SMALL = 24;
+  // How large the nearest frames read at rest: a third of a desktop stage, half a phone's.
+  const nearFrac = () => (W < 700 ? 0.55 : W < 1100 ? 0.42 : 0.33);
+  const sizeOf = (p, big) => { const r = ratio(p), base = big ? 360 : 220; return [r >= 1 ? base : base * r, r >= 1 ? base / r : base]; };
+  const pose = (th, ph) => ({ ct: Math.cos(th), st: Math.sin(th), cp: Math.cos(ph), sp: Math.sin(ph) });
+  const view = (q, o, D) => {
+    const x1 = q.x * o.ct - q.z * o.st, z1 = q.x * o.st + q.z * o.ct;
+    return { x1, y1: q.y * o.cp - z1 * o.sp, depth: q.y * o.sp + z1 * o.cp + D };
+  };
   // At rest nothing hides anything: frames are pushed apart on screen, for the
-  // pose the room arrives at, and the push is carried back into the room.
-  function relax() {
-    const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
-    const P = items.map((it) => {
-      const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
-      const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
-      const s = F / Math.max(120, z2 + restD);
-      const turn = Math.cos((x1 / R) * 0.28);
-      return { it, s, x: x1 * s, y: y1 * s, ox: x1 * s, oy: y1 * s, hw: (it.w * s * turn) / 2, hh: (it.h * s) / 2, m: it === hero ? 0.001 : 1 };
+  // pose the room is seen from, and the push is carried back into the room.
+  function relax(L, th, ph, D, Rn, hq0, centreOnHero) {
+    const o = pose(th, ph);
+    const P = L.map((q) => {
+      const v = view(q, o, D), s = F / Math.max(120, v.depth), turn = Math.cos((v.x1 / Rn) * 0.28);
+      return { q, s, x: v.x1 * s, y: v.y1 * s, ox: v.x1 * s, oy: v.y1 * s, hw: (q.w * s * turn) / 2, hh: (q.h * s) / 2, m: q === hq0 ? 0.001 : 1 };
     });
+    // The nearest dozen never tuck behind anything: they are the photographs you see first.
+    const near = new Set(P.slice().sort((a, b) => b.s - a.s).slice(0, 12));
     const gap = Math.max(8, Math.min(14, W / 70));
     for (let k = 0; k < 140; k++) {
       let worst = 0;
@@ -624,9 +628,9 @@ function renderDrift() {
         for (let j = i + 1; j < P.length; j++) {
           const b = P[j];
           const dx = b.x - a.x, dy = b.y - a.y;
-          // Frames at very different depths may tuck a little behind one another, which keeps
-          // the room deep; never in a small set, where every frame must be seen whole.
-          const g = P.length > SMALL && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
+          // Frames at very different depths, far from the eye, may tuck a little behind
+          // one another, which keeps the room deep; never in a small set.
+          const g = P.length > SMALL && !near.has(a) && !near.has(b) && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
           const ox = a.hw + b.hw + g - Math.abs(dx), oy = a.hh + b.hh + g - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
           worst = Math.max(worst, Math.min(ox, oy));
@@ -642,81 +646,205 @@ function renderDrift() {
       }
       if (worst < 0.5) break;
     }
-    // Recentre on screen (on the hero, so it stays in the middle), then move
-    // each frame in the room by its screen push.
-    // A handful is centred on its own extent, so it can fill the stage both ways.
-    const hq = (P.length > SMALL || (fromDoor && !renderDrift.done)) && hero && P.find((q) => q.it === hero);
-    const ext = (k, r) => [Math.min(...P.map((q) => q[k] - q[r])), Math.max(...P.map((q) => q[k] + q[r]))];
+    // Recentre on screen (on the hero, so it stays in the middle; a handful on its
+    // own extent, so it can fill the stage both ways), then move each frame in the
+    // room by its screen push.
+    const hq = centreOnHero && P.find((x) => x.q === hq0);
+    const ext = (k, r) => [Math.min(...P.map((x) => x[k] - x[r])), Math.max(...P.map((x) => x[k] + x[r]))];
     const [xa, xb] = ext("x", "hw"), [ya, yb] = ext("y", "hh");
-    const cx = hq ? hq.x : P.length <= SMALL ? (xa + xb) / 2 : P.reduce((s, q) => s + q.x, 0) / P.length;
-    const cy = hq ? hq.y : P.length <= SMALL ? (ya + yb) / 2 : P.reduce((s, q) => s + q.y, 0) / P.length;
-    for (const q of P) {
-      q.x -= cx; q.y -= cy;
-      const dx1 = (q.x - q.ox) / q.s, dy1 = (q.y - q.oy) / q.s;
-      const dz1 = -dy1 * sp;
-      q.it.y += dy1 * cp;
-      q.it.x += dx1 * ct + dz1 * st;
-      q.it.z += -dx1 * st + dz1 * ct;
-      q.it.rest = Math.hypot(q.x, q.y * 1.4);
+    const cx = hq ? hq.x : P.length <= SMALL ? (xa + xb) / 2 : P.reduce((s, x) => s + x.x, 0) / P.length;
+    const cy = hq ? hq.y : P.length <= SMALL ? (ya + yb) / 2 : P.reduce((s, x) => s + x.y, 0) / P.length;
+    for (const x of P) {
+      x.x -= cx; x.y -= cy;
+      const dx1 = (x.x - x.ox) / x.s, dy1 = (x.y - x.oy) / x.s, dz1 = -dy1 * o.sp;
+      x.q.y += dy1 * o.cp;
+      x.q.x += dx1 * o.ct + dz1 * o.st;
+      x.q.z += -dx1 * o.st + dz1 * o.ct;
+      x.q.rest = Math.hypot(x.x, x.y * 1.4);
     }
   }
-  relax();
-  // A small set fills the stage exactly: a handful comes closer instead of floating
-  // small in the middle, and a couple of dozen steps back until none is off the
-  // edge (twice, as the distance changes the perspective the frames were spread
-  // for). A large room only ever comes closer; it is explored by turning.
-  function extent(D) {
-    const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
+  // How far a set spills past the stage from distance D (1 = it just fits).
+  function extent(L, th, ph, D, Rn) {
+    const o = pose(th, ph);
     let ex = 0, ey = 0;
-    for (const it of items) {
-      const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
-      const y1 = it.y * cp - z1 * sp, depth = it.y * sp + z1 * cp + D;
-      if (depth < 160) return Infinity;
-      const s = F / depth, turn = Math.cos((x1 / R) * 0.28);
-      ex = Math.max(ex, (Math.abs(x1 * s) + (it.w * s * turn) / 2) / (W * 0.46));
-      ey = Math.max(ey, (Math.abs(y1 * s) + (it.h * s) / 2) / ((H - FADE * 1.6) * 0.5));
+    for (const q of L) {
+      const v = view(q, o, D);
+      if (v.depth < 160) return Infinity;
+      const s = F / v.depth, turn = Math.cos((v.x1 / Rn) * 0.28);
+      ex = Math.max(ex, (Math.abs(v.x1 * s) + (q.w * s * turn) / 2) / (W * 0.46));
+      ey = Math.max(ey, (Math.abs(v.y1 * s) + (q.h * s) / 2) / ((H - FADE * 1.6) * 0.5));
     }
     return Math.max(ex, ey);
   }
-  for (let pass = 0; pass < 2; pass++) {
-    const e = extent(restD);
-    if (e >= 1 && (n > SMALL || e < 1.02)) break;
-    let lo = e > 1 ? restD : restD * 0.25, hi = e > 1 ? restD * 3 : restD;
-    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (extent(mid) > 1) lo = mid; else hi = mid; }
-    if (Math.abs(hi - restD) < restD * 0.02) break;
-    restD = hi; camD = target = restD;
-    relax();
+  // The widest frame on the stage from distance D (frames behind the eye don't count).
+  function nearest(L, th, ph, D, Rn) {
+    const o = pose(th, ph);
+    let m = 0;
+    for (const q of L) {
+      const v = view(q, o, D);
+      if (v.depth < 60) continue;
+      const s = F / v.depth, w = q.w * s * Math.cos((v.x1 / Rn) * 0.28), hh = q.h * s;
+      const x = W / 2 + v.x1 * s, y = H / 2 + v.y1 * s;
+      if (x + w / 2 < 0 || x - w / 2 > W || y + hh / 2 < 0 || y - hh / 2 > H) continue;
+      m = Math.max(m, w, hh * (W / H) * 0.8);
+    }
+    return m;
   }
-  const NEAR = Math.min(R * 0.55, restD * 0.6), FAR = Math.max(R * 3.4, restD * 1.6);
+  function layout(ps, th, ph, heroOf) {
+    const n = ps.length, Rn = 560 + Math.sqrt(n) * 52;
+    const L = ps.map((p) => {
+      const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)];
+      const [w, hh] = sizeOf(p, p === heroOf);
+      // Spread in depth: some hang near, the rest recede through the fog.
+      return { p, w, h: hh, x: (ux - 0.5) * 2 * Rn, y: (uy - 0.5) * 1.1 * Rn, z: (rnd(p, 3) - 0.35) * 1.7 * Rn, rest: 0 };
+    });
+    // Centre the room on whatever is showing.
+    const mx = L.reduce((s, q) => s + q.x, 0) / n, my = L.reduce((s, q) => s + q.y, 0) / n, mz = L.reduce((s, q) => s + q.z, 0) / n;
+    let spread = 0;
+    for (const q of L) { q.x -= mx; q.y -= my; q.z -= mz; spread = Math.max(spread, Math.hypot(q.x, q.y, q.z)); }
+    const hq = L.find((q) => q.p === heroOf) || null;
+    if (hq) { hq.x = 0; hq.y = 0; hq.z = Math.min(...L.map((q) => q.z)) - Rn * 0.12; }
+    let D = Math.max(Rn * 0.8, Math.min(Rn * 1.5, spread * 1.6 + 400));
+    // A large room is entered close enough that its nearest frames read as photographs;
+    // the rest is found by turning.
+    if (n > SMALL) {
+      const want = nearFrac() * W;
+      let lo = Rn * 0.3, hi = Rn * 2.2;
+      for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (nearest(L, th, ph, mid, Rn) > want) lo = mid; else hi = mid; }
+      D = hi;
+    }
+    relax(L, th, ph, D, Rn, hq, !!hq);
+    // A small set fills the stage exactly: a handful comes closer instead of floating
+    // small in the middle, and a couple of dozen steps back until none is off the
+    // edge (twice, as the distance changes the perspective the frames were spread for).
+    if (n <= SMALL) {
+      for (let pass = 0; pass < 2; pass++) {
+        const e = extent(L, th, ph, D, Rn);
+        if (e < 1.02 && e >= 0.98) break;
+        let lo = e > 1 ? D : D * 0.25, hi = e > 1 ? D * 3 : D;
+        for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (extent(L, th, ph, mid, Rn) > 1) lo = mid; else hi = mid; }
+        if (Math.abs(hi - D) < D * 0.02) break;
+        D = hi;
+        relax(L, th, ph, D, Rn, hq, !!hq);
+      }
+    }
+    return { L, Rn, D };
+  }
 
-  // Through the door you arrive with the door's photograph filling the view
-  // (a match cut), and the room opens out around it. Otherwise the room
-  // arrives from far away, once the frames nearest the eye have loaded.
-  const door = fromDoor && !renderDrift.done && !!hero;
+  // ---------- the frames, and how they move ----------
+  // Each frame glides between where it was and where it is going (ease-out), and
+  // its veil (the fog it sits in, beyond the room's own) eases with it.
+  let R = 1, restD = 1, NEAR = 1, FAR = 1;
+  let items = [], order = [], byNear = [], hero = null, cover = null;
+  let theta = 0.2, phi = -0.06, camD = 1, target = 1, centringY = false;
+  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
+  const ease = (k) => 1 - (1 - k) ** 3;
+  const smooth = (k) => k * k * (3 - 2 * k);
+  function aim(it, q, veil, { dur = DUR[3], vdur = dur, from = null, vfrom = null, at = now0() } = {}) {
+    const f = from || it;
+    it.fx = f.x; it.fy = f.y; it.fz = f.z; it.fw = it.w ?? q.w; it.fh = it.h ?? q.h;
+    it.tx = q.x; it.ty = q.y; it.tz = q.z; it.tw = q.w; it.th = q.h;
+    it.vf = vfrom ?? it.veil ?? 0; it.vt = veil;
+    it.t0 = at; it.dur = dur; it.vdur = vdur;
+  }
+  function settle(it, q) {
+    it.x = it.tx = q.x; it.y = it.ty = q.y; it.z = it.tz = q.z; it.w = it.tw = q.w; it.h = it.th = q.h;
+    it.veil = it.vt = 0; it.t0 = null;
+  }
+  function step(it, now) {
+    if (it.t0 == null) return false;
+    const k = Math.min(1, Math.max(0, (now - it.t0) / it.dur)), kv = Math.min(1, Math.max(0, (now - it.t0) / it.vdur));
+    const e = ease(k), v = smooth(kv);
+    it.x = it.fx + (it.tx - it.fx) * e; it.y = it.fy + (it.ty - it.fy) * e; it.z = it.fz + (it.tz - it.fz) * e;
+    it.w = it.fw + (it.tw - it.fw) * e; it.h = it.fh + (it.th - it.fh) * e;
+    it.veil = it.vf + (it.vt - it.vf) * v;
+    if (k >= 1 && kv >= 1) { it.t0 = null; if (it.leaving) it.gone = true; }
+    return true;
+  }
+  const button = (p) => h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p), onclick: () => openViewer(p.id) });
+  function adopt(L, animate) {
+    const old = new Map(items.filter((it) => !it.gone).map((it) => [it.p.id, it]));
+    const next = L.map((q) => {
+      let it = old.get(q.p.id);
+      if (it) {
+        old.delete(q.p.id);
+        it.leaving = false;
+        if (animate) aim(it, q, 0, { vdur: DUR[2] }); else settle(it, q);
+      } else {
+        it = { p: q.p, el: button(q.p), sx: 0, sy: 0, depth: 0, s: 0, small: null, big: null, rest: 0 };
+        // A newcomer comes out of the fog, from deeper in the room.
+        if (animate) { aim(it, q, 0, { from: { x: q.x, y: q.y, z: q.z + R * 0.6 }, vfrom: 1 }); it.x = q.x; it.y = q.y; it.z = q.z + R * 0.6; it.w = q.w; it.h = q.h; it.veil = 1; }
+        else settle(it, q);
+      }
+      it.rest = q.rest;
+      return it;
+    });
+    // Those that leave sink back into the fog and go.
+    const leavers = [...old.values()];
+    for (const it of leavers) {
+      it.leaving = true;
+      if (!animate) { it.gone = true; continue; }
+      aim(it, { x: it.x, y: it.y, z: it.z + R * 0.6, w: it.w, h: it.h }, 1, { vdur: DUR[2] });
+      if (it === hover) hover = null;
+      if (it === focused) focused = null;
+    }
+    items = next.concat(leavers.filter((it) => !it.gone));
+    order = items.slice();
+    names.replaceChildren(...next.map((it) => h("li", {}, it.el)));
+    byNear = next.slice().sort((a, b) => ((b === hero) - (a === hero)) || (a.rest - b.rest));
+    cover = hero && !hero.leaving ? hero : next.find((it) => it.p === list[0]) || next[0] || null;
+    NEAR = Math.min(R * 0.55, restD * 0.6); FAR = Math.max(R * 3.4, restD * 1.6);
+  }
+
+  // First hang: facing the hero (straight ahead, on the room's axis), else the
+  // first frame of the order (by likeness: the middle of the map), turned to where it hangs.
+  {
+    if (!heroP && list.length) {
+      const n = list.length, Rn = 560 + Math.sqrt(n) * 52;
+      const raw = (p) => { const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)]; return [(ux - 0.5) * 2 * Rn, (rnd(p, 3) - 0.35) * 1.7 * Rn]; };
+      const ms = list.map(raw), mx = ms.reduce((s, m) => s + m[0], 0) / n, mz = ms.reduce((s, m) => s + m[1], 0) / n;
+      const [x0, z0] = raw(list[0]);
+      theta = -Math.atan2(x0 - mx, -(z0 - mz));
+    } else if (heroP) theta = 0;
+    const { L, Rn, D } = layout(list, theta, phi, heroP);
+    R = Rn; restD = D;
+    adopt(L, false);
+    hero = items.find((it) => it.p === heroP) || null;
+    cover = hero || items.find((it) => it.p === list[0]) || items[0];
+    byNear = items.slice().sort((a, b) => ((b === hero) - (a === hero)) || (a.rest - b.rest));
+  }
+  camD = target = restD;
+
+  // Through the door you arrive facing the door's photograph exactly as the door
+  // left it (cropped to fill the screen), and it un-crops into its place as the
+  // room comes out of the fog round it: a match cut. Otherwise the room arrives
+  // from further back, once the frames nearest the eye have loaded.
+  const door = fromDoor && first && !!hero && !reduce.matches;
+  let open = door ? 0 : 1, openAt = null;
+  const HOLD = 420;
   if (!reduce.matches) {
     if (door) {
-      // Close enough that the hero fills about nine tenths of the screen.
-      const want = 0.9 * Math.min(W / hero.w, H / hero.h);
-      camD = target = Math.max(80, F / want - (hero.z * Math.cos(theta0) * Math.cos(phi0)) - hero.y * Math.sin(phi0));
-    } else camD = target = restD * 2.8;
+      camD = target = restD * 0.86;
+      for (const it of items) if (it !== hero) { it.vf = 1; it.vt = 0; it.veil = 1; it.fx = it.tx = it.x; it.fy = it.ty = it.y; it.fz = it.tz = it.z; it.fw = it.tw = it.w; it.fh = it.th = it.h; it.t0 = Infinity; it.dur = it.vdur = DUR[3]; }
+    } else camD = target = restD * (first ? 2.8 : 1.4);
   }
-  renderDrift.done = true;
-  const byNear = items.slice().sort((a, b) => ((b === hero) - (a === hero)) || (a.rest - b.rest));
-  // The hero's small file first (the hallway has it already), then the larger one over it.
-  if (hero) { hero.small = picture(hero.p, "s", door); hero.big = picture(hero.p, "m"); bigCount++; }
+  // The hero's small file first (the hallway has it already, decoded), then the larger one over it.
+  if (hero) { hero.small = picture(hero.p, "s", true); hero.big = picture(hero.p, "m", door); bigCount++; }
   byNear.slice(0, 40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
   const t0 = now0();
-  // Ready to open out: the hero is up, and so are the nearest frames (or the wait is over).
-  // Through the door the photograph holds the view while the lights come up (archive.css,
-  // .arrival: about a second from black), then the room opens out around it.
-  const HOLD = reduce.matches ? 0 : DUR[2] * 4;
-  const ready = () => (!hero || hero.small?.ok || hero.big?.ok) && (!door || now0() - t0 >= HOLD) && (loaded >= Math.min(40, n) || now0() - t0 > (door ? DUR[3] : DUR[4]));
-  const holdTimer = door ? setTimeout(() => { if (!arrived && ready()) arrive(); }, HOLD + 20) : 0;
+  const heroUp = () => !!(hero && (hero.small?.ok || hero.big?.ok));
+  const ready = () => (door ? heroUp() && now0() - t0 >= HOLD : (!hero || heroUp()) && (loaded >= Math.min(40, items.length) || now0() - t0 > DUR[4]));
+  const holdTimer = door ? setTimeout(() => { if (!arrived) arrive(); }, HOLD + 10) : 0;
   function arrive() {
     if (arrived) return;
+    if (door && !heroUp() && now0() - t0 < HOLD + DUR[3]) { setTimeout(arrive, 60); return; }
     arrived = true;
     target = restD;
-    byNear.slice(40).forEach((it) => (it.small = picture(it.p, "s")));
+    if (door) {
+      openAt = now0();
+      for (const it of items) if (it !== hero && it.t0 === Infinity) it.t0 = openAt;
+    }
+    byNear.slice(40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
     wake();
   }
   const arriveTimer = setTimeout(arrive, DUR[4] + (door ? DUR[3] : 0));
@@ -729,35 +857,37 @@ function renderDrift() {
   shadow.width = shadow.height = 64;
   {
     const g = shadow.getContext("2d"), id = g.createImageData(64, 64);
-    // Coverage across one axis: solid over the middle, easing to nothing at the edge.
     const fall = (u) => { const d = Math.max(0, Math.abs(u - 0.5) - 0.18) / 0.32; const t = Math.max(0, 1 - d); return t * t * (3 - 2 * t); };
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-      id.data[(y * 64 + x) * 4 + 3] = Math.round(255 * 0.55 * fall((x + 0.5) / 64) * fall((y + 0.5) / 64));
-    }
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) id.data[(y * 64 + x) * 4 + 3] = Math.round(255 * 0.55 * fall((x + 0.5) / 64) * fall((y + 0.5) / 64));
     g.putImageData(id, 0, 0);
   }
   // Shadows rest only on near frames, and are left out while the room moves
   // under a finger (107 large blits a frame halved the frame rate on phones).
-  let shadowA = 1;
-  const order = items.slice();
-  function project(it, th, ph) {
-    const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), sp = Math.sin(ph);
-    const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
-    const y1 = it.y * cp - z1 * sp, z2 = it.y * sp + z1 * cp;
-    return { x1, y1, depth: z2 + camD };
-  }
-  // Before its picture arrives a frame is a dark slide mount holding the photo's average colour.
-  function mount(it, x, y, w, hh, a) {
-    ctx.fillStyle = mountCol;
-    ctx.fillRect(x, y, w, hh);
-    const i = Math.min(w, hh) * 0.08;
-    ctx.globalAlpha = a * 0.25;
-    ctx.fillStyle = it.p.avg || "#445";
-    ctx.fillRect(x + i, y + i, w - 2 * i, hh - 2 * i);
-    ctx.globalAlpha = a;
-  }
+  let shadowA = 0, revealed = false;
+  let lightCol = "";
+  const readLight = () => { lightCol = `rgb(${getComputedStyle(document.documentElement).getPropertyValue("--light-rgb").trim().split(/\s+/).join(",")})`; };
+  readLight();
+  let lightDirty = false;
+  function project(it, th, ph) { return view(it, pose(th, ph), camD); }
+  // The door's crop: the part of the photograph the door showed, filling the stage.
+  const coverSrc = (im, p) => {
+    const iw = im.naturalWidth, ih = im.naturalHeight, A = W / H, r = iw / ih;
+    const [fx, fy] = Array.isArray(p.focus) ? p.focus : [0.5, 0.5];
+    if (r > A) { const sw = ih * A; return [(iw - sw) * fx, 0, sw, ih]; }
+    const sh = iw / A; return [0, (ih - sh) * fy, iw, sh];
+  };
   function draw(now) {
-    let fading = false;
+    let busy = false;
+    for (const it of items) if (step(it, now)) busy = true;
+    if (items.some((it) => it.gone)) { items = items.filter((it) => !it.gone); order = order.filter((it) => !it.gone); }
+    const settledRoom = arrived && Math.abs(target - camD) < 2;
+    const allowed = settledRoom || revealed ? null : new Set(byNear.slice(0, 40));
+    // Once the room is in, the frames further back come out of the fog (they were not drawn while it came in).
+    if (settledRoom && !revealed) {
+      revealed = true;
+      for (const it of byNear.slice(40)) if (it.t0 == null && !it.leaving) aim(it, { x: it.x, y: it.y, z: it.z, w: it.w, h: it.h }, 0, { vfrom: 1, at: now });
+      busy = true;
+    }
     for (const it of items) {
       const { x1, y1, depth } = project(it, theta, phi);
       it.depth = depth;
@@ -767,42 +897,70 @@ function renderDrift() {
       it.turn = Math.cos((x1 / R) * 0.28);
       it.fog = Math.min(1, Math.max(0, (depth - camD * 0.55) / (camD * 1.5)));
     }
-    // Far to near; whatever is hovered or focused comes to the front.
-    const front = (it) => it === hover || it === focused;
+    // Far to near; whatever is hovered or focused comes to the front; the door's photograph on top while it opens.
+    const front = (it) => (it === hover || it === focused) + (it === hero && open < 1) * 2;
     order.sort((a, b) => (front(a) - front(b)) || (b.depth - a.depth));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
     ctx.imageSmoothingQuality = "high";
+    const eo = openAt == null ? open : Math.min(1, (now - openAt) / DUR[3]);
+    const e = eo >= 1 ? 1 : 0.5 - Math.cos(Math.PI * eo) / 2;
+    if (open < 1) { open = eo; if (open < 1) busy = true; }
     for (const it of order) {
       if (!it.s) continue;
-      const w = it.w * it.s * it.turn, hh = it.h * it.s;
-      const x = it.sx - w / 2, y = it.sy - hh / 2;
-      if (x > W || y > H || x + w < 0 || y + hh < 0) continue;
-      const lit = front(it);
-      const a = lit ? 1 : 1 - it.fog * 0.82;
-      ctx.globalAlpha = a;
-      if (shadowA > 0.01 && (lit || it.fog < 0.35)) { ctx.globalAlpha = a * shadowA; ctx.drawImage(shadow, x - w * 0.3, y - hh * 0.18, w * 1.6, hh * 1.6); ctx.globalAlpha = a; }
+      // While the room comes in, only the frames nearest the eye are drawn (low-end phones).
+      if (allowed && !allowed.has(it) && it !== hero) continue;
+      let w = it.w * it.s * it.turn, hh = it.h * it.s;
+      let x = it.sx - w / 2, y = it.sy - hh / 2;
+      const opening = it === hero && e < 1;
+      if (!opening && (x > W || y > H || x + w < 0 || y + hh < 0)) continue;
+      const lit = (it === hover || it === focused) && !it.leaving;
+      // The fog: a neutral black veil over an opaque frame.
+      const fogA = lit ? 0 : it.fog * 0.82 * (opening ? e : 1);
+      const veil = 1 - (1 - fogA) * (1 - (it.veil || 0));
+      if (veil > 0.995) { ctx.fillStyle = `rgb(${FOG_RGB})`; ctx.fillRect(x, y, w, hh); continue; }
       // Big on screen: swap in the larger file, keeping only a handful decoded.
       if (!it.big && it.small?.ok && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
+      if (!it.small && arrived) it.small = picture(it.p, "s");
       const fa = (im) => (im?.ok ? Math.min(1, (now - im.t) / DUR[2]) : 0);
       const fs = fa(it.small), fb = fa(it.big);
-      if (fs < 1 && fb < 1) mount(it, x, y, w, hh, a);
-      if (fs > 0) { ctx.globalAlpha = a * fs; ctx.drawImage(it.small, x, y, w, hh); }
-      if (fb > 0) { ctx.globalAlpha = a * fb; ctx.drawImage(it.big, x, y, w, hh); }
-      if ((fs > 0 && fs < 1) || (fb > 0 && fb < 1)) fading = true;
-      ctx.globalAlpha = a;
+      if (opening) {
+        // The door's framing (cover, filling the stage) eases into the frame's own place.
+        const im = fb > 0 ? it.big : it.small;
+        if (!im?.ok) continue;
+        const [sx, sy, sw, sh] = coverSrc(im, it.p);
+        const iw = im.naturalWidth, ih = im.naturalHeight;
+        const L = (a, b) => a + (b - a) * e;
+        const dx = L(0, x), dy = L(0, y), dw = L(W, w), dh = L(H, hh);
+        ctx.drawImage(im, L(sx, 0), L(sy, 0), L(sw, iw), L(sh, ih), dx, dy, dw, dh);
+        if (veil > 0.003) { ctx.fillStyle = `rgba(${FOG_RGB},${veil})`; ctx.fillRect(dx, dy, dw, dh); }
+        continue;
+      }
+      if (shadowA > 0.01 && settledRoom && (lit || it.fog < 0.35) && veil < 0.5) { ctx.globalAlpha = shadowA * (1 - veil); ctx.drawImage(shadow, x - w * 0.3, y - hh * 0.18, w * 1.6, hh * 1.6); ctx.globalAlpha = 1; }
+      // Before its picture arrives a frame is a dark, neutral slide mount holding the photo's average colour.
+      if (fs < 1 && fb < 1) {
+        ctx.fillStyle = MOUNT; ctx.fillRect(x, y, w, hh);
+        const i = Math.min(w, hh) * 0.08;
+        ctx.globalAlpha = 0.25; ctx.fillStyle = it.p.avg || "#444"; ctx.fillRect(x + i, y + i, w - 2 * i, hh - 2 * i); ctx.globalAlpha = 1;
+      }
+      if (fs > 0) { ctx.globalAlpha = fs; ctx.drawImage(it.small, x, y, w, hh); }
+      if (fb > 0) { ctx.globalAlpha = fb; ctx.drawImage(it.big, x, y, w, hh); }
+      ctx.globalAlpha = 1;
+      if ((fs > 0 && fs < 1) || (fb > 0 && fb < 1)) busy = true;
+      if (veil > 0.003) { ctx.fillStyle = `rgba(${FOG_RGB},${veil})`; ctx.fillRect(x, y, w, hh); }
       ctx.lineWidth = lit ? 3 : 1;
-      ctx.strokeStyle = lit ? lightCol : "rgba(255,255,255,0.1)";
+      ctx.strokeStyle = lit ? lightCol : `rgba(255,255,255,${0.1 * (1 - veil)})`;
       ctx.strokeRect(x - (lit ? 1.5 : 0.5), y - (lit ? 1.5 : 0.5), w + (lit ? 3 : 1), hh + (lit ? 3 : 1));
     }
+    // Frames darken into the fog under the bars instead of being cut off by them.
     ctx.globalAlpha = 1;
-    // Frames fade out under the bars instead of being cut off by them.
-    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalCompositeOperation = "source-atop";
     ctx.fillStyle = fadeTop; ctx.fillRect(0, 0, W, FADE);
     ctx.fillStyle = fadeBottom; ctx.fillRect(0, H - FADE, W, FADE);
     ctx.globalCompositeOperation = "source-over";
-    return fading;
+    return busy;
   }
   function tick(now) {
     raf = 0;
@@ -813,7 +971,7 @@ function renderDrift() {
     if (Math.abs(target - camD) > 1) moving = true;
     if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
     // Shadows out while a finger turns or pinches the room (or it coasts), back once it settles.
-    const busy = (dragging && captured) || pinch0 > 0 || Math.abs(vx) > 0.002;
+    const busy = (dragging && captured) || pinch0 > 0 || Math.abs(vx) > 0.002 || !arrived;
     const sa = busy ? 0 : Math.min(1, shadowA + dt * 4);
     if (sa !== shadowA) { shadowA = sa; moving = true; }
     // Keep the focused frame in the middle band of the screen.
@@ -827,8 +985,8 @@ function renderDrift() {
           const sy2 = H / 2 + p2.y1 * (F / Math.max(60, p2.depth));
           const d = (sy2 - sy) / 0.01;
           if (Math.abs(d) > 1) {
-            const step = Math.max(-0.03, Math.min(0.03, ((H / 2 - sy) / d) * Math.min(1, dt * 5)));
-            const np = Math.max(-0.6, Math.min(0.6, phi + step));
+            const stp = Math.max(-0.03, Math.min(0.03, ((H / 2 - sy) / d) * Math.min(1, dt * 5)));
+            const np = Math.max(-0.6, Math.min(0.6, phi + stp));
             if (np === phi) centringY = false;
             phi = np; moving = true;
           } else centringY = false;
@@ -842,8 +1000,8 @@ function renderDrift() {
       moving = true;
     }
     if (lightDirty) { lightDirty = false; readLight(); }
-    const fading = draw(now);
-    if ((moving || dragging || fading) && !document.hidden) raf = requestAnimationFrame(tick);
+    const animating = draw(now);
+    if ((moving || dragging || animating) && !document.hidden) raf = requestAnimationFrame(tick);
   }
   function kick() { if (!raf) { last = now0(); raf = requestAnimationFrame(tick); } }
   function wake() { idleSince = now0(); kick(); }
@@ -854,12 +1012,13 @@ function renderDrift() {
     const px = cx - r.left, py = cy - r.top;
     for (let i = order.length - 1; i >= 0; i--) {
       const it = order[i];
-      if (!it.s) continue;
+      if (!it.s || it.leaving || (it.veil || 0) > 0.8) continue;
       const w = it.w * it.s * it.turn, hh = it.h * it.s;
       if (Math.abs(px - it.sx) <= w / 2 && Math.abs(py - it.sy) <= hh / 2) return it;
     }
     return null;
   }
+  const rectOf = (it) => { const r = canvas.getBoundingClientRect(), w = it.w * it.s * it.turn, hh = it.h * it.s; return { left: r.left + it.sx - w / 2, top: r.top + it.sy - hh / 2, width: w, height: hh }; };
   // Pointer: a press that doesn't travel is a click on the frame under it.
   const touches = new Map(); let pinch0 = 0, target0 = target;
   field.addEventListener("pointerdown", (e) => {
@@ -899,7 +1058,7 @@ function renderDrift() {
     if (e.target !== canvas || moved > 6) return;
     const it = hit(e.clientX, e.clientY);
     // One rule everywhere: a tap or a click opens the photograph (a mouse gets the hover first).
-    if (it) openViewer(it.p.id);
+    if (it) openViewer(it.p.id, { from: rectOf(it) });
   });
   field.addEventListener("pointerup", up);
   field.addEventListener("pointercancel", up);
@@ -922,7 +1081,8 @@ function renderDrift() {
     }
     wake();
   }
-  const find = (id) => (id ? items.find((it) => it.p.id === id) : null);
+  const live = () => items.filter((it) => !it.leaving);
+  const find = (id) => (id ? live().find((it) => it.p.id === id) : null);
   field.addEventListener("focus", (e) => {
     if (e.target !== field || focused || !field.matches(":focus-visible")) return;
     const back = find(driftRestore) || find(driftLast);
@@ -932,12 +1092,15 @@ function renderDrift() {
   field.addEventListener("blur", () => focusItem(null));
   // After the viewer: face the last photograph seen there.
   field._restore = (id) => { const it = find(id); if (!it) return; driftLast = id; driftRestore = id; focusItem(it); };
+  // Where a photograph is drawn now (for the viewer's flight back into it).
+  field._rectOf = (id) => { const it = find(id); return it && it.s ? rectOf(it) : null; };
   // Where the frames are drawn (page coordinates, far to near), for tests; read-only.
-  field._frames = () => { const r = canvas.getBoundingClientRect(); return order.filter((it) => it.s).map((it) => { const w = it.w * it.s * it.turn, hh = it.h * it.s; return { id: it.p.id, x: r.left + it.sx - w / 2, y: r.top + it.sy - hh / 2, w, h: hh }; }); };
+  field._frames = () => order.filter((it) => it.s && !it.leaving).map((it) => { const r = rectOf(it); return { id: it.p.id, x: r.left, y: r.top, w: r.width, h: r.height, veil: it.veil || 0, fog: it.fog }; });
+  field._state = () => ({ camD, target, restD, theta, phi, n: live().length, leaving: items.length - live().length, arrived, open });
   field.addEventListener("keydown", (e) => {
     if (e.target !== field) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (e.key === "Enter" && focused) { e.preventDefault(); openViewer(focused.p.id); return; }
+    if (e.key === "Enter" && focused) { e.preventDefault(); openViewer(focused.p.id, { from: focused.s ? rectOf(focused) : null }); return; }
     if (e.key === "+" || e.key === "=") { target = Math.max(NEAR, target * 0.8); wake(); return; }
     if (e.key === "-") { target = Math.min(FAR, target * 1.25); wake(); return; }
     const d = dirs[e.key];
@@ -945,7 +1108,7 @@ function renderDrift() {
     e.preventDefault();
     if (!focused) { focusItem(find(driftLast) || cover); return; }
     let best = null, bs = Infinity;
-    for (const it of items) {
+    for (const it of live()) {
       if (it === focused || !it.s) continue;
       const dx = it.sx - focused.sx, dy = it.sy - focused.sy;
       const along = dx * d[0] + dy * d[1];
@@ -955,18 +1118,35 @@ function renderDrift() {
     }
     if (best) focusItem(best);
   });
+  // A new set (a filter, a search, Back): the room changes in place. The camera
+  // keeps its heading; the frames are hung again for it and glide there.
+  function relist() {
+    if (!list.length) return;
+    if (hero) { hero = null; open = 1; openAt = null; }
+    const { L, Rn, D } = layout(list, theta, phi, null);
+    R = Rn; restD = D;
+    adopt(L, !reduce.matches);
+    arrived = true; revealed = true;
+    target = restD;
+    for (const it of byNear.slice(0, 40)) it.small = it.small || picture(it.p, "s");
+    if (focused && focused.leaving) focused = null;
+    wake();
+  }
   const onVis = () => { if (!document.hidden) kick(); };
   // The dial fires this up to 120 times a second while it is dragged: note it, read the colours once per frame.
   const onKelvin = () => { lightDirty = true; kick(); };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("kelvin", onKelvin);
-  return () => {
-    cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer); clearTimeout(holdTimer);
-    document.removeEventListener("visibilitychange", onVis);
-    window.removeEventListener("kelvin", onKelvin);
-    for (const im of cache.values()) { im.onload = null; im.src = ""; }
-    cache.clear();
-    canvas.width = canvas.height = 0;
+  return {
+    relist,
+    teardown: () => {
+      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer); clearTimeout(holdTimer);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("kelvin", onKelvin);
+      for (const im of cache.values()) { im.onload = null; im.src = ""; }
+      cache.clear();
+      canvas.width = canvas.height = 0;
+    },
   };
 }
 
@@ -1012,12 +1192,16 @@ const GELS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pin
 // Where each family sits in the manifest's hue (for ordering frames within a gel).
 const GEL_HUE = { red: 0, orange: 30, yellow: 55, green: 120, cyan: 185, blue: 225, purple: 275, pink: 320 };
 const NEUTRALS = [BW, "grey", "black", "white"];
-function gelOf(p) {
-  const f = family(p);
-  if (GELS.includes(f)) return f;
-  if (neutral(p) || !p.family && (p.sat || 0) < 0.06) return BW;
-  const u = p.hue || 0;
-  return u < 15 || u >= 345 ? "red" : u < 45 ? "orange" : u < 70 ? "yellow" : u < 160 ? "green" : u < 200 ? "cyan" : u < 255 ? "blue" : u < 295 ? "purple" : "pink";
+// The gels a photograph sits under: each of its colour families (a frame with two
+// strong colours sits under both), or the hub for black and white. A muted frame
+// (almost no colour) has no gel, so it is not on the wheel.
+function gelsOf(p) {
+  if (neutral(p)) return [BW];
+  const g = p._fams.filter((f) => GELS.includes(f));
+  if (g.length || p.muted || p._fams.length) return g;
+  if (p.hue == null) return [];
+  const u = p.hue;
+  return [u < 15 || u >= 345 ? "red" : u < 45 ? "orange" : u < 70 ? "yellow" : u < 160 ? "green" : u < 200 ? "cyan" : u < 255 ? "blue" : u < 295 ? "purple" : "pink"];
 }
 const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const HUB_MAX = 12;
@@ -1045,13 +1229,14 @@ function renderSpectrum() {
   // so the wheel keeps its shape under filters.
   const total = new Map(GELS.map((g) => [g, 0]));
   let hubAll = 0;
-  for (const p of all) { const g = gelOf(p); if (g === BW) hubAll++; else total.set(g, total.get(g) + 1); }
+  for (const p of all) for (const g of gelsOf(p)) { if (g === BW) hubAll++; else total.set(g, total.get(g) + 1); }
   const present = GELS.filter((g) => total.get(g) > 0);
   const span0 = 360 / Math.max(1, present.length);
   const sectors = present.map((g, i) => ({ g, a0: i * span0 - span0 / 2, a1: i * span0 + span0 / 2, mid: i * span0, n: 0 }));
-  const neutralFams = NEUTRALS.filter((f) => all.some((p) => family(p) === f || (f === BW && gelOf(p) === BW)));
+  const neutralFams = NEUTRALS.filter((f) => all.some((p) => family(p) === f));
   // Each colour's photographs, dark to light: the strip's order and the viewer's.
-  const setOf = new Map([BW, ...GELS].map((g) => [g, pool.filter((p) => gelOf(p) === g).sort((a, b) => lightness(a) - lightness(b))]));
+  const setOf = new Map([BW, ...GELS].map((g) => [g, pool.filter((p) => gelsOf(p).includes(g)).sort((a, b) => lightness(a) - lightness(b))]));
+  const onWheelN = pool.filter((p) => gelsOf(p).length).length;
 
   // Where each photograph sits, in fractions of the wheel's radius. The ring's
   // inner edge (GEL0) follows its width in pixels: 18 on a desktop, 14 on a phone.
@@ -1367,7 +1552,7 @@ function renderSpectrum() {
     dial.setAttribute("aria-valuemin", "0");
     dial.setAttribute("aria-valuemax", String(stops.length));
     dial.setAttribute("aria-valuenow", String(i + 1));
-    dial.setAttribute("aria-valuetext", c.length ? `${c.map(nameOf).join(", ")}, ${plural(list.length)}` : `every colour, ${plural(pool.length)}`);
+    dial.setAttribute("aria-valuetext", c.length ? `${c.map(nameOf).join(", ")}, ${plural(list.length)}` : `every colour, ${plural(onWheelN)}`);
   }
   // The strip. With a colour chosen: its photographs, dark to light; a tap opens
   // one. With none: a card per colour, its gel and how many, over four of its
@@ -1590,9 +1775,38 @@ function renderSpectrum() {
   };
 }
 
-let refresh = null;
+// Nothing matches: it says so, and offers a few ways on, built from what the
+// photographs themselves measure and drawn as the rail's keys. A tap replaces the search.
+function nothingMatches() {
+  const box = h("div", { class: "nothing" }, h("p", { class: "nothing-board", text: "nothing matches" }));
+  if (state.q) {
+    const base = all.filter((p) => matches(p));
+    const count = (w) => base.filter((p) => matchesText(p, w)).length;
+    const groups = [
+      KEYS.map((k) => [k, k]),
+      [BW, ...GELS].map((g) => [g === BW ? "bw" : g, g === BW ? "b&w" : g]),
+      [["film", "film"]],
+      [...new Set(all.filter((p) => !isFilm(p) && p.year).map((p) => String(p.year)))].sort().reverse().map((y) => [y, y]),
+      ["portrait", "landscape", "square"].map((o) => [SHAPE_WORDS[o], SHAPE_WORDS[o]]),
+      [...new Set(all.map((p) => lc(p.camera)).filter(Boolean))].map((c) => [c, c]),
+    ];
+    const offers = [];
+    for (const g of groups) {
+      const best = g.map(([w, text]) => ({ w, text, n: count(w) })).filter((o) => o.n > 0).sort((a, b) => b.n - a.n)[0];
+      if (best && offers.length < 6) offers.push(best);
+    }
+    if (offers.length) {
+      box.append(h("ul", { class: "nothing-keys", role: "group", "aria-label": "Try" }, ...offers.map((o) => h("li", {},
+        h("button", { type: "button", class: "key key-text", "aria-label": `${o.text === "b&w" ? "black & white" : o.text}, ${plural(o.n)}`, title: `${o.text}, ${o.n}`,
+          onclick: () => { state.q = o.w; $("#q").value = o.w; searchEntry = false; pushURL(); update(); focusView(); } }, h("span", { text: o.text }))))));
+    }
+  }
+  box.append(h("button", { type: "button", class: "plate", text: "clear", onclick: () => { clearAll(); $("#q").focus(); } }));
+  return box;
+}
+let refresh = null, relist = null;
 function renderView() {
-  teardown?.(); teardown = null; refresh = null;
+  teardown?.(); teardown = null; refresh = null; relist = null;
   stage.replaceChildren();
   stage.dataset.view = state.view;
   document.body.dataset.view = state.view;
@@ -1601,15 +1815,11 @@ function renderView() {
   document.body.classList.toggle("archive-empty", !all.length);
   if (!all.length) { stage.append(h("div", { class: "nothing" }, h("p", { text: "no photographs yet" }))); return; }
   // The colour wheel never filters itself away: it shows every colour, the chosen ones lit.
-  if (!list.length && !(state.view === "spectrum" && listSkipping("colour").length)) {
-    stage.append(h("div", { class: "nothing" }, h("p", { text: "nothing matches" }),
-      h("button", { type: "button", class: "btn", text: "clear", onclick: () => { clearAll(); $("#q").focus(); } })));
-    return;
-  }
+  if (!list.length && !(state.view === "spectrum" && listSkipping("colour").length)) { stage.append(nothingMatches()); return; }
   const fn = { drift: renderDrift, index: renderIndex, spectrum: renderSpectrum }[state.view];
   const out = fn() || null;
   if (typeof out === "function") teardown = out;
-  else if (out) { teardown = out.teardown; refresh = out.refresh; }
+  else if (out) { teardown = out.teardown; refresh = out.refresh || null; relist = out.relist || null; }
 }
 
 let lastKey = "";
@@ -1625,10 +1835,17 @@ function update() {
   renderRail(hits);
   renderSort();
   // The colour view keeps its wheel while colours are chosen on it; only what it shows changes.
-  const ids = (state.view === "spectrum" ? listSkipping("colour") : list).map((p) => p.id).join(",");
-  const key = `${state.view}|${state.sort}|${ids}|${state.month}|${state.day}|${[...state.sel.medium].join()}|${state.view === "spectrum" ? "" : [...state.sel.colour].join()}`;
-  if (key !== lastKey) { lastKey = key; renderView(); }
-  else refresh?.();
+  // The room (drift) is hung by likeness, whatever the order: a new set changes it in place.
+  const spec = state.view === "spectrum", drift = state.view === "drift";
+  const ids = (spec ? listSkipping("colour") : list).map((p) => p.id);
+  if (drift) ids.sort();
+  const key = `${state.view}|${drift ? "" : state.sort}|${ids.join(",")}|${state.month}|${state.day}|${[...state.sel.medium].join()}|${spec || drift ? "" : [...state.sel.colour].join()}`;
+  const was = lastKey;
+  if (key !== lastKey) {
+    lastKey = key;
+    if (drift && relist && was.startsWith("drift|") && list.length) relist();
+    else renderView();
+  } else refresh?.();
   writeURL();
 }
 

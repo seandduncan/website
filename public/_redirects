@@ -4,3 +4,14 @@
 /krisha-mapper/ / 200
 /spotify-explorer / 200
 /spotify-explorer/ / 200
+
+# Addresses people guess: sent on (302, so they can change later) to where they mean.
+# /photos (no slash) needs no rule: html_handling "auto-trailing-slash" adds the slash.
+/projects /#krisha-mapper 302
+/projects/ /#krisha-mapper 302
+/photo /photos/ 302
+/photo/ /photos/ 302
+/krisha /krisha-mapper 302
+/krisha/ /krisha-mapper 302
+/spotify /spotify-explorer 302
+/spotify/ /spotify-explorer 302

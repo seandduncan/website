@@ -42,14 +42,14 @@ const DUR = M.DUR || { 1: 120, 2: 240, 3: 700, 4: 1600 };
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const EASE = "cubic-bezier(0.2, 0.7, 0.1, 1)";
 const EASE_IN = "cubic-bezier(0.5, 0, 0.9, 0.4)";
-const WAIT_MS = 450;     // show the scan line if the app takes longer than this (from black)
+const WAIT_MS = 0;       // the scan line, from black (it fades in over d2)
 const FAIL_MS = 12000;   // then say it didn't load
 const PROBE_MS = 8000;   // a probe that hasn't answered by then is "slow", not "down"
 const GRACE_MS = 1500;   // after load, how long an app that must say ready has to say it
 const RECEDE = 600;      // the app turning away into the black
 const REVEAL = 680;      // the app coming forward out of the black
 const EASE_REVEAL = "cubic-bezier(0.45, 0, 0.2, 1)"; // a toe, then a long settle
-const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 150; // on black before the reveal (see settle())
+const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 700; // on black before the reveal (see settle())
 const corridor = () => (window.corridor && typeof window.corridor.enter === "function" ? window.corridor : null);
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -140,32 +140,86 @@ function probe(url) {
 // ---------- the view ----------
 const ARROW_BACK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8H3M7.5 3.5 3 8l4.5 4.5"/></svg>';
 const ARROW_OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>';
+const ARROW_AGAIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8.5A5 5 0 1 1 11.2 4.3M12.5 1.5v3.5H9"/></svg>';
+const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return url; } };
+// The rail's exit comes after the app's name in the document (it is drawn on the
+// left all the same), so it is the stop just before the app: Shift+Tab from the
+// app's first control lands on it.
 function build(p) {
   const view = document.createElement("section");
   view.className = "app-view";
   view.setAttribute("aria-label", p.title);
-  const host = (() => { try { return new URL(p.home).host; } catch (e) { return p.home; } })();
   view.innerHTML = `
     <div class="app-rail">
-      <button class="app-exit" type="button"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
       <a class="app-name" href=""><span></span>${ARROW_OUT}</a>
+      <button class="app-exit" type="button" aria-keyshortcuts="Escape"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
     </div>
+    <p class="app-say visually-hidden" role="status"></p>
     <div class="app-wait" aria-hidden="true"></div>
-    <div class="app-fail" role="alert">
-      <p></p>
-      <a class="btn" href="">${ARROW_OUT}<span></span></a>
-    </div>
+    <div class="app-fail" role="alert"></div>
     <div class="app-stage"></div>`;
   const name = view.querySelector(".app-name");
   name.href = p.home;
   name.querySelector("span").textContent = p.title;
-  name.setAttribute("aria-label", `${p.title}, open at ${host}`);
-  const alt = view.querySelector(".app-fail .btn");
-  alt.href = p.home;
-  alt.querySelector("span").textContent = `open ${host}`;
+  name.setAttribute("aria-label", `${p.title}, open at ${hostOf(p.home)}`);
+  view.querySelector(".app-exit").setAttribute("aria-label", `exit ${p.title}`);
   view.querySelector(".app-exit").addEventListener("click", () => close("ui"));
   document.body.append(view);
   return view;
+}
+
+// Didn't load: a small departures board says so (the 404's split flaps), with a
+// lit "retry" plate, focused; when it isn't the connection, also the app's own
+// address. Built when it fails, so the alert is announced as it appears.
+const FLAP_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+function failView(o, offline) {
+  const box = o.view.querySelector(".app-fail");
+  const lines = offline ? ["no connection"] : [o.p.title, "didn't load"];
+  box.innerHTML = `
+    <p class="visually-hidden"></p>
+    <div class="app-board board-housing" aria-hidden="true"></div>
+    <div class="app-fail-go">
+      <button class="app-retry" type="button">${ARROW_AGAIN}<span>retry</span></button>
+      ${offline ? "" : `<a class="app-open" href="">${ARROW_OUT}<span></span></a>`}
+    </div>`;
+  box.querySelector("p").textContent = offline ? "no connection" : `${o.p.title} didn't load`;
+  const board = box.querySelector(".app-board");
+  const still = reduce.matches;
+  let i = 0;
+  for (const line of lines) {
+    const row = document.createElement("span");
+    row.className = "flaps";
+    for (const ch of line) {
+      const f = document.createElement("span");
+      f.className = ch === " " ? "flap is-blank" : "flap";
+      row.append(f);
+      if (ch === " " || still) { f.textContent = ch.trim(); i++; continue; }
+      // Clatter into place once, like the departures board.
+      let n = 3 + ((i * 7) % 5);
+      const start = performance.now() + i * 30;
+      f.textContent = FLAP_CHARS[(i * 11) % FLAP_CHARS.length];
+      const tick = (now) => {
+        if (!f.isConnected) return;
+        if (now < start) return requestAnimationFrame(tick);
+        if (n-- <= 0) { f.textContent = ch; return; }
+        f.textContent = FLAP_CHARS[(Math.random() * FLAP_CHARS.length) | 0];
+        setTimeout(() => requestAnimationFrame(tick), DUR[1] / 2);
+      };
+      requestAnimationFrame(tick);
+      i++;
+    }
+    board.append(row);
+  }
+  const open = box.querySelector(".app-open");
+  if (open) {
+    open.href = o.p.home;
+    open.querySelector("span").textContent = `open ${hostOf(o.p.home)}`;
+  }
+  const again = box.querySelector(".app-retry");
+  again.addEventListener("click", () => retry(o));
+  // Focus the way forward, unless it's already somewhere on purpose (the rail).
+  const a = document.activeElement;
+  if (!a || a === document.body || !o.view.contains(a) || a === o.frame) again.focus({ preventScroll: true });
 }
 
 // While an app is open the rest of the page is inert and not drawn at all (the
@@ -243,6 +297,9 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   o.dark = true;
   o.darkAt = performance.now();
   frameFor(o);
+  // The reveal's 3D context, set up now on the black (see portal.css is-poised).
+  if (!reduce.matches && !o.calm) view.classList.add("is-poised");
+  // The scan line shows from the black (faint, fading in): there is always a sign of life.
   o.timers.push(setTimeout(() => { if (!o.live && !o.failed) view.classList.add("is-waiting"); }, WAIT_MS));
   o.timers.push(setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS));
   check(o);
@@ -320,41 +377,61 @@ function fail(o) {
   // A frame that can't be shown goes (it may be the browser's error page);
   // one still loading stays, and comes forward if it gets there.
   if (o.frame && (o.loaded || o.net === "down") && !o.ready) { o.frame.remove(); o.frame = null; o.loaded = false; }
-  o.view.querySelector(".app-fail p").textContent = navigator.onLine === false ? "no connection" : `${o.p.title} didn't load`;
   o.view.classList.remove("is-waiting");
   o.view.classList.add("is-failed");
+  failView(o, navigator.onLine === false);
 }
 
-// Back online while it says it didn't load: try again.
-addEventListener("online", () => {
-  const o = cur;
-  if (!o || !o.failed || o.frame || state !== "open") return;
+// Try again (the retry plate, or the connection coming back): a fresh frame and
+// probe, the scan line, and the same deadline as the first time.
+function retry(o) {
+  if (o !== cur || !o.failed || state !== "open") return;
   o.failed = false;
   o.graceOver = false;
+  o.loaded = false;
   o.net = "pending";
+  o.frame?.remove();
+  o.frame = null;
+  o.timers.forEach(clearTimeout);
+  o.timers = [setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS)];
   o.view.classList.remove("is-failed");
   o.view.classList.add("is-waiting");
-  probe(o.p.url).then((net) => { o.net = net; check(o); });
+  o.view.querySelector(".app-fail").replaceChildren();
+  probe(o.p.url).then((net) => { if (o === cur) { o.net = net; check(o); } });
   frameFor(o);
-});
+  check(o);
+}
+addEventListener("online", () => { const o = cur; if (o && o.failed && !o.frame) retry(o); });
 
 // Hold on the black before the app comes forward. The first time the waiting
 // app is painted (at the floor, once the screen is black and it has something to
 // show) the compositor can stall for a few hundred ms while it rasters it, and
 // the app's own start-up (same site, same renderer as this page) can stall a
 // frame or two: both must happen on black, not inside the fade. So: at least
-// HOLD_MIN after the app is ready, at least FLOOR_MS after the black, then two
-// calm frames; never more than HOLD_MAX past that.
+// HOLD_MIN after the app is ready, at least FLOOR_MS after the black, then the
+// page must be quiet: two calm frames in a row and (where the browser can say)
+// an idle moment, so the reveal never starts on a stalled frame (the app's own
+// start-up shares this page's main thread). On a slow phone that can take a
+// while; never more than HOLD_MAX past the minimum, and the black holds meanwhile.
 function settle(o) {
   const min = Math.max(HOLD_MIN, o.darkAt + FLOOR_MS - performance.now());
   return new Promise((done) => {
     const t0 = performance.now();
-    let last = 0, calm = 0;
+    const ric = typeof requestIdleCallback === "function";
+    let last = 0, calm = 0, idle = !ric, asking = false;
+    // Idle must be recent: a slow frame takes it back and asks again.
+    const askIdle = () => {
+      if (asking) return;
+      asking = true;
+      requestIdleCallback((d) => { asking = false; if (!d.didTimeout) idle = true; else askIdle(); }, { timeout: 250 });
+    };
+    if (ric) askIdle();
     const f = (t) => {
       if (last) calm = t - last < 24 ? calm + 1 : 0;
+      if (last && !calm && ric) { idle = false; askIdle(); }
       last = t;
       const held = t - t0;
-      if ((calm >= 2 && held >= min) || held >= min + HOLD_MAX) done();
+      if ((calm >= 2 && idle && held >= min) || held >= min + HOLD_MAX) done();
       else requestAnimationFrame(f);
     };
     requestAnimationFrame(f);
@@ -373,25 +450,34 @@ async function reveal(o) {
   const stage = view.querySelector(".app-stage");
   const hadFail = view.classList.contains("is-failed");
   view.classList.remove("is-waiting", "is-failed");
+  view.querySelector(".app-fail").replaceChildren();
   view.classList.add("is-live");
   o.shown = true;
   frame?.removeAttribute("tabindex");
   if (!reduce.matches && !o.calm) {
-    // 3D only while it moves: the live app is flat and untransformed.
-    view.classList.add("is-moving");
+    // 3D only while it moves: the live app is flat and untransformed. Its 3D
+    // context was set up on the black (is-poised). The animation holds its last
+    // frame until the classes are gone, in the same task: no frame between.
+    view.classList.add("is-poised", "is-moving");
     // From the floor it was held at; a soft start (a toe: about 0.1 by 150 ms),
     // so it grows out of the black rather than appearing.
     const floor = parseFloat(getComputedStyle(view).getPropertyValue("--stage-floor")) || 0.004;
     const a = stage.animate(
       [{ opacity: floor, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
-      { duration: REVEAL, easing: EASE_REVEAL },
+      { duration: REVEAL, easing: EASE_REVEAL, fill: "forwards" },
     );
-    a.finished.catch(() => {}).then(() => { if (o.live && state === "open") view.classList.remove("is-moving"); });
-  }
+    a.finished.catch(() => {}).then(() => {
+      if (!o.live || state !== "open") return;
+      view.classList.remove("is-moving", "is-poised");
+      a.cancel();
+    });
+  } else view.classList.remove("is-poised");
   // Focus goes into the app (keys work at once), unless you've gone to the rail.
   const a = document.activeElement;
-  const onRail = a && view.contains(a) && a !== frame;
+  const onRail = a && view.contains(a) && a !== frame && !a.closest(".app-fail");
   if (!onRail || hadFail) frame?.focus({ preventScroll: true });
+  // For a screen reader: where the way out is (the frame's title is read on focus).
+  view.querySelector(".app-say").textContent = `${o.p.title} open; exit is just before it`;
 }
 
 // ---------- close ----------
@@ -439,6 +525,16 @@ async function close(kind, { instant: uaInstant = false } = {}) {
   //    opening) as the app is going, so the two read as one turn of the camera.
   const turn = (async () => {
     if (live && !instant) await later(RECEDE * 0.4);
+    // Back while still flying in: if the corridor can turn the flight round where
+    // it is (turnBack: a promise, settled at the sign; null when there's no
+    // flight in the air to turn), it does; otherwise the flight finishes first.
+    const back = wasEntering && typeof c?.turnBack === "function" ? c.turnBack(p.id, { instant }) : null;
+    if (back && typeof back.then === "function") {
+      shut(false);
+      await Promise.resolve(back).catch(() => {});
+      view.classList.remove("is-dark");
+      return;
+    }
     if (wasEntering) await settleEnter();
     shut(false);
     c?.resume?.();
@@ -464,7 +560,11 @@ async function close(kind, { instant: uaInstant = false } = {}) {
   view.remove();
   cur = null;
   state = "closed";
-  if (keyboard) p.sign.focus({ preventScroll: true });
+  // Focus returns to the sign, by keyboard, by Back, or whenever it would
+  // otherwise be lost with the view (a pointer exit shows no ring: it wasn't
+  // a keyboard focus before).
+  const a = document.activeElement;
+  if (keyboard || !a || a === document.body || !a.isConnected) p.sign.focus({ preventScroll: true });
 }
 
 // Opening was interrupted (Back during the flight): let the flight finish, so the

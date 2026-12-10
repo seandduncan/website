@@ -16,10 +16,25 @@ Every value the archive can filter, sort or search by is measured from the
 photograph itself, never written by hand (Sean's rule):
 
 From the pixels
-- `family` and `hue`: the colour family, from the hue of the saturated,
-  lit pixels. `tone` (colour / b&w): colour when the 98th-percentile
-  saturation of pixels brighter than 40/255 is above 60/255; a b&w frame's
-  `family` is "b&w".
+- `tone` (colour / b&w): colour when the 98th-percentile saturation of
+  pixels brighter than 40/255 is above 60/255.
+- `families`: the colour families a frame belongs to, largest first, from
+  red orange yellow green cyan blue purple pink, or ["b&w"] for a b&w frame.
+  A chroma-weighted histogram over the coloured pixels (OKLCH chroma > 0.05),
+  each pixel binned by its OKLCH hue (bands in OK_FAMILIES; a yellow pixel
+  darker than L 0.65 reads as olive green, or ochre orange below hue 90). The
+  frame is in every family with >= 30% of that colour weight (the largest if
+  none has). `shares`: each listed family's share (0-1), parallel to
+  `families`. `coloured`: the fraction of the frame's pixels that are
+  coloured. Validated by eye on per-family contact sheets of all 107
+  photographs (Dec 2026).
+- `muted` (true): a colour frame whose coloured pixels cover < 5% of it.
+  It has no `families` and matches no colour. `lean`: the family its faint
+  colour (chroma > 0.02) leans to, only for placing it; not a membership.
+- `hue`: the mean sRGB colour-wheel hue (0-360) of the pixels of the first
+  family (of `lean` when muted), so always a hue the frame has.
+- `family` (deprecated, kept while archive.js moves to `families`): the first
+  family, capitalised ("Orange"), "b&w", or the `lean` of a muted frame.
 - `key` (dark / dim / bright) and `lum`: the brightness key. `lum` is the
   log-average luminance (the photographic "key" of an image, as in Reinhard's
   tone mapping), as CIE L* 0-100, on a 512 px copy. dark below 18, bright from
@@ -41,8 +56,12 @@ From the file's own capture data
   Nothing is guessed: a frame whose record names no camera has none.
 - film: a scan is recognised from the file, not a column: a scanner make in
   its EXIF, or the lab scanner's frame numbering in the original file name
-  (000270530014: roll 00027053, frame 14). Its date is the scan date, so it is
-  published with `scanned: true` and no month. `medium` is "Film" for scans,
+  (000270530014: roll 00027053, frame 14). Its recorded date is the day the
+  lab scanned it (a scan carries no EXIF; Lightroom's captureDate is the scan
+  file's date), so it is published with `scanned: true`, `scan_year` (the
+  year of that scan, never the year it was shot), `date` (the scan date) and
+  no `year` or `month`: those mean when a frame was shot, which a scan does
+  not record. `medium` is "Film" for scans,
   "Digital" when the record names a camera file (DSC, DSCF, IMG_) or a
   camera, otherwise absent.
 - `burst`: frames from the same camera (film: the same roll, neighbouring
@@ -157,13 +176,8 @@ def read_exif(img: Image.Image) -> dict:
     }
 
 
-FAMILIES = [
-    (15, "Red"), (45, "Orange"), (70, "Yellow"), (160, "Green"),
-    (200, "Cyan"), (255, "Blue"), (290, "Purple"), (345, "Pink"), (360, "Red"),
-]
-
-
 def colour_info(img: Image.Image) -> dict:
+    """Average colour, main colours, mean saturation and lightness (display and sorting aids)."""
     small = img.convert("RGB").resize((72, 72), Image.Resampling.BILINEAR)
     a = np.asarray(small, dtype=np.float32).reshape(-1, 3) / 255.0
     avg = a.mean(0)
@@ -171,16 +185,6 @@ def colour_info(img: Image.Image) -> dict:
     light = (mx + mn) / 2
     chroma = mx - mn
     sat = np.where(chroma == 0, 0, chroma / (1 - np.abs(2 * light - 1) + 1e-6))
-    r, g, b = a[:, 0], a[:, 1], a[:, 2]
-    hue = np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) % 360
-    w = sat * (1 - np.abs(2 * light - 1))  # weight vivid mid-tones
-    mean_sat = float(sat.mean())
-    mean_light = float(light.mean())
-    if w.sum() > 1e-3:
-        ang = np.radians(hue)
-        h = float(np.degrees(np.arctan2((np.sin(ang) * w).sum(), (np.cos(ang) * w).sum())) % 360)
-    else:
-        h = 0.0
     # The most common colour, by quantising to a small palette.
     q = small.quantize(colors=6, method=Image.Quantize.MEDIANCUT)
     pal = q.getpalette()[:18]
@@ -188,19 +192,92 @@ def colour_info(img: Image.Image) -> dict:
     palette = []
     for _, idx in counts[:5]:
         palette.append("#%02x%02x%02x" % tuple(pal[idx * 3: idx * 3 + 3]))
-    mono = float(chroma.mean()) < 0.035
-    if mono or mean_sat < 0.1:
-        family = "Black" if mean_light < 0.22 else "White" if mean_light > 0.8 else "Grey"
-    else:
-        family = next(name for limit, name in FAMILIES if h < limit)
     return {
         "avg": "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in avg),
         "palette": palette,
-        "hue": round(h, 1),
-        "sat": round(mean_sat, 3),
-        "light": round(mean_light, 3),
-        "family": family,
+        "sat": round(float(sat.mean()), 3),
+        "light": round(float(light.mean()), 3),
     }
+
+
+# Colour families, decided pixel by pixel in OKLCH (a perceptual space; the
+# archive draws its gels in OKLCH too, archive.js OK_HUE). Upper hue limits in
+# OKLCH degrees; red wraps round. Set by eye on contact sheets (Dec 2026).
+OK_FAMILIES = [
+    (40, "red"), (75, "orange"), (105, "yellow"), (170, "green"),
+    (225, "cyan"), (290, "blue"), (320, "purple"), (355, "pink"), (360, "red"),
+]
+CHROMA_MIN = 0.05      # OKLCH chroma above which a pixel counts as coloured
+MEMBER_SHARE = 0.30    # a frame is in every family with >= 30% of its colour weight
+MUTED_BELOW = 0.05     # coloured pixels cover < 5% of the frame: muted, no family
+YELLOW_L_MIN = 0.65    # yellow is only seen when light: darker yellow pixels read
+OLIVE_FROM = 90        # as olive (green) from this OKLCH hue, below it as ochre (orange)
+LEAN_CHROMA = 0.02     # muted frames: the faint colour they lean to, for placement only
+
+
+def oklab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB 0-1 (N x 3) -> OKLab (N x 3: L, a, b)."""
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    m1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
+                   [0.2119034982, 0.6806995451, 0.1073969566],
+                   [0.0883024619, 0.2817188376, 0.6299787005]], dtype=np.float32)
+    m2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
+                   [1.9779984951, -2.4285922050, 0.4505937099],
+                   [0.0259040371, 0.7827717662, -0.8086757660]], dtype=np.float32)
+    return np.cbrt(lin @ m1.T) @ m2.T
+
+
+def family_info(img: Image.Image) -> dict:
+    """Colour families from a chroma-weighted histogram of the coloured pixels.
+
+    Each pixel with OKLCH chroma above CHROMA_MIN votes for the family of its
+    hue, weighted by its chroma. The frame belongs to every family holding at
+    least MEMBER_SHARE of the votes (to the largest one if none does). If the
+    coloured pixels cover less than MUTED_BELOW of the frame it is muted and
+    belongs to none. `hue` is the mean sRGB colour-wheel hue (as before, 0-360)
+    of the pixels of the first family only, so it is a hue the frame has.
+    """
+    small = img.convert("RGB")
+    small.thumbnail((320, 320), Image.Resampling.BILINEAR)
+    a = np.asarray(small, dtype=np.float32).reshape(-1, 3) / 255.0
+    lab = oklab(a)
+    L = lab[:, 0]
+    C = np.hypot(lab[:, 1], lab[:, 2])
+    okh = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360
+    names = np.array([n for _, n in OK_FAMILIES])
+    fam = names[np.searchsorted(np.array([l for l, _ in OK_FAMILIES]), okh, side="right").clip(0, len(names) - 1)]
+    dark_yellow = (fam == "yellow") & (L < YELLOW_L_MIN)
+    fam[dark_yellow & (okh >= OLIVE_FROM)] = "green"
+    fam[dark_yellow & (okh < OLIVE_FROM)] = "orange"
+    r, g, b = a[:, 0], a[:, 1], a[:, 2]
+    wheel = np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) % 360
+
+    def votes(cmin):
+        w = np.where(C > cmin, C, 0.0)
+        tot = float(w.sum())
+        share = {n: float(w[fam == n].sum()) / tot for n in dict.fromkeys(names)} if tot > 0 else {}
+        return w, sorted(((v, n) for n, v in share.items() if v > 0), reverse=True)
+
+    def mean_hue(w, name):
+        w = w * (fam == name)
+        ang = np.radians(wheel)
+        return round(float(np.degrees(np.arctan2((np.sin(ang) * w).sum(), (np.cos(ang) * w).sum())) % 360), 1)
+
+    coloured = float((C > CHROMA_MIN).mean())
+    w, ranked = votes(CHROMA_MIN)
+    out: dict = {"coloured": round(coloured, 3)}
+    if coloured < MUTED_BELOW or not ranked:
+        out["muted"] = True
+        w, ranked = votes(LEAN_CHROMA)
+        if ranked:
+            out["lean"] = ranked[0][1]
+            out["hue"] = mean_hue(w, ranked[0][1])
+        return out
+    members = [(v, n) for v, n in ranked if v >= MEMBER_SHARE] or ranked[:1]
+    out["families"] = [n for _, n in members]
+    out["shares"] = [round(v, 2) for v, _ in members]
+    out["hue"] = mean_hue(w, members[0][1])
+    return out
 
 
 def key_info(img: Image.Image) -> dict:
@@ -230,21 +307,15 @@ def is_scan(meta: dict, name: str) -> bool:
     return not meta.get("camera") and bool(LAB_SCAN.match(name or ""))
 
 
-def tone_info(img: Image.Image) -> dict:
+def tone_info(img: Image.Image) -> str:
     """Colour or b&w, from the most saturated lit pixels (not the average, so dark
-    colour frames stay colour). For colour frames, a hue from the coloured pixels."""
+    colour frames stay colour)."""
     small = img.convert("RGB")
     small.thumbnail((400, 400), Image.Resampling.BILINEAR)
     hsv = np.asarray(small.convert("HSV"), dtype=np.float32).reshape(-1, 3)
     lit = hsv[:, 2] > 40
     p98 = float(np.percentile(hsv[lit, 1], 98)) if lit.any() else 0.0
-    out = {"tone": "colour" if p98 > 60 else "b&w", "hue_lit": None}
-    vivid = lit & (hsv[:, 1] > 60)
-    if out["tone"] == "colour" and lit.any() and vivid.sum() >= 0.02 * lit.sum():
-        w = hsv[vivid, 1] / 255 * hsv[vivid, 2] / 255
-        ang = hsv[vivid, 0] / 255 * 2 * np.pi
-        out["hue_lit"] = float(np.degrees(np.arctan2((np.sin(ang) * w).sum(), (np.cos(ang) * w).sum())) % 360)
-    return out
+    return "colour" if p98 > 60 else "b&w"
 
 
 def features(img: Image.Image) -> np.ndarray:
@@ -416,13 +487,15 @@ def main() -> int:
         w, h = img.size
         colours = colour_info(img)
         colours.update(key_info(img))
-        tone = tone_info(img)
-        colours["tone"] = tone["tone"]
-        if tone["tone"] == "b&w":
-            colours["family"] = "b&w"
-        elif colours["family"] in ("Grey", "Black", "White") and tone["hue_lit"] is not None:
-            # A dark or muted colour frame: name it by the colour it does have.
-            colours["family"] = next(name for limit, name in FAMILIES if tone["hue_lit"] < limit)
+        colours["tone"] = tone_info(img)
+        if colours["tone"] == "b&w":
+            colours["families"] = ["b&w"]
+        else:
+            colours.update(family_info(img))
+        # Deprecated (R4): the first family, as archive.js read it before `families`.
+        # Drop once nothing reads it.
+        first = (colours.get("families") or [colours.get("lean")])[0]
+        colours["family"] = first if first in (None, "b&w") else first.capitalize()
         feats.append(features(img))
         src = save_sizes(img, pid, args.rebuild)
         tw, th = (w, h)
@@ -449,9 +522,11 @@ def main() -> int:
             "alt": d.get("alt") or None,
             "caption": d.get("caption") or None,
             "date": date,
-            "year": int(date[:4]) if date else None,
+            # A scan's recorded date is the day the lab scanned it, not when it was shot.
+            "year": int(date[:4]) if date and not film else None,
             "month": int(date[5:7]) if date and not film else None,
             "scanned": film and bool(date),
+            "scan_year": int(date[:4]) if date and film else None,
             "medium": medium,
             "camera": camera,
             "lens": meta.get("lens") or d.get("lens") or None,

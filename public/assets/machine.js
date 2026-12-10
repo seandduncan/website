@@ -20,9 +20,10 @@
 //              exposure, compensation (numbers)}
 //   gains(k, lum?)   the camera's per-channel gains: the midtone's, or the band at lum (0-1)
 //   shoot(rgb,k)     the split-toning camera, for lights and emitters
-//   surface(rgb,k,{split,lift})  the same camera for diffuse surfaces. split (0-1,
+//   surface(rgb,k,{split,lift,ev})  the same camera for diffuse surfaces. split (0-1,
 //              default 1) gates the shadows' own tone (0: they take the midtone cast);
-//              lift (rgb, default the film base of k) is added in the shadows.
+//              lift (rgb, default the film base of k) is added in the shadows; below
+//              ev 0 (default the visitor's) the surface loses chroma, as film does.
 //   swatch(k)    a saturated swatch of k's midtone hue (the dial's track)
 //   set(k)       choose a white balance (no animation)
 //   snap(k)      glide to a white balance and let it hunt, as a tap on a ruler icon does
@@ -30,8 +31,10 @@
 //   snapEv(v)    glide to an exposure compensation, as a tap on the level does (to 0)
 //   MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR (motion tokens in ms, same as the CSS --dur-*)
 //   dialHeld   true when the latest pointer gesture that started on a dial was
-//              taken by the dial (every touch on it is: sideways sets white
-//              balance, up/down sets exposure). Touch walkers check it on touchend.
+//              taken by the dial: sideways anywhere sets white balance; up/down
+//              sets exposure from the level or readout (and by mouse anywhere).
+//              A touch that starts on the ruler or a glyph and goes up or down
+//              is let go (false), so it walks. Touch walkers check it on touchend.
 // Every change of either number fires a window "kelvin" event:
 //   detail {kelvin, target, ev, exposure, compensation, palette}.
 // CSS gets --*-rgb triplets, --exposure (scene multiplier), --compensation and --ev (-1..1).
@@ -206,10 +209,20 @@
   // Diffuse surfaces: the same split-toning camera. split (0-1, default 1)
   // gates the shadows' own tone (0: they take the midtone cast); lift
   // (default: the film base of this white balance) is added in the shadows.
-  function surface(c, k = shown, { split = 1, lift } = {}) {
+  // Underexposed, a surface also loses colour, as film and sensors do: below
+  // EV 0 its OKLab chroma falls by up to half at the cold end (a quarter from
+  // 5600K, where the authored amber already holds). Without this, a darker
+  // wall slides into the ultramarine shadow band and reads as navy paint
+  // (2700K at EV -1). Hue and lightness are untouched.
+  const desat = (k, e) => (e >= 0 ? 1 : 1 + (0.5 - 0.25 * Math.min(1, Math.max(0, (k - 4000) / 1600))) * e);
+  function surface(c, k = shown, { split = 1, lift, ev: e = ev } = {}) {
     const lum = luma(c);
     const g = gainsAt(k, lum, split), fl = lift || bandsAt(k)[3];
-    return fit(c.map((v, j) => v * g[j] + fl[j] * (1 - lum)));
+    const out = fit(c.map((v, j) => v * g[j] + fl[j] * (1 - lum)));
+    const f = desat(k, e);
+    if (f >= 1) return out;
+    const [L, A, B] = oklab(out);
+    return rgb([L, A * f, B * f]);
   }
 
   // Painted steel, glass and ink, written as CSS variables so every sign
@@ -262,13 +275,31 @@
   let shown = DEFAULT;   // what is on screen (differs only during the hunt)
   try { current = shown = clamp(localStorage.getItem(KEY) || DEFAULT); } catch (e) {}
 
+  // Control edges (--line-strong: key, button, search and dial borders) are ink
+  // at the least alpha that keeps 3:1 against every ground a control sits on
+  // (the room, the panel, a key's steel face, a button's face), so the boundary
+  // is always visible and never brighter than it needs to be. With
+  // prefers-contrast: more, 4.5:1, and ink2 moves halfway to ink.
+  const lumW = (c) => 0.2126 * toLin(c[0]) + 0.7152 * toLin(c[1]) + 0.0722 * toLin(c[2]);
+  const ratio = (a, b) => { const x = lumW(a), y = lumW(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const over = (fg, a, bg) => fg.map((v, j) => v * a + bg[j] * (1 - a));
+  const moreQ = window.matchMedia ? window.matchMedia("(prefers-contrast: more)") : null;
+  function edgeAlpha(p, m, target) {
+    const grounds = [p.bg, p.bg2, over(m.steel2, 0.5, m.steel3), over(p.bg2, 0.6, p.bg)];
+    for (let a = 0.3; a < 0.8; a += 0.01) if (grounds.every((g) => ratio(over(p.ink, a, g), g) >= target)) return a;
+    return 0.8;
+  }
+
   const root = document.documentElement.style;
   function paint(k) {
     shown = Math.min(MAX, Math.max(MIN, k));
     const p = palette(shown);
+    const more = !!moreQ?.matches;
+    if (more) p.ink2 = rgb(mixLab(oklab(p.ink2), oklab(p.ink), 0.5));
     for (const key in p) if (Array.isArray(p[key])) root.setProperty(`--${key}-rgb`, p[key].join(" "));
     const m = materials(p, shown);
     for (const key in m) root.setProperty(`--${key}-rgb`, m[key].join(" "));
+    root.setProperty("--edge-a", edgeAlpha(p, m, more ? 4.5 : 3.05).toFixed(2));
     root.setProperty("--exposure", p.exposure.toFixed(3));
     root.setProperty("--ev", String(ev));
     root.setProperty("--compensation", p.compensation.toFixed(3));
@@ -293,7 +324,7 @@
     return PRESETS[i] + (PRESETS[i + 1] - PRESETS[i]) * (t - i);
   }
 
-  const fmtEv = (v) => (Math.abs(v) < 0.05 ? "±0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(1));
+  const fmtEv = (v) => (Math.abs(v) < 0.05 ? "±0.0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(1));
   const speakEv = (v) => (Math.abs(v) < 0.05 ? "0" : (v > 0 ? "+" : "-") + Math.abs(v).toFixed(1));
   function syncControls() {
     document.querySelectorAll(".kelvin").forEach((el) => {
@@ -350,27 +381,30 @@
     };
     hunt = requestAnimationFrame(step);
   }
-  // A preset: the light travels there (ease out), overshoots and hunts.
+  // A preset: the light travels there with the thumb (the same sine ease and
+  // duration, 360-700ms by ruler distance, so the room never runs ahead of
+  // the dial), then overshoots and hunts.
+  const sineInOut = (u) => (1 - Math.cos(Math.PI * u)) / 2;
   function snap(k) {
     const target = clamp(k), from = shown;
     current = target;
     try { localStorage.setItem(KEY, String(current)); } catch (e) {}
     cancelAnimationFrame(hunt);
-    syncControls();
+    const G = Math.round(1.5 * DUR[2] + (DUR[3] - 1.5 * DUR[2]) * Math.abs(posOf(target) - posOf(from)));
     document.querySelectorAll(".kelvin").forEach((el) => {
+      el.style.setProperty("--glide", `${G}ms`);
       el.classList.add("is-gliding");
       clearTimeout(el._glide);
-      el._glide = setTimeout(() => el.classList.remove("is-gliding"), DUR[3] + 50);
+      el._glide = setTimeout(() => el.classList.remove("is-gliding"), G + 50);
     });
+    syncControls();
     if (still() || from === target) { paint(target); if (!still()) settle(target); return; }
     const dir = Math.sign(target - from);
-    const G = DUR[2] + Math.min(DUR[2], Math.abs(target - from) / 10); // 240-480ms
     const t0 = performance.now();
     const step = (now) => {
       const e = now - t0;
       if (e < G) {
-        const u = e / G, ease = 1 - (1 - u) ** 3;
-        paint(from + (target - from) * ease);
+        paint(from + (target - from) * sineInOut(e / G));
       } else {
         const t = (e - G) / DUR[3];
         if (t >= 1) { paint(target); return; }
@@ -574,10 +608,12 @@
         detent: detentAt(posOf(current)), zero: Math.abs(ev) < 0.06,
       };
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
-      // A mouse click leaves the keyboard on the dial (without a ring).
-      if (e.pointerType === "mouse" && !el.contains(document.activeElement)) {
-        try { kIn.focus({ preventScroll: true, focusVisible: false }); } catch (err) { kIn.focus({ preventScroll: true }); }
-      }
+      // A pointer never takes the keyboard: after a click on the dial, the
+      // page's keys (walking, view and filter shortcuts) still work. Focus
+      // elsewhere is let go, as a click on any other surface does; a keyboard
+      // user already on the dial keeps it (without a ring, .is-pointer).
+      const act = document.activeElement;
+      if (act && act !== document.body && !el.contains(act)) act.blur?.();
     });
     el.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -587,6 +623,21 @@
         if (Math.max(Math.abs(dx), Math.abs(dy)) < slop) return;
         const deg = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
         drag.axis = deg < 28 ? "x" : deg > 62 ? "y" : "xy";
+        // On a touch screen the ruler sits where a thumb starts an upward
+        // swipe: a finger that starts on the ruler or a glyph and goes up or
+        // down is the page's (on home it walks the hall; machine.dialHeld turns
+        // false). Brightness by touch starts on the level or the readout, or
+        // strays off a sideways drag.
+        if (drag.type !== "mouse" && !drag.toZero) {
+          if (drag.axis === "y") {
+            held = false;
+            drag = null;
+            el.classList.remove("is-pointer");
+            try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+            return;
+          }
+          if (drag.axis === "xy") drag.axis = "x";
+        }
         drag.lockX = e.clientX; drag.lockY = e.clientY;
         el.classList.add("is-dragging");
         axes(drag.axis);
@@ -718,5 +769,6 @@
       if (e.key === KEY && e.newValue) apply(e.newValue, false);
       if (e.key === EV_KEY) applyEv(e.newValue || 0, false);
     });
+    moreQ?.addEventListener?.("change", () => paint(shown));
   });
 })();
