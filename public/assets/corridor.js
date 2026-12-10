@@ -1349,6 +1349,12 @@
       let target = Math.min(el._base, phone ? Math.min(vw * 0.92, vw - 32) : vw * 0.5);
       const room = botLimit - barB - 24;
       if (room > 40 && (el._h * target) / el._base > room) target = (el._base * room) / el._h;
+      // A phone on its side: the name sign hangs overhead too, its lower edge above
+      // the horizon (and the walkers' heads), so it reads smaller.
+      if (shortLand() && !el.matches(".sign-project")) {
+        const r2 = cyC - barB - 34;
+        if (r2 > 40 && (el._h * target) / el._base > r2) target = (el._base * r2) / el._h;
+      }
       // Overhead signs (the projects) hang near the ceiling. Read at the size that
       // lets the sign sit at its real height just under the route bar: its centre
       // is y*target/w above the horizon at the reading distance. On short screens
@@ -1433,8 +1439,9 @@
   let cutLast = 0;
   const over = (a, b) => {
     const ax = a.map((p) => p[0]), ay = a.map((p) => p[1]), bx = b.map((p) => p[0]), by = b.map((p) => p[1]);
-    const w = Math.min(Math.max(...ax), Math.max(...bx)) - Math.max(Math.min(...ax), Math.min(...bx));
-    const h = Math.min(Math.max(...ay), Math.max(...by)) - Math.max(Math.min(...ay), Math.min(...by));
+    // The nearer sign's box, with a little room: touching reads as stacked too.
+    const w = Math.min(Math.max(...ax) + 8, Math.max(...bx)) - Math.max(Math.min(...ax) - 8, Math.min(...bx));
+    const h = Math.min(Math.max(...ay) + 8, Math.max(...by)) - Math.max(Math.min(...ay) - 8, Math.min(...by));
     const area = (Math.max(...bx) - Math.min(...bx)) * (Math.max(...by) - Math.min(...by));
     return w > 0 && h > 0 && area > 0 ? (w * h) / area : 0;
   };
@@ -1456,7 +1463,7 @@
     let busy = false;
     for (const el of signs) {
       if (!el._q) { el._lit = null; continue; }
-      const behind = signs.some((n) => n !== el && n._q && n._zr < el._zr - 0.5 && over(n._q, el._q) > 0.2);
+      const behind = signs.some((n) => n !== el && n._q && n._zr < el._zr - 0.5 && over(n._q, el._q) > 0.02);
       const tgt = behind ? 0 : 1, l0 = el._lit;
       el._lit = l0 == null || reduce.matches ? tgt : tgt > l0 ? Math.min(1, l0 + dt / 120) : tgt < l0 ? Math.max(0, l0 - dt / 120) : l0;
       if (el._lit > 0 && el._lit < 1) busy = true;
