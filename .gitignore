@@ -4,3 +4,6 @@ photos/originals/
 node_modules
 .DS_Store
 __pycache__/
+
+# test logs must never be published
+*.log
