@@ -363,7 +363,7 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
    glow stays on the plate. */
 .portal-cam { position: relative; display: grid; place-items: center; flex: none; width: 2.1em; margin-right: 2px; background: rgb(var(--screen-rgb)); box-shadow: inset 0 0 6px rgb(0 0 0 / 0.7); }
 .portal-cam canvas { display: block; width: 1.75em; height: 1.75em; }
-.portal-flash { position: absolute; left: 77%; top: 40%; width: 2.9em; height: 2.9em; margin: -1.45em 0 0 -1.45em; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / 0.95), rgb(var(--light-rgb) / 0.6) 38%, rgb(var(--light-rgb) / 0)); opacity: 0; pointer-events: none; }
+.portal-flash { position: absolute; left: 77%; top: 40%; width: 3.8em; height: 3.8em; margin: -1.9em 0 0 -1.9em; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / 0.95), rgb(var(--light-rgb) / 0.6) 38%, rgb(var(--light-rgb) / 0)); opacity: 0; pointer-events: none; }
 /* The count sits in its own cell, narrow and tabular. */
 .portal-plate > .portal-count { margin-left: 2px; padding: 3px 6px; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .portal-plate > .portal-count:empty { display: none; }

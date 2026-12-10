@@ -1190,7 +1190,10 @@
   // fade like ghosts: the core dissolves in 120 ms while the streak runs on.
   // lat: how far off the line of sight (|x/z| in camera space).
   function presence(x, z, cz, lat = 1) {
-    if (cz < 1.0 + 1.2 * clamp01(1 - lat / 0.45)) return 0;
+    // Beside the lens (overtaking you, or passing you on the way out) people stay
+    // solid and enter and leave through the frame's edge; only someone nearly in
+    // line with the lens dissolves before reaching it.
+    if (cz < 0.35 || (lat < 0.45 && cz < 1.0 + 1.2 * (1 - lat / 0.45))) return 0;
     if (Math.abs(x) > XW + 0.8 || z > DOOR_Z + 1.4) return 0;
     if ((mode === "entering" || mode === "leaving" || doorFlight) && cz < 2.3) return 0;
     return 1;
@@ -1314,8 +1317,9 @@
       const sx = cx + (f * v[0]) / cz, sy = cy - (f * YF) / cz;
       const w = CELL_W * uw, h = CELL_H * u, x0 = sx - w / 2, y0 = sy - 104 * u;
       const hole = holeOf(p);
-      // Past a mouth the light falls off, and a shadow goes into the dark with it.
-      const dk = !hole ? 1 : p.z > DOOR_Z - 0.15 ? clamp01(1 - (p.z - DOOR_Z) / 1.1) : clamp01(1 - (Math.abs(p.x) - XW) / 0.7);
+      // Past a side passage's mouth the light falls off, and a shadow goes into the
+      // dark with it. In the entryway they stay solid: the photograph backlights them.
+      const dk = !hole || p.z > DOOR_Z - 0.15 ? 1 : clamp01(1 - (Math.abs(p.x) - XW) / 0.7);
       const ph = Math.round(p.ph) % NF;
       // The exposure around the body, on the soft quarter-size layer under it:
       // an aura (the body a touch larger, so its edges blur), and a smear of the
@@ -1338,6 +1342,11 @@
         const k0 = dk * p.svis;
         put(sx - w * 0.53, y0 - h * 0.025, w * 1.06, h * 1.03, ph, 0.42 * k0);
         if (n >= 1) {
+          // Near the lens a walker crosses the screen fast: the smear is held to
+          // 0.6 of their width, so its copies always overlap into one blur.
+          const ov = camv(p.hist[(n - 1) * 3], YF, p.hist[(n - 1) * 3 + 1] - zc);
+          const span = ov[2] > 0.3 ? Math.hypot(cx + (f * ov[0]) / ov[2] - sx, cy - (f * YF) / Math.max(ov[2], cz) - sy) : 0;
+          const sc = span > 0.6 * w ? (0.6 * w) / span : 1;
           for (let j = 1; j <= SMEAR; j++) {
             // A moment j/SMEAR of the way back, between two stored positions.
             const fi = (j / SMEAR) * n, i0 = Math.floor(fi), fr = fi - i0;
@@ -1347,7 +1356,7 @@
             if (hv[2] < 0.5) continue;
             // Walking away, the earlier (nearer) moments keep today's size: no larger ghost.
             const zz = Math.max(hv[2], cz), u2 = (f * p.h * k103) / zz, w2 = CELL_W * u2 * p.wf;
-            const fx = cx + (f * hv[0]) / hv[2] - w2 / 2, fy = cy - (f * YF) / zz - 104 * u2;
+            const fx = x0 + (cx + (f * hv[0]) / hv[2] - w2 / 2 - x0) * sc, fy = y0 + (cy - (f * YF) / zz - 104 * u2 - y0) * sc;
             put(fx, fy, w2, CELL_H * u2, Math.round(p.hist[(i1 - 1) * 3 + 2]) % NF, k0 * 0.3 * (1 - j / (SMEAR + 1)));
           }
         }
@@ -2399,9 +2408,10 @@
     if (now >= cam.next) {
       if (cam.t0 < 0) cam.t0 = now;
       const e = now - cam.t0;
-      lvl = e < 50 ? 0.6 : e < 160 ? 0 : e < 250 ? 1 : 0;
-      glow = e >= 160 && e < 440 ? Math.ceil(8.5 * (1 - (e - 160) / 280)) / 10 : 0;
-      if (e >= 440) { cam.t0 = -1; cam.next = now + 3600 + rand() * 1200; }
+      // Pre-flash 50 ms, 110 ms dark, the flash 140 ms, and a glow dying over 420 ms.
+      lvl = e < 50 ? 0.6 : e < 160 ? 0 : e < 300 ? 1 : 0;
+      glow = e >= 160 && e < 580 ? Math.ceil(9 * (1 - (e - 160) / 420)) / 10 : 0;
+      if (e >= 580) { cam.t0 = -1; cam.next = now + 3600 + rand() * 1200; }
     }
     if (lvl !== cam.lvl) { cam.lvl = lvl; drawCam(lvl); }
     if (glow !== cam.glow) { cam.glow = glow; flashEl?.style.setProperty("opacity", String(glow)); }
