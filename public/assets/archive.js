@@ -838,16 +838,19 @@ function renderDrift() {
   const capW = () => (H < 320 ? nearFrac() * W : Math.min(nearFrac() * W, 0.6 * Math.min(W, H)));
   const capH = () => (H < 320 ? 0.85 : 0.55) * H;
   // The largest frame on the stage from distance D, against those limits (frames behind the eye don't count).
-  function nearest(L, th, ph, D, Rn) {
+  // The hero (hq) always counts, and behind the eye it is too large (Infinity): on a
+  // short stage a landscape hero used to drop out of the measure as the camera came
+  // in, so nothing "counted" and the fit ran to its floor, inside the room (N1).
+  function nearest(L, th, ph, D, Rn, hq) {
     const o = pose(th, ph);
     let m = 0;
     for (const q of L) {
       const v = view(q, o, D);
-      if (v.depth < 60) continue;
+      if (v.depth < 60) { if (q === hq) return Infinity; continue; }
       const s = F / v.depth, w = q.w * s * Math.cos((v.x1 / Rn) * 0.28), hh = q.h * s;
       const x = W / 2 + v.x1 * s, y = H / 2 + v.y1 * s;
       // Any frame on the stage counts (a near one hanging in from an edge too).
-      if (x + w / 2 < 0 || x - w / 2 > W || y + hh / 2 < 0 || y - hh / 2 > H) continue;
+      if (q !== hq && (x + w / 2 < 0 || x - w / 2 > W || y + hh / 2 < 0 || y - hh / 2 > H)) continue;
       m = Math.max(m, Math.max(w, hh) / capW(), hh / capH());
     }
     return m;
@@ -894,10 +897,12 @@ function renderDrift() {
     let D = Math.max(Rn * 0.8, Math.min(Rn * 1.5, spread * 1.6 + 400));
     // A large room is entered close enough that its nearest frames read as photographs;
     // the rest is found by turning.
+    const D0 = D;
     const fit = () => {
       let lo = Rn * 0.3, hi = Rn * 2.2;
-      for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (nearest(L, th, ph, mid, Rn) > 1) lo = mid; else hi = mid; }
-      return hi;
+      for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (nearest(L, th, ph, mid, Rn, hq) > 1) lo = mid; else hi = mid; }
+      // Never park at the floor (inside the room, nothing on the stage): keep the first estimate.
+      return hi < Rn * 0.3 * 1.01 ? D0 : hi;
     };
     if (n > SMALL) D = fit();
     relax(L, th, ph, D, Rn, hq, !!hq);
@@ -912,7 +917,7 @@ function renderDrift() {
       // Once more at the final distance, so nothing near tucks after the last move closer;
       // and if that brought a large frame in, step back and push apart again.
       relax(L, th, ph, D, Rn, hq, !!hq);
-      for (let pass = 0; pass < 2 && nearest(L, th, ph, D, Rn) > 1.15; pass++) { D = fit(); relax(L, th, ph, D, Rn, hq, !!hq); }
+      for (let pass = 0; pass < 2 && nearest(L, th, ph, D, Rn, hq) > 1.15; pass++) { D = fit(); relax(L, th, ph, D, Rn, hq, !!hq); }
     }
     // A small set fills the stage exactly: a handful comes closer instead of floating
     // small in the middle, and a couple of dozen steps back until none is off the

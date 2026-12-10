@@ -1539,6 +1539,10 @@
       // Near you (2.5 m), the streak dies with the body: no giant soft ghost on a
       // wall after the core has gone (art R6 M2).
       if (v[2] < 2.5) p.svis = Math.min(p.svis, p.vis);
+      // Bodies are opaque. Anyone big on screen (over 0.6 of its height) is drawn
+      // whole or not at all: they step in and out of frame cut by its edge, and a
+      // dissolve near the lens becomes a clean cut, never a see-through giant.
+      if (v[2] > 0.05 && (f * p.h) / v[2] > 0.6 * H) { p.vis = tgt; p.nf = p.nf >= 0.5 ? 1 : 0; p.svis = Math.min(p.svis, p.vis); }
       if (TEST) popCheck(p, v);
       if ((p.vis * p.nf < 0.01 && p.svis * p.nf < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
       items.push([v[2], p, v]);
