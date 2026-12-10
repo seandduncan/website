@@ -21,9 +21,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
   <script>try { if (sessionStorage.getItem("sd-door")) { sessionStorage.removeItem("sd-door"); document.documentElement.classList.add("from-door", "door-black"); document.documentElement.style.background = "#000"; var d = sessionStorage.getItem("sd-door-photo"); if (d && /^[0-9a-f]{6,16}$/.test(d)) { var l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.type = "image/webp"; l.href = "/photos/img/" + d + "-s.webp"; document.head.appendChild(l); } } } catch (e) {}</script>
   <style>html.from-door, html.leaving { background: #000; } html.door-black body, html.leaving body { background: #000; }</style>
-  <script src="/assets/machine.js?v=205056f029"></script>
-  <link rel="stylesheet" href="/assets/machine.css?v=b4309d968d">
-  <link rel="stylesheet" href="/assets/archive.css?v=631149876e">
+  <script src="/assets/machine.js?v=1e68f2d135"></script>
+  <link rel="stylesheet" href="/assets/machine.css?v=4021ca9967">
+  <link rel="stylesheet" href="/assets/archive.css?v=0d7e8dbaa5">
 </head>
 <body class="archive">
   <a class="skip" href="#stage">skip to photographs</a>
@@ -42,6 +42,9 @@
         <label class="visually-hidden" for="q">Search photographs</label>
         <input id="q" type="search" placeholder="search" autocomplete="off" spellcheck="false" enterkeyhint="search" title="search (/)" aria-describedby="announce">
       </div>
+      <button type="button" class="btn icon-btn dial-btn" id="dial-open" aria-controls="dial-sheet" aria-expanded="false" aria-label="Light" title="light">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a5.5 5.5 0 0 0-3.2 10V16h6.4v-2.5a5.5 5.5 0 0 0-3.2-10z"/><path d="M9.5 19h5M10.5 21.5h3"/></svg>
+      </button>
       <button type="button" class="btn filters-btn" id="filters-open" aria-controls="filters" aria-expanded="false" aria-label="Filters">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/></svg>
         <span class="filters-label" aria-hidden="true">filters</span><span class="badge" id="filter-count" hidden></span>
@@ -67,10 +70,12 @@
     </button>
   </div>
 
+  <div class="dial-sheet" id="dial-sheet" role="group" aria-label="Light"></div>
+
   <div class="rail" id="rail">
     <div class="rail-count" id="rail-count"></div>
     <div class="rail-scroll" id="rail-scroll" role="toolbar" aria-label="Filters">
-      <ul class="rail-keys" id="rail-keys"></ul>
+      <ul class="rail-keys" id="rail-keys" role="none"></ul>
     </div>
   </div>
   <p class="visually-hidden" id="announce" aria-live="polite"></p>
@@ -85,7 +90,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <div class="drawer-kelvin"></div>
     <div class="drawer-sort" role="group" aria-labelledby="sort-h">
       <span class="drawer-sort-h" id="sort-h">sort</span>
       <div class="seg" id="sort-seg"></div>
@@ -96,7 +100,7 @@
       <p class="rights">photographs © sean duncan</p>
     </div>
   </div>
-  <div class="veil" id="veil" hidden></div>
+  <div class="veil" id="veil"></div>
 
   <dialog class="viewer" id="viewer" aria-label="Photograph">
     <div class="viewer-stage" id="viewer-stage">
@@ -137,7 +141,6 @@
     <div class="ambient-board">
       <p class="ambient-meta" id="ambient-meta"></p>
       <div class="ambient-controls">
-        <button type="button" class="plate" id="ambient-more" hidden></button>
         <button type="button" class="icon-btn" id="ambient-prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button type="button" class="icon-btn" id="ambient-pause" aria-label="Pause" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
         <button type="button" class="icon-btn" id="ambient-next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -146,6 +149,6 @@
     </div>
   </div>
 
-  <script type="module" src="/assets/archive.js?v=877d367e38"></script>
+  <script type="module" src="/assets/archive.js?v=88181d1a28"></script>
 </body>
 </html>

@@ -13,13 +13,17 @@
      Every glow in the archive's chrome follows it, so the room brightens and
      dims with the dial as visibly as the hallway does. Photographs never do. */
   --lit: calc(var(--exposure, 1) * var(--lamp));
+  /* Text at 12px or less is never narrower than wdth 85 (70 is too tight to read that small). */
+  --narrow-s: "wdth" 85;
   /* A ceiling of fluorescent tubes receding toward the far wall, then fog: thin
      lit lines (filled bars read as loading placeholders), painted on the page
      itself so they never need a layer of their own. */
+  /* Three rows of tubes, each centred on the room's axis: long and bright near the eye,
+     shorter, thinner and closer together as they recede, so they read as a ceiling. */
   background:
-    radial-gradient(32px 2.5px at 32px 50%, rgb(var(--light-rgb) / calc(0.42 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 32px) calc(var(--ceiling, 148px) + 8px) / 150px 6px repeat-x,
-    radial-gradient(23px 2px at 23px 50%, rgb(var(--light-rgb) / calc(0.3 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 23px) calc(var(--ceiling, 148px) + 32px) / 110px 4px repeat-x,
-    radial-gradient(17px 1.5px at 17px 50%, rgb(var(--light-rgb) / calc(0.2 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 17px) calc(var(--ceiling, 148px) + 50px) / 80px 3px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / 0) 40px, rgb(var(--light-rgb) / calc(0.5 * var(--lit))) 48px, rgb(var(--light-rgb) / calc(0.5 * var(--lit))) 152px, rgb(var(--light-rgb) / 0) 160px) calc(50% - 100px) calc(var(--ceiling, 148px) + 8px) / 200px 2px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / 0) 30px, rgb(var(--light-rgb) / calc(0.34 * var(--lit))) 36px, rgb(var(--light-rgb) / calc(0.34 * var(--lit))) 104px, rgb(var(--light-rgb) / 0) 110px) calc(50% - 70px) calc(var(--ceiling, 148px) + 28px) / 140px 1.5px repeat-x,
+    linear-gradient(90deg, rgb(var(--light-rgb) / 0) 20px, rgb(var(--light-rgb) / calc(0.22 * var(--lit))) 24px, rgb(var(--light-rgb) / calc(0.22 * var(--lit))) 66px, rgb(var(--light-rgb) / 0) 70px) calc(50% - 45px) calc(var(--ceiling, 148px) + 44px) / 90px 1px repeat-x,
     linear-gradient(to bottom, rgb(var(--light-rgb) / calc(0.09 * var(--lit))), rgb(var(--light-rgb) / 0) 40vh),
     var(--bg);
 }
@@ -109,7 +113,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 .search svg {
   position: absolute;
   left: 11px;
-  top: 18px;
+  top: 22px;
   width: 16px;
   height: 16px;
   transform: translateY(-50%);
@@ -121,7 +125,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 }
 .search input {
   width: 100%;
-  height: var(--h-2);
+  height: var(--h-3);
   padding: 0 12px 0 34px;
   border-radius: var(--r-1);
   border: 1px solid var(--line-strong);
@@ -131,7 +135,8 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   font-size: var(--t-s);
 }
 .search input::placeholder { color: var(--ink2); opacity: 1; }
-.search input:focus { outline: none; border-color: rgb(var(--light-rgb) / 0.8); }
+/* Focus lights the box: a lit border and a lit hairline inside it, like every control. */
+.search input:focus { outline: none; border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light), inset 0 1px 2px rgb(0 0 0 / 0.35); }
 .search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
 .badge {
   display: inline-grid;
@@ -147,6 +152,10 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   font-variant-numeric: tabular-nums;
 }
 .badge[hidden] { display: none; }
+/* The filters button never changes size: its count sits on its corner. */
+.filters-btn { position: relative; height: var(--h-3); }
+.filters-btn .badge { position: absolute; top: -7px; right: -7px; box-shadow: 0 0 0 2px rgb(var(--bg-rgb)); }
+.filters-btn[aria-expanded="true"] { border-color: var(--light); background: var(--light); color: var(--sign-ink); }
 
 /* ---------- views: stations on a line, like the site's route ---------- */
 .deck {
@@ -192,12 +201,12 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 @media (hover: hover) {
   .views button:hover { color: var(--ink); }
   /* The key for each station, shown on hover; never read aloud (aria-keyshortcuts says it). */
-  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: -2px; font-size: var(--t-2xs); font-variation-settings: var(--narrow); color: var(--ink2); opacity: 0; transition: opacity var(--dur-1); }
+  .views button::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; right: 2px; top: -2px; font-size: var(--t-2xs); font-variation-settings: var(--narrow-s); color: var(--ink2); opacity: 0; transition: opacity var(--dur-1); }
   .views button:hover::after, .views button:focus-visible::after { opacity: 0.8; }
 }
 .views button[aria-current="true"] { color: var(--ink); }
 .views button[aria-current="true"] .dot { background: var(--light); border-color: var(--light); box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55); }
-.sort { flex: none; padding: 0 10px; font-size: var(--t-xs); font-variation-settings: var(--narrow); gap: 6px; }
+.sort { flex: none; padding: 0 10px; font-size: var(--t-s); font-variation-settings: var(--narrow); gap: 6px; }
 .sort svg { width: 15px; height: 15px; }
 .play { flex: none; }
 .play svg path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: miter; }
@@ -251,7 +260,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   box-shadow: inset 0 1px rgb(255 255 255 / 0.06), inset 0 -1px rgb(0 0 0 / 0.35);
   color: var(--ink2);
   font-size: var(--t-xs);
-  font-variation-settings: var(--narrow);
+  font-variation-settings: var(--narrow-s);
   letter-spacing: 0.02em;
   line-height: 1;
   white-space: nowrap;
@@ -299,7 +308,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
   line-height: 32px;
 }
 .counter-n { font-size: var(--t-m); font-weight: 600; letter-spacing: 0.02em; }
-.counter-of { font-size: var(--t-2xs); opacity: 0.8; }
+.counter-of { font-size: var(--t-2xs); opacity: 0.8; font-variation-settings: var(--narrow-s); }
 button.counter {
   appearance: none;
   align-items: center;
@@ -377,14 +386,19 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 
 /* index: a light table. Opal, near neutral (machine.js keeps its chroma at
    0.03 or less, so b&w frames stay b&w), and it dims with the scene. */
+/* Set in a steel housing (the colour strip's), inset from the walls, and neutral:
+   its lightness follows the scene, its colour never does (chroma 0). */
 .lighttable {
-  min-height: 100%;
-  padding: 24px var(--gutter) 140px;
+  --table-n: var(--table);
+  --table-n: oklch(from var(--table) l 0 0);
+  min-height: calc(100% - 10px);
+  margin: 5px calc(var(--gutter) + 5px) 0;
+  padding: 24px clamp(14px, 2vw, 28px) 140px;
   background:
     radial-gradient(ellipse 90% 70% at 50% 0%, rgb(255 255 255 / 0.16), transparent 70%),
-    var(--table);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3), inset 0 0 60px rgb(0 0 0 / 0.14);
-  color: var(--sign-ink);
+    var(--table-n);
+  box-shadow: 0 0 0 4px rgb(var(--steel2-rgb)), 0 0 0 5px rgb(var(--steel-hi-rgb) / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.3), inset 0 0 60px rgb(0 0 0 / 0.14);
+  color: #1a1a1a;
 }
 /* Justified rows: each slide grows in proportion to its shape, so every slide
    in a row has the same height. */
@@ -407,18 +421,21 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   display: block;
   width: 100%;
   aspect-ratio: var(--ar);
-  background: rgb(var(--void-rgb));
-  /* The mount: a dark card frame drawn outside the picture, so it never changes the row. */
-  box-shadow: 0 0 0 var(--mount) rgb(var(--steel3-rgb)), 0 1px 0 var(--mount) rgb(var(--steel-hi-rgb) / 0.6), 0 6px 14px 4px rgb(0 0 0 / 0.22);
+  background: #0e0e0e;
+  /* The mount: a neutral black card drawn outside the picture, so it never changes the row
+     and never puts a colour next to a photograph. */
+  box-shadow: 0 0 0 var(--mount) #0e0e0e, 0 1px 0 var(--mount) rgb(255 255 255 / 0.12), 0 6px 14px 4px rgb(0 0 0 / 0.22);
   transition: transform var(--dur-1), box-shadow var(--dur-1);
 }
 .slide img { width: 100%; height: 100%; object-fit: cover; }
+/* A file that won't load leaves the plain mount, never the browser's broken-image icon. */
+img.is-broken { visibility: hidden; }
 .mount:focus-visible { outline: none; }
-.mount:focus-visible .slide { outline: 3px solid var(--sign-ink); outline-offset: calc(var(--mount) + 3px); }
+.mount:focus-visible .slide { outline: 3px solid #1a1a1a; outline-offset: calc(var(--mount) + 3px); }
 @media (hover: hover) {
   .mount:hover .slide { transform: translateY(-3px); }
 }
-.mount-label { display: block; margin-top: calc(var(--mount) + 6px); font-size: var(--t-2xs); line-height: 1.3; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }
+.mount-label { display: block; margin-top: calc(var(--mount) + 6px); font-size: var(--t-2xs); line-height: 1.3; font-variation-settings: var(--narrow-s); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }
 .load-more { display: block; margin: 40px auto 0; }
 .load-more[hidden] { display: none; }
 
@@ -474,8 +491,8 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 .hue-card { appearance: none; display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink2); cursor: pointer; text-align: left; }
 .hue-card-art { display: block; width: 100%; height: auto; aspect-ratio: 1; background: #0b0b0b; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08); }
 .hue-card-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.hue-card-foot .hue-bar { flex: 1; height: 6px; }
-.hue-card-n { font-size: var(--t-xs); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); }
+.hue-card-foot .hue-bar { flex: 1; height: 6px; box-shadow: 0 0 0 1px var(--line); }
+.hue-card-n { font-size: var(--t-xs); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); }
 .hue-card:disabled { opacity: 0.3; cursor: default; }
 .hue-card:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
 @media (hover: hover) { .hue-card:not(:disabled):hover .hue-card-art { box-shadow: 0 0 0 2px var(--light); } .hue-card:not(:disabled):hover { color: var(--ink); } }
@@ -501,23 +518,21 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 }
 .filters-open { overflow: hidden; }
 .filters-open .filters { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
-.veil { position: fixed; inset: 0; z-index: 590; background: rgb(0 0 0 / 0.5); touch-action: none; }
-.veil[hidden] { display: none; }
-.filters-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px 24px; padding-top: max(16px, env(safe-area-inset-top)); }
+/* The veil fades with the drawer, both ways. */
+.veil { position: fixed; inset: 0; z-index: 590; background: rgb(0 0 0 / 0.5); touch-action: none; opacity: 0; visibility: hidden; transition: opacity var(--dur-2) var(--ease), visibility 0s linear var(--dur-2); }
+.filters-open .veil { opacity: 1; visibility: visible; transition: opacity var(--dur-2) var(--ease); }
+.filters-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px max(24px, env(safe-area-inset-left)); padding-top: max(16px, env(safe-area-inset-top)); }
 .filters-head h2 { margin: 0 auto 0 0; font-size: var(--t-l); font-weight: 500; font-variation-settings: var(--wide); letter-spacing: -0.02em; }
-.drawer-kelvin { padding: 0 24px; }
-.drawer-kelvin:empty { display: none; }
-.drawer-kelvin .kelvin { margin: 4px 0 12px; }
 /* Sort lives here on phones, as a four-way switch. */
-.drawer-sort { display: none; padding: 0 24px 12px; }
+.drawer-sort { display: none; padding: 0 24px 12px max(24px, env(safe-area-inset-left)); }
 .drawer-sort-h { display: block; font-size: var(--t-s); font-weight: 500; margin-bottom: 6px; }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
-.seg button { appearance: none; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink2); font-size: var(--t-xs); font-variation-settings: var(--narrow); cursor: pointer; }
+.seg button { appearance: none; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink2); font-size: var(--t-xs); font-variation-settings: var(--narrow-s); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { color: var(--ink); background: rgb(var(--light-rgb) / 0.12); box-shadow: inset 0 -2px 0 var(--light); }
 .link-btn { appearance: none; background: none; border: 0; padding: 4px 0; color: var(--ink2); font-size: var(--t-s); text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 .link-btn:hover { color: var(--ink); }
-.facets { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 20px; scrollbar-width: thin; }
+.facets { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 20px max(24px, env(safe-area-inset-left)); scrollbar-width: thin; }
 .facet { border-bottom: 1px solid var(--line); }
 .facet summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--t-s); font-weight: 500; cursor: pointer; list-style: none; }
 .facet summary::-webkit-details-marker { display: none; }
@@ -532,47 +547,31 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   transition: transform var(--dur-1);
 }
 .facet[open] summary::after { transform: rotate(225deg) translateY(-2px); }
-.facet-list { list-style: none; margin: 0 0 10px; padding: 0; }
-.facet-list li { position: relative; display: flex; align-items: center; min-height: 44px; }
-/* Each value is a station lamp: dark until chosen, then lit. */
-.facet-list input {
-  appearance: none;
-  -webkit-appearance: none;
-  position: absolute;
-  left: 0;
-  top: 50%;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0;
-  border: 1.5px solid var(--ink2);
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: none;
-}
-.facet-list input:checked { background: var(--light); border-color: var(--light); box-shadow: 0 0 8px 2px rgb(var(--light-rgb) / 0.55); }
+/* Every value is drawn as the rail draws it: a lamp key, lit when it is on, with
+   how many it would show printed under it. The checkbox lies over the key. */
+.facet-list { list-style: none; margin: 0 0 12px; padding: 2px 0 4px; display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.facet-list li { position: relative; display: grid; justify-items: center; gap: 4px; min-width: 44px; }
+.facet-list input { appearance: none; -webkit-appearance: none; position: absolute; inset: 0 0 auto; height: 44px; width: 100%; margin: 0; opacity: 0; z-index: 1; cursor: pointer; }
 .facet-list input:disabled { cursor: default; }
-.facet-list input:focus-visible { outline-offset: 4px; }
-.facet-list label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 22px; font-size: var(--t-s); cursor: pointer; min-width: 0; }
-.facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: lowercase; }
-.facet-count { color: var(--ink2); font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); white-space: pre; letter-spacing: 0.04em; }
-.facet-list li:has(input:checked) .facet-value { color: var(--ink); }
+.facet-list .key { height: 44px; min-width: 44px; pointer-events: none; }
+.facet-list .key-swatch, .facet-list .key-glyph, .facet-list .key-tone { width: 44px; }
+.facet-list .key-gel { width: 22px; height: 22px; }
+.facet-list .key-text { padding: 0 12px; font-size: var(--t-s); }
+.facet-list input:checked + .key { border-color: var(--light); background: var(--light); color: var(--sign-ink); box-shadow: 0 0 12px rgb(var(--light-rgb) / 0.45), inset 0 1px rgb(255 255 255 / 0.4); }
+.facet-list input:checked + .key-swatch .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
+.facet-list input:focus-visible + .key { border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light); outline: none; }
+.facet-list input:checked:focus-visible + .key { box-shadow: inset 0 0 0 2px var(--sign-ink), 0 0 12px rgb(var(--light-rgb) / 0.45); }
+@media (hover: hover) { .facet-list input:not(:disabled):hover + .key { color: var(--ink); border-color: rgb(var(--light-rgb) / 0.7); } .facet-list input:checked:hover + .key { color: var(--sign-ink); } }
 .facet-list .is-empty { opacity: 0.38; }
-/* colour: a row of swatches; shape: three glyphs */
-.facet-list.swatches { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; }
-.facet-list.swatches li, .facet-list.glyphs li { min-height: 0; }
-.facet-list.swatches input, .facet-list.glyphs input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; z-index: 1; pointer-events: auto; border: 0; box-shadow: none; }
-.facet-list.swatches label { padding: 4px; min-height: 0; }
-.swatch { display: block; width: 32px; height: 32px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
-.facet-list.swatches input:checked + label .swatch { box-shadow: 0 0 0 2px var(--bg2), 0 0 0 4px var(--light); }
-.facet-list.swatches input:focus-visible + label .swatch, .facet-list.glyphs input:focus-visible + label { outline: 2px solid var(--light); outline-offset: 2px; }
-.facet-list.glyphs { display: flex; gap: 8px; padding-bottom: 8px; }
-.facet-list.glyphs label { display: inline-flex; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); }
-.facet-list.glyphs label svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.facet-list.glyphs input:checked + label { border-color: var(--light); color: var(--ink); box-shadow: inset 0 -2px 0 var(--light); background: rgb(var(--light-rgb) / 0.1); }
+.facet-count { color: var(--ink2); font-size: var(--t-2xs); line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); letter-spacing: 0.04em; }
+.facet-list li:has(input:checked) .facet-count { color: var(--ink); }
+/* The colours as one row of equal swatches (no orphan row). */
+.facet-list.facet-swatch { display: grid; grid-template-columns: repeat(var(--n, 9), minmax(0, 44px)); gap: 10px 4px; }
+.facet-list.facet-swatch li { min-width: 0; }
+.facet-list.facet-swatch .key-swatch { width: 100%; min-width: 0; }
+.facet-q { padding: 4px 0 12px; }
 .facet-more { margin: -4px 0 12px; font-size: var(--t-xs); }
-.filters-foot { padding: 12px 24px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.filters-foot { padding: 12px 24px max(14px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
 .filters-foot .plate { width: 100%; height: 46px; }
 .rights { margin: 10px 0 0; font-size: var(--t-2xs); color: var(--ink2); }
 
@@ -603,6 +602,8 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
    while the photograph flies; the archive stays in sight under it. */
 .viewer.is-flying, .viewer.is-closing { background-color: rgb(var(--surround-rgb) / 0); }
 .viewer.is-flying::backdrop, .viewer.is-closing::backdrop { opacity: 0; }
+/* The flight starts from nothing at once; only coming in and going out are eased. */
+.viewer.is-flying, .viewer.is-flying::backdrop, .viewer.is-flying :is(.viewer-top, .viewer-prev, .viewer-next, .viewer-line) { transition: none; }
 .viewer-top, .viewer-prev, .viewer-next { transition: opacity var(--dur-2) var(--ease); }
 .viewer:is(.is-flying, .is-closing) :is(.viewer-top, .viewer-prev, .viewer-next, .viewer-line) { opacity: 0; }
 .viewer-stage {
@@ -640,7 +641,7 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   right: 0;
   top: calc(100% + 12px);
   font-size: var(--t-xs);
-  font-variation-settings: var(--narrow);
+  font-variation-settings: var(--narrow-s);
   letter-spacing: 0.02em;
   color: var(--ink2);
   text-align: center;
@@ -656,7 +657,7 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 .viewer-prev { left: 16px; }
 .viewer-next { right: 16px; }
 .viewer-top { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; display: flex; align-items: center; gap: 8px; z-index: 3; }
-.viewer-pos { font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); margin-right: 6px; }
+.viewer-pos { font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); color: var(--ink2); margin-right: 6px; }
 .viewer-panel {
   position: absolute;
   top: 0;
@@ -719,7 +720,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .ambient { --band: calc(72px + env(safe-area-inset-bottom)); position: fixed; inset: 0; z-index: 900; background: var(--projection); color: var(--projection-ink); touch-action: pinch-zoom; }
 .ambient[hidden] { display: none; }
 .ambient-on { overflow: hidden; }
-.ambient-img { --top: max(3vh, env(safe-area-inset-top)); --side: max(3vw, env(safe-area-inset-left), env(safe-area-inset-right)); position: absolute; top: var(--top); left: var(--side); width: calc(100% - 2 * var(--side)); height: calc(100% - var(--top) - var(--band)); max-width: none; object-fit: contain; opacity: 0; transition: opacity var(--dur-4) ease-in-out; }
+.ambient-img { --top: max(3vh, env(safe-area-inset-top)); --side: max(3vw, env(safe-area-inset-left), env(safe-area-inset-right)); position: absolute; top: var(--top); left: var(--side); width: calc(100% - 2 * var(--side)); height: calc(100% - var(--top) - var(--band)); max-width: none; object-fit: contain; opacity: 0; transition: opacity var(--fade, var(--dur-4)) ease-in-out; }
 .ambient-img:not([src]) { visibility: hidden; }
 .ambient-img.on { opacity: 1; }
 .ambient-board {
@@ -740,7 +741,6 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .ambient-meta { margin: 0; flex: 1 1 0; min-width: 0; font-size: var(--t-s); font-variation-settings: var(--narrow); text-transform: lowercase; color: rgb(var(--projection-ink-rgb) / 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ambient-controls { display: flex; align-items: center; gap: 8px; flex: none; }
 .ambient .icon-btn { width: var(--h-3); height: var(--h-3); color: var(--projection-ink); border-color: rgb(var(--projection-ink-rgb) / 0.3); background: none; }
-.ambient .plate { margin-right: 8px; }
 
 
 /* ---------- touch and phone ---------- */
@@ -751,11 +751,11 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .bar .route-stop { padding-top: 11px; padding-bottom: 11px; }
   .filters-btn { height: var(--h-3); }
   .viewer-prev, .viewer-next { display: none; }
-  .facet-list.swatches label { padding: 6px; }
   /* 44px to touch, whatever the drawing's size. */
   .spec-link { position: relative; }
   .spec-link::before { content: ""; position: absolute; left: -6px; right: -6px; top: 50%; height: 44px; margin-top: -22px; }
   .viewer-spec div { min-height: 44px; }
+  #clear-all { min-height: 44px; min-width: 44px; }
   .key { height: 44px; min-width: 44px; }
   .key-glyph, .key-swatch { width: 44px; }
   .key-chip { padding-right: 10px; }
@@ -803,7 +803,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .play { width: 44px; height: 44px; padding: 0; flex: none; }
   .play span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .rail { padding: 2px var(--gutter) 4px; }
-  .lighttable { padding: 16px 12px 140px; }
+  .lighttable { margin: 5px 9px 0; padding: 14px 10px 140px; }
   .index { --row: 96px; --mount: 4px; gap: 16px 16px; }
   /* A phone row is short, so a slide alone on its row may grow to the width of the screen. */
   .index > li { max-width: min(100%, calc(var(--ar) * var(--row) * 2.6)); }
@@ -854,19 +854,35 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .ambient-meta { flex: 1 1 100%; text-align: left; }
 }
 /* ---------- phones on their side: every pixel of height counts ---------- */
-@media (max-width: 900px) and (max-height: 500px) {
-  .archive { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
-  .archive.fixed-view .stage { margin-bottom: calc(48px + env(safe-area-inset-bottom)); }
-  .bar { flex-wrap: nowrap; padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+/* One row for the route, the search, the lamp and filters; the views go to a column on
+   the right, so the photographs keep the height (chrome was 45% of it). */
+@media (max-width: 900px) and (max-height: 500px) and (min-width: 640px) {
+  .archive, .archive.fixed-view { padding-bottom: 0; }
+  .archive.fixed-view .stage { margin-bottom: 0; }
+  .rail, .stage { margin-right: calc(76px + env(safe-area-inset-right)); }
+  .bar { flex-wrap: nowrap; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
   .bar .route { flex: none; }
+  .deck {
+    top: var(--bar-offset, 52px);
+    left: auto;
+    width: calc(76px + env(safe-area-inset-right));
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: space-between;
+    padding: 8px env(safe-area-inset-right) max(8px, env(safe-area-inset-bottom)) 0;
+    border-top: 0;
+    border-left: 1px solid rgb(var(--light-rgb) / 0.5);
+  }
+  .views { flex: none; grid-template-columns: 1fr; grid-auto-rows: 54px; }
+  .views button { height: 54px; padding-top: 10px; gap: 6px; }
+  .views button + button::before { left: 50%; right: auto; width: 1px; top: -12px; height: 20px; margin-left: -0.5px; }
+  .play { align-self: center; }
+  .dial-sheet { bottom: 0; right: calc(76px + env(safe-area-inset-right)); }
+}
+@media (max-width: 900px) and (max-height: 500px) {
+  .bar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
   .bar .route-stop { padding-top: 4px; padding-bottom: 4px; }
-  .search input, #q, .filters-btn { height: 40px; }
-  .search svg { top: 20px; }
-  .deck { padding-top: 2px; padding-bottom: max(2px, env(safe-area-inset-bottom)); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
-  .views button { height: 44px; }
-  .views button { height: 44px; padding-top: 8px; gap: 5px; }
-  .views button + button::before { top: 12px; }
-  .rail { padding-top: 0; padding-bottom: 0; }
+  .rail { padding-top: 0; padding-bottom: 0; padding-left: max(var(--gutter), env(safe-area-inset-left)); }
   .rail-scroll { padding-top: 4px; padding-bottom: 4px; }
   /* The wheel takes the full height in a square box (archive.js sets its width);
      the strip takes the rest of the width, with no gap between. */
@@ -883,10 +899,75 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .viewer-line { display: none; }
   .viewer-top { flex-direction: column; top: 8px; right: max(8px, env(safe-area-inset-right)); }
   .viewer-pos { margin: 0; }
-  .viewer-panel { top: 0; bottom: 0; left: auto; width: min(340px, 48vw); max-height: none; padding: 16px 20px; border-top: 0; border-left: 1px solid var(--line); transform: translateX(102%); }
+  .viewer-panel { top: 0; bottom: 0; left: auto; width: calc(min(340px, 48vw) + env(safe-area-inset-right)); max-height: none; padding: 16px max(20px, env(safe-area-inset-right)) 16px 20px; border-top: 0; border-left: 1px solid var(--line); transform: translateX(102%); }
   .viewer.info-open .viewer-stage { padding-bottom: 8px; padding-top: 8px; padding-right: calc(min(340px, 48vw) + 60px); }
   .viewer.info-open .viewer-top { right: calc(min(340px, 48vw) + 8px); }
   .handle { display: none; }
-  .ambient { --band: 52px; }
+  /* The words and the controls share one row, inside the safe area. */
+  .ambient { --band: calc(56px + env(safe-area-inset-bottom)); }
+  .ambient-board { flex-wrap: nowrap; padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); gap: 12px; }
+  .ambient-meta { flex: 1 1 0; }
 }
 .archive-empty .deck, .archive-empty .rail, .archive-empty .filters-btn { display: none; }
+
+/* ---------- phones: the dial behind a lamp ---------- */
+.dial-btn { display: none; flex: none; }
+.dial-btn svg { width: 20px; height: 20px; }
+.dial-btn[aria-expanded="true"] { border-color: var(--light); background: var(--light); color: var(--sign-ink); }
+.dial-sheet { display: none; }
+@media (max-width: 900px) {
+  .dial-btn { display: inline-grid; place-items: center; width: var(--h-3); height: var(--h-3); padding: 0; }
+  .dial-sheet {
+    display: flex;
+    justify-content: center;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    z-index: 450;
+    padding: 12px max(var(--gutter), env(safe-area-inset-left)) 14px max(var(--gutter), env(safe-area-inset-right));
+    background: rgb(var(--bg2-rgb) / 0.96);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid rgb(var(--light-rgb) / 0.5);
+    box-shadow: 0 -12px 40px rgb(0 0 0 / 0.35);
+    opacity: 0;
+    transform: translateY(10px);
+    visibility: hidden;
+    transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2);
+  }
+  .dial-sheet.is-open { opacity: 1; transform: none; visibility: visible; transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease); }
+  .dial-sheet .kelvin { margin: 0; }
+}
+
+
+/* ---------- the shared language for states: focus lights the thing; a press darkens it a step ---------- */
+.archive :is(.key, .views button, button.counter, .seg button, .plate, .spec-link, .link-btn, .dial-btn, .filters-btn):focus-visible { outline: none; }
+.key:focus-visible, button.counter:focus-visible, .seg button:focus-visible { border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light); color: var(--ink); border-radius: 0; }
+.key[aria-pressed="true"]:focus-visible, .key-chip:focus-visible { box-shadow: inset 0 0 0 2px var(--sign-ink), 0 0 12px rgb(var(--light-rgb) / 0.45); color: var(--sign-ink); }
+.views button:focus-visible { color: var(--ink); box-shadow: inset 0 0 0 1px var(--light); }
+.views button:focus-visible .dot { border-color: var(--light); }
+.spec-link:focus-visible, .link-btn:focus-visible { text-decoration-color: var(--light); text-decoration-thickness: 2px; color: var(--ink); background: rgb(var(--light-rgb) / 0.12); }
+.plate:focus-visible { box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 0 2px var(--sign-ink), 0 0 18px rgb(var(--light-rgb) / 0.3); }
+@media (hover: hover) { .plate:not(:disabled):hover { background: linear-gradient(color-mix(in srgb, white 88%, var(--light)), color-mix(in srgb, white 70%, var(--light))); } }
+.plate:not(:disabled):active { background: linear-gradient(color-mix(in srgb, white 70%, var(--light)), color-mix(in srgb, white 52%, var(--light))); }
+.key:not(:disabled):active, button.counter:active, .seg button:active { background: rgb(var(--steel3-rgb)); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45); }
+.key[aria-pressed="true"]:not(:disabled):active, .key-chip:active { background: color-mix(in srgb, var(--light) 82%, black); }
+.facet-list input:active + .key { background: rgb(var(--steel3-rgb)); }
+.facet-list input:checked:active + .key { background: color-mix(in srgb, var(--light) 82%, black); }
+
+/* ---------- empty: "nothing matches" on a lit plate, and the ways on ---------- */
+.nothing { padding: 24px var(--gutter); text-align: center; }
+.nothing-board { display: inline-block; padding: 10px 18px; border: 3px solid rgb(var(--steel2-rgb)); box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 10px rgb(0 0 0 / 0.5); background: rgb(var(--void-rgb)); color: var(--light); font-size: var(--t-l) !important; font-variation-settings: var(--wide); letter-spacing: 0.02em; text-shadow: 0 0 10px rgb(var(--light-rgb) / 0.5); }
+.nothing-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 600px; }
+.nothing-keys .key { height: var(--h-3); padding: 0 14px; font-size: var(--t-s); }
+
+/* ---------- forced colours (high contrast): colours that carry meaning keep it ---------- */
+@media (forced-colors: active) {
+  .key-gel, .swatch, .hue-bar, .spec-swatch, .viewer-palette span, .key svg, .spec-link svg, .drift-canvas, .dial-canvas, .slide, .hue-card-art, .viewer-frame { forced-color-adjust: none; }
+  .key[aria-pressed="true"], .facet-list input:checked + .key, .key-chip, button.counter { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .views .dot { border-color: CanvasText; }
+  .views button[aria-current="true"] .dot { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  .views button[aria-current="true"] { text-decoration: underline; }
+  .key { border: 1px solid ButtonText; }
+}

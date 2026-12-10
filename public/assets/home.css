@@ -122,7 +122,7 @@
 }
 /* 320px: the line drops its connectors so "photographs" is never clipped. */
 @media (max-width: 359px) {
-  .home .route { padding-left: 8px; padding-right: 8px; }
+  .home .route { padding-left: 8px; padding-right: 8px; font-size: 12px; }
   .home .route-stop { padding-right: 6px; }
   .home .route-stop + .route-stop { padding-left: 6px; }
   .home .route-stop + .route-stop::before { display: none; }
@@ -131,7 +131,8 @@
    goes to the bottom. On short landscape phones it sits bottom right. */
 @media (max-width: 740px), (max-height: 500px) and (max-width: 900px) and (pointer: coarse) {
   .home-top { flex-direction: column; align-items: stretch; gap: 8px; }
-  .home .route { align-self: flex-start; max-width: 100%; }
+  /* Centred, on the same axis as the dial below. */
+  .home .route { align-self: center; max-width: 100%; }
   .home-top .kelvin {
     position: fixed;
     left: 50%;
@@ -342,6 +343,14 @@ a.sign:focus-visible .sign-face { box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14), 
   .sign-sub { font-size: 14px; }
   .sign-go { width: 20px; height: 20px; }
 }
+/* A phone on its side: the name sign hangs overhead, so it is made compact
+   (less frame above and below) to hang at 0.8 of its size or more and still
+   clear the walkers' heads. */
+@media (max-height: 499px) and (min-aspect-ratio: 7/5) {
+  .js .sign-name .sign-face { padding-top: 12px; padding-bottom: 34px; }
+  .js .sign-name p { margin-top: 6px; }
+  .js .sign-name .sign-links { bottom: 2px; }
+}
 
 /* ---------- the photographs: a slide hung inside the black entryway ---------- */
 /* The portal is the slide's plane, set back inside the entryway; the corridor
@@ -426,6 +435,16 @@ a.sign:focus-visible .sign-face { box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14), 
 .portal-plate > .portal-count:empty { display: none; }
 .portal:focus-visible { outline: none; }
 .portal:focus-visible .portal-plate { background: var(--light); opacity: 1; }
+
+/* Forced colours (Windows contrast themes): the lit faces keep their plates
+   (light ink on a bright ceiling otherwise), and the train, the only lamp on
+   the route, is drawn in Highlight. */
+@media (forced-colors: active) {
+  .sign-face, .sign-tab, .sign-screen, .portal-plate, .portal-plate > span, .portal-cam { forced-color-adjust: none; }
+  .route-train { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  .home .route-stop[aria-current] .dot { border-color: Highlight; }
+  a.sign:focus-visible .sign-face, .portal:focus-visible .portal-plate { outline: 2px solid Highlight; outline-offset: 2px; }
+}
 
 /* Without script: a plain, readable page. */
 .no-js .scene { display: none; }

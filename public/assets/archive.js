@@ -294,19 +294,29 @@ const altText = (p) => cap(p.alt || p.title || spokenWhen(p));
 const ariaName = altText;
 const ratio = (p) => (p.w && p.h ? p.w / p.h : 1.5);
 const focusPos = (p) => (Array.isArray(p.focus) ? `${(p.focus[0] * 100).toFixed(1)}% ${(p.focus[1] * 100).toFixed(1)}%` : "50% 50%");
+// A file that won't load leaves its plain mount (never the broken-image icon), and is tried again when the network is back.
+const broke = (e) => e.target.classList.add("is-broken");
+addEventListener("online", () => document.querySelectorAll("img.is-broken").forEach((im) => { im.classList.remove("is-broken"); const u = im.src; im.src = ""; im.src = u; }));
 function img(p, size = "s", extra = {}) {
   return h("img", {
-    src: p.src[size] || p.src.s, alt: "", loading: "lazy", decoding: "async",
+    src: p.src[size] || p.src.s, alt: "", loading: "lazy", decoding: "async", onerror: broke,
     width: p.thumb ? p.thumb[0] : 480, height: p.thumb ? p.thumb[1] : 320,
     style: `background-color:${p.avg || "transparent"};object-position:${focusPos(p)}`, draggable: "false", ...extra,
   });
 }
 
 // ---------- facet panel ----------
+// The drawer draws every value as the rail draws it: a lamp key (a gel, a tone patch,
+// a shape, a word), lit when it is on, with how many it would show printed under it.
 function renderFacets(hits) {
   const host = $("#facets");
   const keep = document.activeElement?.id;
   host.replaceChildren();
+  // A search is a filter too: it shows here as a lit chip with its own way out.
+  if (state.q) {
+    host.append(h("div", { class: "facet-q" }, h("button", { type: "button", class: "key key-chip", id: "facet-q", "aria-label": `Remove search ${state.q}`, title: "remove search",
+      onclick: () => { state.q = ""; $("#q").value = ""; update(); $("#facets").querySelector("summary")?.focus(); } }, h("span", { text: `“${state.q}”` }), icon(GLYPH.close))));
+  }
   for (const f of FACETS) {
     const counts = new Map();
     for (const p of hits) if (matches(p, f.key)) for (const v of p._values[f.key]) counts.set(v, (counts.get(v) || 0) + 1);
@@ -324,19 +334,19 @@ function renderFacets(hits) {
     const open = facetOpen[f.key] ?? (OPEN.has(f.key) || sel.size > 0);
     const det = h("details", { class: "facet", open, ontoggle: (e) => (facetOpen[f.key] = e.target.open) },
       h("summary", {}, h("span", { id: `fh-${f.key}`, text: f.label }), sel.size ? h("span", { class: "badge", "aria-hidden": "true", text: String(sel.size) }) : null));
-    const ul = h("ul", { class: f.swatch ? "facet-list swatches" : f.glyph || f.tone ? "facet-list glyphs" : "facet-list", role: "group", "aria-labelledby": `fh-${f.key}` });
-    const width = String(Math.max(...values.map((v) => counts.get(v) || 0), 0)).length;
+    const kind = f.swatch ? "swatch" : f.tone ? "tone" : f.glyph ? "glyph" : "text";
+    const ul = h("ul", { class: `facet-list facet-${kind}`, style: f.swatch ? `--n:${shown.length}` : null });
     for (const v of shown) {
       const n = counts.get(v) || 0;
       const id = `f-${f.key}-${String(v).replace(/[^a-z0-9]+/gi, "-")}`;
-      const name = `${cap(valueWords(f.key, v))}, ${plural(n)}`;
-      const input = h("input", { type: "checkbox", id, checked: sel.has(v), disabled: !n && !sel.has(v), "aria-label": name,
+      const words = valueWords(f.key, v);
+      const input = h("input", { type: "checkbox", id, checked: sel.has(v), disabled: !n && !sel.has(v), "aria-label": `${cap(words)}, ${plural(n)}`,
         onchange: (e) => { e.target.checked ? sel.add(v) : sel.delete(v); update(); } });
-      let lab;
-      if (f.swatch) lab = h("label", { for: id, title: `${valueWords(f.key, v)}, ${n}` }, h("span", { class: "swatch", style: `background:${FAMILY[v]}` }));
-      else if (f.glyph || f.tone) lab = h("label", { for: id, title: `${valueWords(f.key, v)}, ${n}` }, f.tone ? toneIcon(v) : icon(SHAPES[v]), h("span", { class: "facet-count", text: String(n) }));
-      else lab = h("label", { for: id }, h("span", { class: "facet-value", text: v }), h("span", { class: "facet-count", text: String(n).padStart(width, " ") }));
-      ul.append(h("li", { class: n || sel.has(v) ? "" : "is-empty" }, input, lab));
+      const face = kind === "swatch" ? h("span", { class: "key-gel", style: `background:${FAMILY[v]}` })
+        : kind === "tone" ? toneIcon(v) : kind === "glyph" ? icon(SHAPES[v]) : h("span", { text: words });
+      ul.append(h("li", { class: n || sel.has(v) ? "" : "is-empty" }, input,
+        h("label", { for: id, class: `key key-${kind}`, title: `${words}, ${n}`, "aria-hidden": "true" }, face),
+        h("span", { class: "facet-count", "aria-hidden": "true", text: String(n) })));
     }
     det.append(ul);
     if (!f.swatch && !f.tone && values.length > 8) {
@@ -422,7 +432,7 @@ function renderRail(hits) {
     if (values.length < 2) continue;
     const lis = values.map((v) => { keyed.add(`${gk}:${v}`); return key(gk, v, g.kind); });
     if (g.then && all.some((p) => p._values[g.then[0]].includes(g.then[1]))) { keyed.add(g.then.join(":")); lis.push(key(g.then[0], g.then[1], "text")); }
-    groups.push(h("li", { class: `rail-group rail-${gk}` }, h("ul", { role: "group", "aria-label": GROUP_NAME[gk] }, ...lis)));
+    groups.push(h("li", { class: `rail-group rail-${gk}`, role: "group", "aria-label": GROUP_NAME[gk] }, h("ul", {}, ...lis)));
   }
   // What is on, gathered at the start as lit chips, each with its own way out. On a
   // phone every filter, as keys scroll out of sight; on a desktop only those with no key.
@@ -439,7 +449,7 @@ function renderRail(hits) {
       chip(`${fk}:${v}`, face(fk, v, kind), valueWords(fk, v), () => state.sel[fk].delete(v), kind === "swatch" ? "key-chip-swatch" : kind === "tone" ? "key-chip-tone" : "");
     }
   }
-  if (chips.length) ul.append(h("li", { class: "rail-group rail-on" }, h("ul", { role: "group", "aria-label": "On" }, ...chips)));
+  if (chips.length) ul.append(h("li", { class: "rail-group rail-on", role: "group", "aria-label": "On" }, h("ul", {}, ...chips)));
   ul.append(...groups);
   ul.append(h("li", { class: "rail-group rail-more" }, h("button", { type: "button", class: "key key-glyph", id: "rail-more", "aria-label": "All filters", title: "all filters",
     "aria-controls": "filters", onclick: () => setFilters(true) }, icon(GLYPH.more))));
@@ -622,16 +632,21 @@ function renderDrift() {
     // The nearest dozen never tuck behind anything: they are the photographs you see first.
     const near = new Set(P.slice().sort((a, b) => b.s - a.s).slice(0, 12));
     const gap = Math.max(8, Math.min(14, W / 70));
+    const S = P.slice();
+    const maxHw = Math.max(...P.map((x) => x.hw));
     for (let k = 0; k < 140; k++) {
       let worst = 0;
-      for (let i = 0; i < P.length; i++) {
-        const a = P[i];
-        for (let j = i + 1; j < P.length; j++) {
-          const b = P[j];
+      // A sweep from left to right: only frames close enough sideways can overlap.
+      S.sort((a, b) => a.x - b.x);
+      for (let i = 0; i < S.length; i++) {
+        const a = S[i];
+        for (let j = i + 1; j < S.length; j++) {
+          const b = S[j];
+          if (b.x - a.x > a.hw + maxHw + gap) break;
           const dx = b.x - a.x, dy = b.y - a.y;
           // Frames at very different depths, far from the eye, may tuck a little behind
           // one another, which keeps the room deep; never in a small set.
-          const g = P.length > SMALL && !near.has(a) && !near.has(b) && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
+          const g = S.length > SMALL && !near.has(a) && !near.has(b) && Math.max(a.s, b.s) / Math.min(a.s, b.s) > 1.35 ? -0.16 * Math.min(a.hw, a.hh, b.hw, b.hh) * 2 : gap;
           const ox = a.hw + b.hw + g - Math.abs(dx), oy = a.hh + b.hh + g - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
           worst = Math.max(worst, Math.min(ox, oy));
@@ -864,7 +879,7 @@ function renderDrift() {
   }
   // Shadows rest only on near frames, and are left out while the room moves
   // under a finger (107 large blits a frame halved the frame rate on phones).
-  let shadowA = 0, revealed = false;
+  let shadowA = 0, revealed = false, still = true, wasBusy = true;
   let lightCol = "";
   const readLight = () => { lightCol = `rgb(${getComputedStyle(document.documentElement).getPropertyValue("--light-rgb").trim().split(/\s+/).join(",")})`; };
   readLight();
@@ -905,7 +920,8 @@ function renderDrift() {
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
-    ctx.imageSmoothingQuality = "high";
+    // Full-quality scaling once the room rests; a cheaper one while it moves (low-end phones).
+    ctx.imageSmoothingQuality = still ? "high" : "low";
     const eo = openAt == null ? open : Math.min(1, (now - openAt) / DUR[3]);
     const e = eo >= 1 ? 1 : 0.5 - Math.cos(Math.PI * eo) / 2;
     if (open < 1) { open = eo; if (open < 1) busy = true; }
@@ -1015,8 +1031,12 @@ function renderDrift() {
       moving = true;
     }
     if (lightDirty) { lightDirty = false; readLight(); }
+    still = !(moving || dragging || wasBusy);
     const animating = draw(now);
+    wasBusy = animating;
     if ((moving || dragging || animating) && !document.hidden) raf = requestAnimationFrame(tick);
+    // The last frame of a movement is drawn again at full quality.
+    else if (!still && !document.hidden) { wasBusy = false; raf = requestAnimationFrame(tick); }
   }
   function kick() { if (!raf) { last = now0(); raf = requestAnimationFrame(tick); } }
   function wake() { idleSince = now0(); kick(); }
@@ -1174,12 +1194,14 @@ function renderIndex() {
   table.append(grid);
   stage.append(table);
   let shown = 0;
+  // The slides' height on this screen, so a sharp screen gets the larger file where the small one would be upscaled.
+  const row = parseFloat(getComputedStyle(grid).getPropertyValue("--row")) || 210;
   const more = () => {
     for (const p of list.slice(shown, shown + 96)) {
       const r = ratio(p);
       grid.append(h("li", { style: `flex:${r.toFixed(3)} 1 calc(${r.toFixed(3)} * var(--row));--ar:${r.toFixed(3)}` },
         h("button", { type: "button", class: "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
-          h("span", { class: "slide" }, img(p)),
+          h("span", { class: "slide" }, img(p, "s", { srcset: `${p.src.s} 480w, ${p.src.m} 1400w`, sizes: `${Math.round(r * row * 1.1)}px` })),
           h("span", { class: "mount-label", "aria-hidden": "true", text: isFilm(p) ? "film" : shortDate(p) || label(p) }))));
     }
     shown = Math.min(list.length, shown + 96);
@@ -1645,7 +1667,7 @@ function renderSpectrum() {
         const el = h("img", { class: "hue-card-art", alt: "", width: S, height: S, draggable: "false" });
         cards.push({ g, art, el });
         ol.append(h("li", {}, h("button", { type: "button", class: "hue-card", "data-g": g, disabled: !n, "aria-label": `${cap(nameOf(g))}, ${plural(n)}`,
-          onclick: () => choose(g, false) }, el,
+          onclick: () => { choose(g, false); strip.querySelector(".hue-tile")?.focus({ preventScroll: true }); } }, el,
           h("span", { class: "hue-card-foot" }, h("span", { class: "hue-bar", style: `background:${FAMILY[g]}` }), h("span", { class: "hue-card-n", text: String(n) })))));
       }
       strip.replaceChildren(ol);
@@ -2339,91 +2361,104 @@ vStage.addEventListener("click", (e) => {
 // It plays what is showing, in the order chosen (by likeness unless sorted otherwise).
 const amb = $("#ambient");
 const ambImgs = amb.querySelectorAll(".ambient-img");
-let ai = 0, layer = 0, timer = 0, paused = false, ambList = [], ambRest = [], idleT = 0;
-function ambShow(i) {
+let ai = 0, layer = 0, timer = 0, paused = false, ambList = [], idleT = 0, ambToken = 0, ambFirst = true;
+// A photograph that is narrower than its room sits in the middle of the screen, not
+// pushed up by the band of words under it (phones held upright).
+function ambBox(im, p) {
+  im.style.top = im.style.height = "";
+  const W = amb.clientWidth, H = amb.clientHeight, band = parseFloat(getComputedStyle(amb).getPropertyValue("--band")) || 72;
+  const side = parseFloat(getComputedStyle(im).left) || 0, top = parseFloat(getComputedStyle(im).top) || 0;
+  const h0 = (W - 2 * side) / ratio(p);
+  if (H - 2 * band >= h0 && band > top) { im.style.top = `${band}px`; im.style.height = `${H - 2 * band}px`; }
+}
+// manual: a step asked for (a key, a button, a swipe) cross-fades quicker than the show's own.
+function ambShow(i, manual) {
   if (!ambList.length) return;
-  if (i >= ambList.length && ambRest.length) { offerRest(); return; }
   ai = (i + ambList.length) % ambList.length;
-  $("#ambient-more").hidden = true;
   const p = ambList[ai];
+  const incoming = ambImgs[layer ^ 1], outgoing = ambImgs[layer];
+  // Never change the picture on a layer that can still be seen: a quick second step
+  // first takes that layer away, then loads into it.
+  if (incoming.classList.contains("on") || parseFloat(getComputedStyle(incoming).opacity) > 0.01) {
+    incoming.style.transition = "none"; incoming.classList.remove("on"); void incoming.offsetWidth; incoming.style.transition = "";
+  }
   layer ^= 1;
-  const a = ambImgs[layer], b = ambImgs[layer ^ 1];
-  a.onload = () => { a.classList.add("on"); b.classList.remove("on"); };
-  a.src = p.src.l; a.alt = altText(p); b.alt = "";
+  const fade = ambFirst || manual ? DUR[3] : DUR[4];
+  ambFirst = false;
+  const token = ++ambToken;
+  incoming.style.setProperty("--fade", `${fade}ms`); outgoing.style.setProperty("--fade", `${fade}ms`);
+  ambBox(incoming, p);
+  incoming.alt = altText(p); outgoing.alt = "";
+  // Decoded before it fades in, so the fade never stalls on a half-drawn picture.
+  const swap = () => { if (token !== ambToken || amb.hidden) return; incoming.classList.add("on"); outgoing.classList.remove("on"); };
+  incoming.onload = null;
+  incoming.src = p.src.l;
+  (incoming.decode ? incoming.decode() : Promise.resolve()).then(swap, swap);
   const when = isFilm(p) ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
   $("#ambient-meta").textContent = [p.title, when, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
-  const nx = ambList[ai + 1] || ambRest[0] || ambList[0];
-  if (nx) new Image().src = nx.src.l;
+  const nx = ambList[(ai + 1) % ambList.length];
+  if (nx && nx !== p) new Image().src = nx.src.l;
   schedule();
 }
-function offerRest() {
-  clearTimeout(timer);
-  const more = $("#ambient-more");
-  more.textContent = `all ${ambList.length + ambRest.length}`;
-  more.hidden = false;
-  ambAwake();
-  more.focus();
-}
-$("#ambient-more").addEventListener("click", () => {
-  const at = ambList.length;
-  ambList = ambList.concat(ambRest); ambRest = [];
-  ambShow(at);
-  $("#ambient-next").focus();
-});
 function schedule() { clearTimeout(timer); if (!paused) timer = setTimeout(() => ambShow(ai + 1), 7000); }
 // The controls come back on any pointer move or key, and go after 2.5s alone.
 function ambAwake() {
   amb.classList.remove("is-idle");
   clearTimeout(idleT);
-  idleT = setTimeout(() => { if (!amb.hidden && $("#ambient-more").hidden) amb.classList.add("is-idle"); }, 2500);
+  idleT = setTimeout(() => { if (!amb.hidden) amb.classList.add("is-idle"); }, 2500);
 }
 ["pointermove", "pointerdown", "keydown"].forEach((t) => amb.addEventListener(t, ambAwake));
 function ambOpen() {
   if (!list.length) return;
-  ambList = spaceBursts(list); ambRest = [];
+  ambList = spaceBursts(list);
   // The slideshow is a layer: Back (or an edge swipe on a phone) ends it, not the visit.
   pushState({ layer: "play" }, here());
   amb.hidden = false;
   document.body.classList.add("ambient-on");
   paused = reduce.matches;
+  ambFirst = true;
   setPause();
   amb.requestFullscreen?.().catch(() => {});
   ambShow(0);
   ambAwake();
-  $("#ambient-close").focus();
+  // Focus starts on pause: Space, the pause key everywhere, pauses (it never closes the show).
+  $("#ambient-pause").focus();
 }
 // fromHistory: history already moved, so only put the slideshow away.
 function ambClose(fromHistory) {
   if (amb.hidden) return;
   if (!fromHistory && history.state?.layer === "play") { history.back(); return; }
-  clearTimeout(timer); clearTimeout(idleT);
+  clearTimeout(timer); clearTimeout(idleT); ambToken++;
   amb.hidden = true;
   amb.classList.remove("is-idle");
   document.body.classList.remove("ambient-on");
-  $("#ambient-more").hidden = true;
-  ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); });
+  ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); x.style.top = x.style.height = ""; });
   const back = () => $("#play").focus();
   // Leaving full screen steals focus, so give it back once that has happened.
   if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}).finally(back);
   else back();
 }
+// The button keeps its name ("Pause"); whether it is held down says whether the show is paused.
 function setPause() {
   const b = $("#ambient-pause");
   b.setAttribute("aria-pressed", String(paused));
-  b.setAttribute("aria-label", paused ? "Play" : "Pause");
+  b.setAttribute("aria-label", "Pause");
+  b.title = paused ? "play (space)" : "pause (space)";
   b.replaceChildren(icon(paused ? '<path d="M8 5.5v13l10.5-6.5z"/>' : '<path d="M8 5v14M16 5v14"/>'));
 }
+const togglePause = () => { paused = !paused; setPause(); schedule(); };
 $("#play").addEventListener("click", ambOpen);
 $("#ambient-close").addEventListener("click", () => ambClose());
-$("#ambient-next").addEventListener("click", () => ambShow(ai + 1));
-$("#ambient-prev").addEventListener("click", () => ambShow(ai - 1));
-$("#ambient-pause").addEventListener("click", () => { paused = !paused; setPause(); schedule(); });
-swipe(amb, { next: () => ambShow(ai + 1), prev: () => ambShow(ai - 1), close: () => ambClose() });
+$("#ambient-next").addEventListener("click", () => ambShow(ai + 1, true));
+$("#ambient-prev").addEventListener("click", () => ambShow(ai - 1, true));
+$("#ambient-pause").addEventListener("click", togglePause);
+swipe(amb, { next: () => ambShow(ai + 1, true), prev: () => ambShow(ai - 1, true), close: () => ambClose() });
 amb.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); ambClose(); }
-  if (e.key === "ArrowRight") ambShow(ai + 1);
-  if (e.key === "ArrowLeft") ambShow(ai - 1);
-  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); paused = !paused; setPause(); schedule(); }
+  if (e.key === "ArrowRight") ambShow(ai + 1, true);
+  if (e.key === "ArrowLeft") ambShow(ai - 1, true);
+  // Space pauses and plays whatever has focus (it never presses the focused button).
+  if (e.key === " " || e.key === "k") { e.preventDefault(); togglePause(); }
   if (e.key === "Tab") {
     const f = [...amb.querySelectorAll("button:not([hidden])")];
     const i = f.indexOf(document.activeElement);
@@ -2431,6 +2466,8 @@ amb.addEventListener("keydown", (e) => {
     else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
   }
 });
+// A button's own Space (keyup) must not press it after the dialog took the key.
+amb.addEventListener("keyup", (e) => { if (e.key === " ") e.preventDefault(); });
 document.addEventListener("fullscreenchange", () => {
   if (document.fullscreenElement) return;
   if (!amb.hidden) ambClose(); else if (document.activeElement === document.body) $("#play").focus();
@@ -2512,7 +2549,6 @@ function setFilters(open, fromHistory) {
   if (open) drawerFrom = urlFor();
   document.body.classList.toggle("filters-open", open);
   openBtn.setAttribute("aria-expanded", String(open));
-  veil.hidden = !open;
   panel.inert = !open;
   behind().forEach((el) => (el.inert = open));
   if (open) panel.querySelector(":is(summary, input, button):not([hidden]):not(:disabled)")?.focus();
@@ -2525,7 +2561,8 @@ $("#filters-done").addEventListener("click", () => setFilters(false));
 veil.addEventListener("click", () => setFilters(false));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("filters-open")) setFilters(false);
-  const typing = /input|select|textarea/i.test(document.activeElement?.tagName || "");
+  // Typing is typing in a box; a slider (the dial) or a checkbox leaves the shortcuts on.
+  const typing = !!document.activeElement?.matches?.("textarea, select, input:not([type=range]):not([type=checkbox]):not([type=radio])");
   if (typing || viewer.open || !amb.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.body.classList.contains("filters-open")) return;
   if (e.key === "/") { e.preventDefault(); q.focus(); }
@@ -2544,12 +2581,28 @@ function focusView() {
   t.focus({ preventScroll: true });
 }
 
-// Phones: the dial lives in the filters drawer, so the stage keeps its height.
+// Phones: the dial waits in a sheet over the views, behind a lamp in the bar, so the
+// stage keeps its height and the light is one tap away (it is not a filter).
+const dialBtn = $("#dial-open"), dialSheet = $("#dial-sheet");
 function placeDial() {
   const dial = document.querySelector(".kelvin");
-  const target = mqPhone.matches ? $(".drawer-kelvin") : $(".bar-tools");
+  const target = mqPhone.matches ? dialSheet : $(".bar-tools");
   if (dial && dial.parentElement !== target) target.append(dial);
+  if (!mqPhone.matches) setDialSheet(false);
 }
+function setDialSheet(open, focusBack) {
+  if (open === dialSheet.classList.contains("is-open")) return;
+  dialSheet.classList.toggle("is-open", open);
+  dialSheet.inert = !open;
+  dialBtn.setAttribute("aria-expanded", String(open));
+  if (open) dialSheet.querySelector(".kelvin-in, input, button")?.focus({ preventScroll: true });
+  else if (focusBack && dialSheet.contains(document.activeElement)) dialBtn.focus({ preventScroll: true });
+}
+dialSheet.inert = true;
+dialBtn.addEventListener("click", () => setDialSheet(!dialSheet.classList.contains("is-open"), true));
+// Anything else touched puts it away (the dial itself and the lamp don't).
+document.addEventListener("pointerdown", (e) => { if (dialSheet.classList.contains("is-open") && !dialSheet.contains(e.target) && !dialBtn.contains(e.target)) setDialSheet(false); }, true);
+dialSheet.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDialSheet(false, true); } });
 // The rail's order follows the layout (phones lead with light and year).
 const onLayout = () => { placeDial(); if (all.length) renderRail(all.filter(matchesText)); };
 mqPhone.addEventListener?.("change", onLayout);

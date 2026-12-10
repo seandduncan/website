@@ -323,7 +323,7 @@
       // The horizon sits a little below the middle: the hall is tall and the signs
       // hang overhead. Short landscape screens keep it lower still, so the door and
       // its plate fit under the bar.
-      cy = H * (phone ? 0.5 : shortLand() ? 0.6 : 0.49);
+      cy = H * (shortLand() ? 0.6 : phone ? 0.5 : 0.49);
     }
     allocBuffers();
   }
@@ -401,11 +401,16 @@
   function passage(o, u, d, wm, top, depth, inside, fog, holeClip) {
     const at = (a, y, e) => [o[0] + u[0] * a + d[0] * e, y, o[1] + u[1] * a + d[1] * e - zc];
     ctx.save();
+    const voidC = mix(BLACK, C.wallFar, fog);
     if (holeClip && !inside) {
       if (!quad(ctx, [at(0, YF, 0), at(0, top, 0), at(wm, top, 0), at(wm, YF, 0)])) { ctx.restore(); return; }
       ctx.clip();
+      // The dark first, over the whole hole: the faces below are antialiased one
+      // by one, and the hall's light showed through their shared edges as thin
+      // lines (a lit box under the slide, read as a plinth).
+      ctx.fillStyle = rgba(voidC);
+      ctx.fill();
     }
-    const voidC = mix(BLACK, C.wallFar, fog);
     const face = (pts, near, a0, y0) => {
       if (!quad(ctx, pts)) return;
       const p0 = P(...at(a0, y0, 0)), p1 = P(...at(a0, y0, FALL));
@@ -1231,9 +1236,14 @@
   // Beside the lens (overtaking you, or passing you on the way out) people stay
   // solid and enter and leave through the frame's edge; only someone nearly in
   // line with the lens dissolves, with the distance itself (never in one frame,
-  // however fast the camera walks): from 0.8 m before d0 to d0, which is 1.0 m
-  // dead ahead and 0.4 m at the edge of that cone.
-  const nearFade = (cz, lat) => (lat < 0.45 ? clamp01((cz - (0.4 + 0.6 * (1 - lat / 0.45))) / 0.8) : 1);
+  // however fast the camera walks): dead ahead from 1.8 m to 1.0 m, the fade
+  // narrowing toward the edge of that cone, where it meets the plain cut at 0.35 m
+  // (so nobody pops as they drift across it).
+  const nearFade = (cz, lat) => {
+    if (lat >= 0.45) return 1;
+    const u = 1 - lat / 0.45;
+    return clamp01((cz - (0.35 + 0.65 * u)) / Math.max(0.02, 0.8 * u));
+  };
   const presence = (x, z, cz, lat = 1) => presenceOn(x, z, cz) * nearFade(cz, lat);
   // The hole a person is walking through (a side passage's mouth, or the entryway),
   // so they are cut by its edges instead of floating over the wall beside it.
@@ -1514,9 +1524,11 @@
       if (room > 40 && (el._h * target) / el._base > room) target = (el._base * room) / el._h;
       // A phone on its side: the name sign hangs overhead too, its lower edge above
       // the horizon (and the walkers' heads), so it reads smaller.
+      // (Never under 0.8 of its size: the bio stays readable; home.css makes the
+      // sign more compact there so it still clears the heads.)
       if (shortLand() && !el.matches(".sign-project")) {
         const r2 = cyC - barB - 34;
-        if (r2 > 40 && (el._h * target) / el._base > r2) target = (el._base * r2) / el._h;
+        if (r2 > 40 && (el._h * target) / el._base > r2) target = Math.max((el._base * r2) / el._h, Math.min(target, el._base * 0.8));
       }
       // Overhead signs (the projects) hang near the ceiling. Read at the size that
       // lets the sign sit at its real height just under the route bar: its centre
@@ -1551,11 +1563,16 @@
     // door): then the sill stays above it. Where the sill would have to rise so
     // far that the entryway is under 45% of the screen's height, only the slide
     // stays clear of the dial and the dark sill runs on behind it.
-    const plateH = (plate?.offsetHeight || 17) + 7;
+    // On a phone on its side the plate is drawn 1.35x (its type would be ~5px).
+    plateK = shortLand() ? 1.35 : 1;
+    const plateH = (plate?.offsetHeight || 17) * plateK + 7;
     const upRoom = cyC - barB - 8;
     const doorFor = (bot, slideOnly) => {
       let d = (fCss * (DOOR_TOP - YF)) / (Math.max(120, (slideOnly ? vh : bot) - barB - 40) * (phone ? 0.62 : 0.8));
       d = Math.max(d, (fCss * (DOOR_TOP - YF)) / (vh * (phone ? 0.5 : 0.66)));
+      // A phone on its side: the entryway is at least half the screen's height
+      // (the plate and the sill below still have the last word).
+      if (shortLand()) d = Math.min(d, (fCss * (DOOR_TOP - YF)) / (0.5 * vh));
       // The plate over the entryway stays clear of the route bar.
       if (upRoom > 20) d = Math.max(d, (fCss * (DOOR_TOP + LINTEL + (plateH * DOOR_W * 2) / 124)) / upRoom);
       // The sill stays on screen; and above the dial, or only the slide does.
@@ -1734,7 +1751,7 @@
         const sd = (fCss * DOOR_W * 2) / dz / 124;
         const s3 = (fCss * DOOR_W * 2) / Math.max(0.3, DOOR_Z - stops[3]) / 124;
         const [px, py] = loc(0, DOOR_TOP + LINTEL + 0.03, dz);
-        if (plate) put(plate, "_tf", "transform", `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${(sd / sw).toFixed(4)}) translate(-50%, -100%)`);
+        if (plate) put(plate, "_tf", "transform", `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${((sd * plateK) / sw).toFixed(4)}) translate(-50%, -100%)`);
         setPlate(clamp01((sd / s3 - 0.45) / 0.35).toFixed(3));
         // Far down the hall the plate dims toward the wall's tone, as the lightboxes do.
         const far = (Math.round(0.3 * clamp01((dz - 11) / 8) * 33) / 33).toFixed(2);
@@ -1745,6 +1762,7 @@
       put(portal, "_pe", "pointerEvents", mode === "hall" && !doorFlight && !paused ? "auto" : "none");
     }
   }
+  let plateK = 1;
   const setPlate = (v) => { if (portal._pl !== v) { portal._pl = v; portal.style.setProperty("--plate", v); } };
   const doorLive = () => mode === "hall" && !paused && !glide && !doorFlight && Math.abs(t - 3) < 0.001 && performance.now() - arrivedAt > 250;
 
@@ -1761,9 +1779,13 @@
     const base = route.getBoundingClientRect();
     const c = (d) => { const r = d.getBoundingClientRect(); return r.left + r.width / 2 - base.left; };
     const docks = [...route.querySelectorAll(".dot[data-dock]")].sort((a, b) => a.dataset.dock - b.dataset.dock);
-    return docks.length === 4 ? docks.map(c) : null;
+    if (docks.length !== 4) return null;
+    const xs = docks.map(c);
+    // The labels it passes: it fades out across each one (never drawn over a word).
+    xs.labels = routeStops.map((a) => { const r = a.lastElementChild.getBoundingClientRect(); return [r.left - base.left, r.right - base.left]; });
+    return xs;
   }
-  let docks = null, trainX = "";
+  let docks = null, trainX = "", trainO = "";
   function apply() {
     if (!fin(t)) t = 0;
     if (!flight && !doorFlight) {
@@ -1792,6 +1814,10 @@
         const x = docks[k] + (docks[k + 1] - docks[k]) * f2;
         const tx = `translateX(${x.toFixed(1)}px)`;
         if (fin(x) && tx !== trainX) { trainX = tx; train.style.transform = tx; }
+        let d = Infinity;
+        for (const [l, r] of docks.labels || []) d = Math.min(d, x < l ? l - x : x > r ? x - r : -Math.min(x - l, r - x));
+        const op = fin(d) ? clamp01((d - 3) / 6).toFixed(2) : "1";
+        if (op !== trainO) { trainO = op; train.style.opacity = op; }
       }
     }
     dirty = true;
@@ -2313,6 +2339,8 @@
         }
         dirty = true; kick();
       },
+      // The camera and the mode (motion checks).
+      pose: () => ({ t, zc, camX, yaw, mode, door: !!doorFlight, veil: veilA, glide: !!glide }),
       // A staged person's core on screen (CSS px): [x0, y0, x1, y1], and their depth.
       rect(i) {
         const pp = crowd[i]; if (!pp) return null;
@@ -2486,21 +2514,42 @@
     // The lightboxes dim toward the far wall's tone with distance (never see-through).
     signsEl?.style.setProperty("--wall-rgb", (C.wallFar || [150, 160, 156]).join(" "));
   }
-  // A dot-matrix globe that turns (a full turn in 24 s). Land is a coarse map drawn
-  // from rough continent outlines (it's a sign, not an atlas); dots dim toward the limb.
+  // A dot-matrix globe that turns (a full turn in 24 s). Land is a bitmap of
+  // 8-degree cells (land where at least 30% of the cell is, from Natural Earth's
+  // public-domain 1:50m countries): north at the top, 80N..88N first, columns
+  // from 180W. Coarse on purpose (it's a sign, not an atlas), but the continents
+  // read; dots dim toward the limb.
   const LAND = [
-    [-165, 55, -60, 72], [-130, 30, -60, 55], [-118, 15, -85, 30], [-90, 8, -77, 15], [-80, -55, -35, 10], [-75, -20, -40, 5],
-    [-55, 60, -20, 82], [-10, 36, 40, 70], [-17, -35, 50, 36], [40, -26, 50, -12], [40, 10, 145, 75], [68, 8, 90, 30],
-    [95, -8, 120, 20], [100, 20, 125, 40], [130, 30, 145, 45], [113, -38, 153, -12], [-180, -90, 180, -65], [165, -47, 178, -35],
+    "............##..####.........................",
+    ".......######.######....#........####........",
+    "#.#############.####....#####################",
+    "..#########..##.#......#####################.",
+    "......##########.....###################..#..",
+    ".......########.......##################.....",
+    ".......######........###.###############.....",
+    "........###.#........#################.......",
+    ".........###........##########.######........",
+    "...........#.##.....#########...#..#.........",
+    "............####.....########......###.......",
+    "............######......####.......###.##....",
+    ".............#####......####..........###....",
+    ".............#####......###.#........####....",
+    ".............####.......###..........#####...",
+    ".............###.....................#..#....",
+    ".............##..............................",
+    ".............#...............................",
+    ".............................................",
+    "..............#............####.##########...",
+    "...############...#########################..",
   ];
-  const isLand = (lon, lat) => LAND.some(([a, b, c, d]) => lon >= a && lon <= c && lat >= b && lat <= d);
+  const isLand = (lon, lat) => LAND[Math.round((80 - lat) / 8)]?.[Math.round((lon + 180) / 8)] === "#";
   const globeC = document.querySelector("canvas.art-globe"), G = globeC?.getContext("2d");
   const barsC = document.querySelector("canvas.art-bars"), B = barsC?.getContext("2d");
   const camC = document.querySelector("canvas.art-cam"), K = camC?.getContext("2d");
   const flashEl = document.querySelector(".portal-flash");
   const dots = [];
   for (let lat = -80; lat <= 80; lat += 8) for (let lon = -180; lon < 180; lon += 8) {
-    dots.push({ lat: (lat * Math.PI) / 180, lon: (lon * Math.PI) / 180, land: isLand(lon + 4, lat + 4) });
+    dots.push({ lat: (lat * Math.PI) / 180, lon: (lon * Math.PI) / 180, land: isLand(lon, lat) });
   }
   const SPIN = 0.26, SHADES = 5;
   let spin = 2.2, globeLast = 0;
@@ -2532,7 +2581,7 @@
   // beat comes in (one segment every 40 ms), fall back slower, and leave a peak
   // cap that holds, then drops. Stepped at 25 Hz.
   const EQ_N = 9, EQ_S = 12, EQ_STEP = 40, EQ_BEAT = 480;
-  const eq = { lv: new Array(EQ_N).fill(0), tg: new Array(EQ_N).fill(0), pk: new Array(EQ_N).fill(0), hold: new Array(EQ_N).fill(0), at: 0, t0: 0, beat: 0, beatAt: 0, n: 0, seen: 0 };
+  const eq = { lv: new Array(EQ_N).fill(0), tg: new Array(EQ_N).fill(0), pk: new Array(EQ_N).fill(0), hold: new Array(EQ_N).fill(0), at: 0, t0: 0, beat: 0, beatAt: 0, n: 0, seen: 0, big: false };
   const STILL_EQ = [8, 10, 9, 7, 8, 6, 5, 6, 4];
   function eqTargets(strong) {
     const t = eq.beat;
@@ -2607,23 +2656,34 @@
     K.fillStyle = rgba(screenInk); K.beginPath(); K.arc(12, 13.5, 5.4, 0, Math.PI * 2); K.fill();
     K.fillStyle = rgba(ink, 1); K.beginPath(); K.arc(12, 13.5, 4.6, 0, Math.PI * 2); K.fill();
     K.fillStyle = rgba(screenInk); K.beginPath(); K.arc(12, 13.5, 2.6, 0, Math.PI * 2); K.fill();
-    // The flash window: dark glass, lit by the flash.
-    K.fillStyle = rgba(screenInk); K.fillRect(16.5, 8.5, 4, 2.5);
-    if (lvl > 0) { K.fillStyle = rgba(mix(ink, [255, 255, 255], 0.6), lvl); K.fillRect(16.5, 8.5, 4, 2.5); }
+    // The flash window (6 x 3.4 of 24 units, so it reads at a glance): dark glass, lit by the flash.
+    K.fillStyle = rgba(screenInk); K.fillRect(15.8, 7.8, 5.8, 3.4);
+    if (lvl > 0) { K.fillStyle = rgba(mix(ink, [255, 255, 255], 0.6), lvl); K.fillRect(15.8, 7.8, 5.8, 3.4); }
   }
+  // Pre-flash 50 ms, 110 ms dark, the flash 140 ms, and a glow dying over 420 ms.
+  // Each phase is drawn for at least one frame (a slow frame never skips the
+  // flash): a phase that would be jumped over is entered late instead.
+  const CAM_PH = [0, 50, 160, 300, 580];
   function stepCam(now) {
     if (!cam.next) cam.next = now + 900 + rand() * 900;
     let lvl = 0, glow = 0;
     if (now >= cam.next) {
-      if (cam.t0 < 0) cam.t0 = now;
-      const e = now - cam.t0;
-      // Pre-flash 50 ms, 110 ms dark, the flash 140 ms, and a glow dying over 420 ms.
-      lvl = e < 50 ? 0.6 : e < 160 ? 0 : e < 300 ? 1 : 0;
+      if (cam.t0 < 0) { cam.t0 = now; cam.ph = 0; }
+      let e = now - cam.t0, ph = 0;
+      while (ph < 4 && e >= CAM_PH[ph + 1]) ph++;
+      if (ph > cam.ph + 1) { ph = cam.ph + 1; cam.t0 = now - CAM_PH[ph]; e = CAM_PH[ph]; }
+      cam.ph = ph;
+      lvl = ph === 0 ? 0.6 : ph === 2 ? 1 : 0;
       glow = e >= 160 && e < 580 ? Math.ceil(9 * (1 - (e - 160) / 420)) / 10 : 0;
-      if (e >= 580) { cam.t0 = -1; cam.next = now + 3600 + rand() * 1200; }
+      if (ph >= 4) { cam.t0 = -1; cam.next = now + 3600 + rand() * 1200; }
     }
     if (lvl !== cam.lvl) { cam.lvl = lvl; drawCam(lvl); }
-    if (glow !== cam.glow) { cam.glow = glow; flashEl?.style.setProperty("opacity", String(glow)); }
+    if (glow !== cam.glow) {
+      cam.glow = glow;
+      flashEl?.style.setProperty("opacity", String(glow));
+      // The flash lights the whole camera cell too, and it dies with the glow.
+      flashEl?.parentElement?.style.setProperty("--cam-lit", (0.35 * Math.min(1, glow / 0.9)).toFixed(3));
+    }
   }
   // Whether a sign is in view, lit and (nearly) on screen.
   const inView = (el) => {
@@ -2637,9 +2697,15 @@
       globeLast = now;
       drawGlobe();
     } else if (!inView(signs[1])) globeLast = 0;
-    if (inView(signs[2])) stepEq(now);
+    if (inView(signs[2])) {
+      // The meter fills from empty as you come up to it: it restarts when the sign
+      // first grows past 0.55 of its reading size (seen from afar it just plays).
+      const rs = signs[2]._s / (signs[2]._sRead || 1);
+      if (rs >= 0.55 && !eq.big) { eq.big = true; eq.seen = 0; } else if (rs < 0.45) eq.big = false;
+      stepEq(now);
+    }
     if (portal && Number(portal._pl) > 0.2 && portal._op !== "0") stepCam(now);
-    else if (cam.glow > 0) { cam.glow = 0; flashEl?.style.setProperty("opacity", "0"); }
+    else if (cam.glow > 0) { cam.glow = 0; flashEl?.style.setProperty("opacity", "0"); flashEl?.parentElement?.style.setProperty("--cam-lit", "0"); }
   }
   function drawArt() {
     readInk();

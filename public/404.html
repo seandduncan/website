@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script src="/assets/machine.js?v=205056f029"></script>
-  <link rel="stylesheet" href="/assets/machine.css?v=b4309d968d">
+  <script src="/assets/machine.js?v=1e68f2d135"></script>
+  <link rel="stylesheet" href="/assets/machine.css?v=4021ca9967">
   <style>
     body {
       display: grid;
@@ -42,6 +42,28 @@
       font-weight: 600;
       line-height: 1;
     }
+    /* It hangs like the hall's signs: two thin rods up to a ceiling channel. */
+    .departures { position: relative; }
+    .departures::before,
+    .departures::after { content: ""; position: absolute; pointer-events: none; }
+    .departures::before {
+      left: 16%;
+      right: 16%;
+      bottom: calc(100% + 7px);
+      height: min(14vh, 120px);
+      border-left: 1px solid rgb(var(--steel-hi-rgb));
+      border-right: 1px solid rgb(var(--steel-hi-rgb));
+    }
+    .departures::after {
+      left: calc(16% - 14px);
+      right: calc(16% - 14px);
+      bottom: calc(100% + 7px + min(14vh, 120px));
+      height: 4px;
+      background: rgb(var(--steel2-rgb));
+      box-shadow: 0 1px 0 rgb(var(--steel-hi-rgb) / 0.6);
+    }
+    /* Lowercase sits a little high in the flap's line box: down 2px to the centre. */
+    .departures .flap { padding-top: 0.12em; }
     .words { display: flex; flex-wrap: wrap; gap: 2px; }
     .platform { display: flex; align-self: stretch; align-items: center; padding-left: 0.6em; border-left: 1px solid rgb(var(--steel-rgb)); }
     .platform .flap { color: var(--light); }
@@ -62,15 +84,16 @@
     </nav>
   </header>
   <main>
-    <h1 class="board-housing departures" aria-label="Wrong platform">
-      <span class="words" aria-hidden="true"><span class="flaps" data-text="WRONG"></span><span class="flap is-blank"></span><span class="flaps" data-text="PLATFORM"></span></span>
+    <h1 class="board-housing departures" aria-label="wrong platform">
+      <span class="words" aria-hidden="true"><span class="flaps" data-text="wrong"></span><span class="flap is-blank"></span><span class="flaps" data-text="platform"></span></span>
       <span class="platform" aria-hidden="true"><span class="flaps" data-text="04"></span></span>
     </h1>
   </main>
   <script>
     // Build the flaps, then let them clatter into place once (not under reduced motion).
     (() => {
-      const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      // Lowercase, like every other word on the site.
+      const CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const step = (window.machine && machine.DUR[1] / 2) || 60;
       let i = 0;

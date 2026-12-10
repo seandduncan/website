@@ -20,7 +20,10 @@
 // Leaving (the exit sign, Escape, browser Back, or {sd:"exit"} from the app):
 // the app turns away about the edge of its opening and falls back into the
 // black, then the corridor turns from the opening back to the hallway and
-// settles at the sign (corridor.leave).
+// settles at the sign (corridor.leave). Back while still flying in: if the
+// corridor offers turnBack(id, {instant}) (a promise that turns the flight round
+// from where it is and settles at the sign, or null when no entering flight is
+// in the air), the flight reverses there; otherwise it finishes, then turns back.
 //
 // History: an open app is always one entry ahead of a hallway entry (a direct
 // load of /krisha-mapper makes the hallway entry first), so Back from an app
@@ -48,7 +51,7 @@ const GRACE_MS = 1500;   // after load, how long an app that must say ready has 
 const RECEDE = 600;      // the app turning away into the black
 const REVEAL = 680;      // the app coming forward out of the black
 const EASE_REVEAL = "cubic-bezier(0.45, 0, 0.2, 1)"; // a toe, then a long settle
-const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 700; // on black before the reveal (see settle())
+const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 250, HOLD_HARD = 1200; // on black before the reveal (see settle())
 const corridor = () => (window.corridor && typeof window.corridor.enter === "function" ? window.corridor : null);
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -280,13 +283,14 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   // on a phone); made at the black, the app only starts ~0.25 s later. If the
   // corridor never says it's veiling, the frame is made at the black.
   if (instant || !c) frameFor(o);
-  else o.unveil = atVeil(id, () => { if (o === cur && state === "entering") frameFor(o); });
+  else o.unveil = atVeil(id, () => { if (o === cur && state === "entering") { railIn(view); frameFor(o); } });
   try {
     if (c) await c.enter(id, { instant });
     else if (!instant) await fade(view, true);
   } catch (e) { /* the corridor failed to move: carry on from black */ }
   o.unveil?.();
   if (my !== gen) return; // closed while flying in
+  railIn(view, false); // no veil came: on at once, not faded over the hold
   view.classList.add("is-dark");
   c?.pause?.();
   // The corridor writes its stop into the hash on arrival; the app route has none.
@@ -297,12 +301,32 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   o.darkAt = performance.now();
   frameFor(o);
   // The reveal's 3D context, set up now on the black (see portal.css is-poised).
-  if (!reduce.matches && !o.calm && !window.__noPoise) view.classList.add("is-poised");
+  if (!reduce.matches && !o.calm) view.classList.add("is-poised");
   // The scan line shows from the black (faint, fading in), through the hold
   // before the reveal too: there is always a sign of life.
-  if (!o.failed && !window.__noWait) view.classList.add("is-waiting");
+  if (!o.failed) view.classList.add("is-waiting");
   o.timers.push(setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS));
   check(o);
+}
+
+// The rail comes up as the flight goes dark (from the veil, over d2), so it is
+// still by the black: nothing in the view may change while the waiting app is
+// held on the black (see portal.css), or its tiles are lost and the reveal
+// starts on a stall. Written frame by frame; once only.
+function railIn(view, fade = true) {
+  if (view.classList.contains("is-railed")) return;
+  view.classList.add("is-railed");
+  if (!fade || reduce.matches || view.classList.contains("is-dark")) return;
+  const rail = view.querySelector(".app-rail");
+  const t0 = performance.now();
+  const f = (t) => {
+    const k = Math.min(1, Math.max(0, (t - t0) / DUR[2]));
+    rail.style.setProperty("--rail-o", k.toFixed(3));
+    if (k < 1 && view.isConnected) requestAnimationFrame(f);
+    else rail.style.removeProperty("--rail-o");
+  };
+  rail.style.setProperty("--rail-o", "0");
+  requestAnimationFrame(f);
 }
 
 // The corridor says when an entering flight starts to go dark (corridor:veil,
@@ -411,8 +435,9 @@ addEventListener("online", () => { const o = cur; if (o && o.failed && !o.frame)
 // HOLD_MIN after the app is ready, at least FLOOR_MS after the black, then the
 // page must be quiet: two calm frames in a row and (where the browser can say)
 // an idle moment, so the reveal never starts on a stalled frame (the app's own
-// start-up shares this page's main thread). On a slow phone that can take a
-// while; never more than HOLD_MAX past the minimum, and the black holds meanwhile.
+// start-up shares this page's main thread). Past HOLD_MAX it settles for any
+// frame that isn't itself a stall (never the frame just after one); past
+// HOLD_HARD it goes regardless. The black holds meanwhile.
 function settle(o) {
   const min = Math.max(HOLD_MIN, o.darkAt + FLOOR_MS - performance.now());
   return new Promise((done) => {
@@ -427,11 +452,12 @@ function settle(o) {
     };
     if (ric) askIdle();
     const f = (t) => {
-      if (last) calm = t - last < 24 ? calm + 1 : 0;
+      const dt = last ? t - last : 99;
+      if (last) calm = dt < 24 ? calm + 1 : 0;
       if (last && !calm && ric) { idle = false; askIdle(); }
       last = t;
       const held = t - t0;
-      if ((calm >= 2 && idle && held >= min) || held >= min + HOLD_MAX) done();
+      if ((calm >= 2 && idle && held >= min) || (held >= min + HOLD_MAX && dt < 34) || held >= min + HOLD_HARD) done();
       else requestAnimationFrame(f);
     };
     requestAnimationFrame(f);

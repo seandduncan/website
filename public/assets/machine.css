@@ -160,7 +160,7 @@ body::after {
    vanishes on a near-black ground, so the grain is laid over plainly and
    reads at about 2 levels, as it does on the hall. On the archive it stays
    behind the photographs (archive.css places it). */
-@media (pointer: fine) { body:not(.home)::after { mix-blend-mode: normal; opacity: 0.07; } }
+@media (pointer: fine) { body:not(.home)::after { mix-blend-mode: normal; opacity: 0.09; } }
 @keyframes grain {
   0% { transform: translate(0, 0); }
   25% { transform: translate(-23px, 17px); }
@@ -239,7 +239,8 @@ button, input, select { font: inherit; color: inherit; }
   flex: none;
   transition: background-color var(--dur-1), box-shadow var(--dur-1), border-color var(--dur-1);
 }
-.route-stop:hover { color: var(--ink); }
+/* Hover only where there is one: touch never leaves a stop lit. */
+@media (hover: hover) { .route-stop:hover { color: var(--ink); } }
 /* No grey tap box on touch; a press lights the stop's dot (a palette swap). */
 .route-stop { -webkit-tap-highlight-color: transparent; }
 .route-stop:active .dot { background: var(--light); border-color: var(--light); }
@@ -252,6 +253,8 @@ button, input, select { font: inherit; color: inherit; }
 .route-stop:last-child { padding-right: 0; }
 /* Floating: the route as a frosted pill over a scene (home, 404). */
 .route.is-floating {
+  /* As tall as the dial beside it (one header line on home and the 404). */
+  min-height: var(--h-3);
   padding: 2px 12px;
   border-radius: var(--r-1);
   background: rgb(var(--bg-rgb) / 0.72);
@@ -260,17 +263,21 @@ button, input, select { font: inherit; color: inherit; }
   backdrop-filter: blur(12px);
 }
 @media (pointer: coarse) {
-  .route.is-floating .route-stop { padding-top: 11px; padding-bottom: 11px; }
+  /* The stops are the 44px targets; the pill adds only its edge. */
+  .route.is-floating { padding-top: 0; padding-bottom: 0; }
+  .route.is-floating .route-stop { min-height: var(--h-3); padding-top: 0; padding-bottom: 0; }
 }
 /* Very narrow phones (<=360px): no connector lines, tighter stops, so the
    whole floating line fits a 320px screen. */
 @media (max-width: 360px) {
-  .route.is-floating { padding: 2px 8px; }
+  .route.is-floating { padding-left: 8px; padding-right: 8px; }
   .route.is-floating .route-stop { gap: 5px; padding-right: 4px; }
   .route.is-floating .route-stop + .route-stop { padding-left: 8px; }
   .route.is-floating .route-stop + .route-stop::before { display: none; }
   .route.is-floating .route-stop:last-child { padding-right: 0; }
 }
+/* 320px: one size down, so "photographs" never runs past the pill's edge. */
+@media (max-width: 359px) { .route.is-floating { font-size: 12px; } }
 /* Phones: the whole line fits a 360px screen with no sideways scroll. */
 @media (max-width: 640px) {
   .route-stop { padding-right: 8px; }
@@ -692,10 +699,10 @@ button, input, select { font: inherit; color: inherit; }
    Highlight ring; on is a Highlight face; the dial keeps its track, thumb,
    level and lit preset. */
 @media (forced-colors: active) {
-  :focus-visible,
-  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible,
-  .route-stop:focus-visible,
-  .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) { outline: 2px solid Highlight; outline-offset: 2px; }
+  /* Important: page rules that light a control instead of ringing it (outline:
+     none) lose their light here, so the ring must win everywhere. */
+  :focus-visible:not(.kelvin-in),
+  .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) { outline: 2px solid Highlight !important; outline-offset: 2px !important; }
   .route-stop:focus-visible > span:last-child { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .btn[aria-pressed="true"], .btn[aria-expanded="true"], .btn.is-on,
   .icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"], .icon-btn.is-on {
