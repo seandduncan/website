@@ -154,8 +154,9 @@
    the name sign already hangs where the corridor will put it at the entrance,
    centred, 18px under the header. Only the transform differs, never the box the
    corridor measures. */
-.js body:not(.is-placed) .sign-name { visibility: visible; transform: translate(calc(50vw - 50%), 78px); }
-@media (max-width: 383px) { .js body:not(.is-placed) .sign-name { transform: translate(calc(50vw - 50%), 78px) scale(0.82); transform-origin: 50% 0; } }
+.js body:not(.is-placed) .sign-name { --top0: 72px; visibility: visible; transform: translate(calc(50vw - 50%), var(--top0)); }
+@media (pointer: coarse) { .js body:not(.is-placed) .sign-name { --top0: 74px; } }
+@media (max-width: 383px) { .js body:not(.is-placed) .sign-name { transform: translate(calc(50vw - 50%), var(--top0)) scale(0.82); transform-origin: 50% 0; } }
 .from-photos body:not(.is-placed) .sign-name { visibility: hidden; }
 /* A far sign takes a tap too (it walks you there): its target is padded to 44
    CSS px each way, in its own units (the corridor sets --hpx/--hpy). */
