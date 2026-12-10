@@ -6,6 +6,8 @@
 .js:has(.home), .js .home { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pinch-zoom; }
 
 .scene { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
+/* The hall takes no input itself (walking listens on the window): nothing in it can catch a tap meant for a sign. */
+.scene, .scene * { pointer-events: none; }
 .scene canvas {
   position: absolute;
   inset: 0;
@@ -20,25 +22,29 @@
   inset: 0;
   background: linear-gradient(to bottom, rgb(var(--bg-rgb) / 0.55), rgb(var(--bg-rgb) / 0) 96px);
 }
-/* Through the door: the camera pushes into the slide, which stays lit (only the
-   other signs and the bar fade), then one short blowout resolves to the
-   archive's dark. */
+/* The dark at the end of every flight: into a side passage (the project opens
+   out of it) and up to the slide (the archive opens out of it). Black, not a
+   tinted near-black: it is the inside of the openings. The corridor drives its
+   opacity frame by frame. */
 .blowout {
   position: fixed;
   inset: 0;
   z-index: 300;
-  background: var(--bg);
+  background: #000;
   opacity: 0;
   pointer-events: none;
 }
-.is-through .blowout { animation: blowout var(--dur-2) var(--ease-in) forwards; }
-@keyframes blowout {
-  0% { opacity: 0; background: rgb(255 255 255); }
-  40% { opacity: 0.85; background: rgb(255 255 255); }
-  100% { opacity: 1; background: var(--bg); }
-}
+/* Back from the photographs: the page opens on black (the corridor lifts it and
+   backs out of the entryway), with no fade-in of its own. */
+.from-photos .blowout { opacity: 1; }
+.from-photos .scene canvas { transition: none; }
+.from-photos .portal-plate { transition: opacity var(--dur-3); }
+/* Into the photographs: the other signs and the bar fade, the slide stays lit. */
 .is-entering .sign, .is-entering .home-top, .is-entering .portal-plate { opacity: 0 !important; transition: opacity var(--dur-2); }
 .is-entering .portal-window { box-shadow: none; }
+/* Into a project: the route and the dial step aside while the camera turns. */
+.home-top { transition: opacity var(--dur-3) var(--ease); }
+.is-flying .home-top { opacity: 0; pointer-events: none; transition-duration: var(--dur-2); }
 
 .home-top {
   position: fixed;
@@ -97,13 +103,17 @@
     bottom: max(14px, env(safe-area-inset-bottom));
     transform: translateX(-50%);
   }
-  .home-top .kelvin input { height: 44px; margin: -15px 0; }
   .home-top .kelvin { bottom: calc(env(safe-area-inset-bottom) + 12px); }
 }
 
 /* ---------- lightbox signs ---------- */
 .js .signs { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
-.js .sign { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 50% 50%; pointer-events: auto; }
+/* The corridor maps each sign's box onto its place in the hall (a projective
+   transform from the top-left corner): overhead signs are seen from below. */
+.js .sign { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 0 0; pointer-events: auto; will-change: transform; backface-visibility: hidden; }
+/* No grey or tinted tap box on touch; pressing a sign lights its tab (a palette swap). */
+.sign, .portal, .sign-links a { -webkit-tap-highlight-color: transparent; }
+a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
 .js .portal { visibility: hidden; }
 .sign {
   display: flex;
@@ -129,6 +139,10 @@
   mask: linear-gradient(to top, #000, transparent 80%);
   pointer-events: none;
 }
+/* With script the corridor draws the hangers and cables in the hall itself (up to
+   the real ceiling at any distance), and each overhead sign's underside. */
+.js .sign::before { display: none; }
+.js .sign-project { box-shadow: 0 0 70px rgb(var(--light-rgb) / 0.22); }
 .sign::after {
   content: "";
   position: absolute;
@@ -243,6 +257,7 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
 /* Phone and tablet portrait: lay signs out at their real size so type never shrinks. */
 @media (max-width: 900px) {
   .sign { width: 352px; padding: 7px; box-shadow: 0 6px 0 rgb(var(--steel3-rgb)), 0 0 40px rgb(var(--light-rgb) / 0.2); }
+  .js .sign-project { box-shadow: 0 0 40px rgb(var(--light-rgb) / 0.2); }
   .sign-tab { width: 30px; margin-right: 7px; font-size: 12px; }
   .sign-name .sign-face { padding: 20px 16px 14px; }
   .sign-name h1 { font-size: 46px; }
@@ -254,18 +269,34 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   .sign-go { width: 20px; height: 20px; }
 }
 
-/* ---------- the door ---------- */
-.js .portal { position: absolute; left: 0; top: 0; transform-origin: 50% 0; pointer-events: auto; }
+/* ---------- the photographs: a slide hung inside the black entryway ---------- */
+/* The portal is the slide's plane, set back inside the entryway; the corridor
+   places the plate on the entryway's lintel and stretches the hit area (::before)
+   over the whole black opening, in the portal's own units. */
+.js .portal { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; will-change: transform; }
 .portal { display: block; width: 124px; height: 190px; text-decoration: none; color: var(--sign-ink); }
+.js .portal::before {
+  content: "";
+  position: absolute;
+  left: var(--hx, 0px);
+  top: var(--hy, 0px);
+  width: var(--hw, 124px);
+  height: var(--hh, 190px);
+}
 .portal-window {
   position: absolute;
   inset: 0;
   overflow: hidden;
   /* Dark glass until a slide is in: the projector's beat is black, never a flat colour. */
   background: rgb(var(--void-rgb));
-  /* The projector's light spills out of the doorway, in the slide's colour. */
-  box-shadow: 0 0 22px 4px rgb(var(--door-rgb, var(--light-rgb)) / 0.5), 0 0 60px 10px rgb(var(--door-rgb, var(--light-rgb)) / 0.18);
+  /* The slide is the only light in the entryway: a tight halo in its own colour. */
+  box-shadow: 0 0 12px 2px rgb(var(--door-rgb, var(--light-rgb)) / 0.3), 0 0 36px 5px rgb(var(--door-rgb, var(--light-rgb)) / 0.1);
 }
+/* Seen through the dark it is a little dimmer: a neutral veil (never a tint), which
+   lifts as you walk up to it. */
+.portal-window::after { content: ""; position: absolute; inset: 0; background: #000; opacity: 0.16; pointer-events: none; transition: opacity var(--dur-3) var(--ease); }
+.is-entering .portal-window::after { opacity: 0; }
+.portal-window img.hi { animation: none; }
 .portal-window img {
   position: absolute;
   inset: 0;
@@ -281,13 +312,13 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
 @keyframes settle { from { transform: translateY(2px); } to { transform: none; } }
 .portal-plate {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 7px);
+  left: 0;
+  top: 0;
   display: flex;
   align-items: stretch;
   gap: 0;
   padding: 2px;
-  transform: translateX(-50%);
+  transform-origin: 0 0;
   white-space: nowrap;
   background: linear-gradient(rgb(var(--steel-rgb)), rgb(var(--steel2-rgb)));
   box-shadow: 0 2px 0 rgb(var(--steel3-rgb));
@@ -316,4 +347,4 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
 .no-js .signs { display: grid; gap: 40px; padding: 120px var(--gutter); justify-items: center; }
 .no-js .sign { position: relative; max-width: 100%; }
 .no-js .portal { position: relative; width: 300px; height: 200px; margin-top: 30px; }
-.no-js .portal-plate { opacity: 1; font-size: 14px; }
+.no-js .portal-plate { opacity: 1; font-size: 14px; left: 50%; top: auto; bottom: calc(100% + 7px); transform: translateX(-50%); }

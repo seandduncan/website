@@ -1,0 +1,187 @@
+/* Portal: a project opens inside the corridor, through the black opening by its sign.
+   The app is its own subdomain in a frame; this page only owns the black around it:
+   a slim rail above it with the exit sign (outside the app's own UI), the wait and
+   the fail states. portal.js runs the motion (enter, reveal, zoom out into black). */
+
+.app-view {
+  --hall-black: #000;
+  position: fixed;
+  inset: 0;
+  z-index: 1050; /* above the film grain: the apps are shown as they are */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  /* The rail takes the top inset; the app keeps clear of the others. */
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: transparent;
+  pointer-events: none;
+  color: var(--ink);
+  font-family: var(--sans);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Black once the corridor has flown into the opening (its last frame is black too). */
+.app-view.is-dark { background: var(--hall-black); pointer-events: auto; }
+/* 3D only while the app comes forward or turns away: the live app sits flat,
+   untransformed, outside any 3D rendering context (touch and hit-testing in
+   WebKit iframes). */
+.app-view.is-moving { perspective: 1400px; }
+.is-moving .app-stage { backface-visibility: hidden; }
+
+/* While an app is open, nothing behind it is drawn: the corridor's canvas,
+   signs, header and the film grain give their layers back (iOS memory). The
+   view is black over all of it; they come back, still under the black, just
+   before the corridor turns back to the hallway. */
+body.app-open > :not(.app-view) { visibility: hidden !important; }
+body.app-open::after { display: none; }
+
+/* ---------- rail ---------- */
+.app-rail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  height: calc(40px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 8px 0 4px;
+  opacity: 0;
+  visibility: hidden;
+}
+.is-dark .app-rail { opacity: 1; visibility: visible; }
+.is-leaving .app-rail { opacity: 0; transition: opacity var(--dur-2) linear; }
+@media (pointer: coarse) {
+  .app-rail { height: calc(44px + env(safe-area-inset-top)); }
+}
+
+/* The exit: a small lit station sign, the same face as the corridor's signs. */
+.app-exit {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  max-height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--sign-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.app-exit-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 11px 0 8px;
+  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
+  box-shadow: inset 0 0 12px rgb(0 0 0 / 0.14), 0 0 22px rgb(var(--light-rgb) / 0.26);
+  font-size: 13px;
+  font-weight: 600;
+  font-variation-settings: var(--wide);
+  letter-spacing: 0.01em;
+  line-height: 1;
+  transition: background-color var(--dur-1), color var(--dur-1);
+}
+.app-exit svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
+.app-exit:hover .app-exit-plate { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
+.app-exit:hover svg { transform: translateX(-2px); }
+.app-exit:active .app-exit-plate { background: color-mix(in srgb, white 45%, var(--light)); }
+/* Keyboard focus is a palette swap, square. */
+.app-exit:focus-visible { outline: none; }
+.app-exit:focus-visible .app-exit-plate { background: var(--sign-ink); color: var(--light); box-shadow: inset 0 0 0 1px var(--light); }
+
+/* The app's name, quiet, and a way out to its own address. */
+.app-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  max-height: 44px;
+  padding: 0 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+  font-variation-settings: var(--narrow);
+  letter-spacing: 0.03em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--dur-1);
+}
+.app-name span { overflow: hidden; text-overflow: ellipsis; }
+.app-name svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; opacity: 0.8; transition: transform var(--dur-2) var(--ease); }
+.app-name:hover { color: var(--ink); }
+.app-name:hover svg { transform: translate(2px, -2px); }
+.app-name:focus-visible { outline: none; }
+.app-name:focus-visible span, .app-name:focus-visible svg { color: var(--sign-ink); }
+.app-name:focus-visible { background: linear-gradient(transparent 8px, var(--light) 8px, var(--light) calc(100% - 8px), transparent calc(100% - 8px)); }
+
+/* ---------- the app ---------- */
+.app-stage {
+  grid-row: 2;
+  grid-column: 1;
+  position: relative;
+  min-height: 0;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  pointer-events: none; /* made unseen during the flight: not touchable until shown */
+}
+.is-live .app-stage { opacity: 1; }
+.is-live:not(.is-leaving) .app-stage { pointer-events: auto; }
+.app-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+/* Waiting: a short scan line in the dark, only if the app is slow. */
+.app-wait {
+  grid-row: 2;
+  grid-column: 1;
+  place-self: center;
+  width: 72px;
+  height: 1px;
+  overflow: hidden;
+  background: rgb(var(--light-rgb) / 0.16);
+  opacity: 0;
+  transition: opacity var(--dur-2) linear;
+  pointer-events: none;
+}
+.is-waiting .app-wait { opacity: 1; }
+.is-live .app-wait, .is-failed .app-wait { opacity: 0; transition: none; }
+.app-wait::after {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 100%;
+  background: var(--light);
+  box-shadow: 0 0 8px var(--light);
+  animation: app-scan 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes app-scan { from { transform: translateX(-24px); } to { transform: translateX(72px); } }
+
+/* Didn't load: say so, and offer the app at its own address. */
+.app-fail {
+  grid-row: 2;
+  grid-column: 1;
+  place-self: center;
+  display: none;
+  justify-items: center;
+  gap: 18px;
+  max-width: 100%;
+  padding: 0 24px 8vh;
+  text-align: center;
+}
+.is-failed .app-fail { display: grid; }
+.app-fail p { margin: 0; color: var(--ink2); font-size: var(--t-s); }
+.app-fail .btn { max-width: 100%; }
+.app-fail .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-wait::after { animation: none; transform: translateX(24px); }
+}

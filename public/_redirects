@@ -1,0 +1,6 @@
+# The projects are routes of the home page: the corridor opens with that app inside.
+# 200 = served in place (a rewrite, not a redirect), straight from static assets: no Worker runs.
+/krisha-mapper / 200
+/krisha-mapper/ / 200
+/spotify-explorer / 200
+/spotify-explorer/ / 200

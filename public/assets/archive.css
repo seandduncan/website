@@ -5,33 +5,69 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto minmax(0, 1fr);
-  grid-template-areas: "bar" "deck" "status" "stage";
+  grid-template-areas: "bar" "deck" "rail" "stage";
   min-height: 100vh;
   min-height: 100svh;
-  /* A ceiling of light panels receding toward the far wall, then fog. Painted
-     on the page itself so it never needs a layer of its own. The rows start
-     below the deck (behind the bars they read as loading placeholders) and
-     dim with the scene. */
-  --ceil: calc(var(--exposure, 1) * 1);
+  /* --lit: how much light the room's own fittings give: the scene's exposure (the
+     dial's white balance and brightness) times the lamps striking on arrival.
+     Every glow in the archive's chrome follows it, so the room brightens and
+     dims with the dial as visibly as the hallway does. Photographs never do. */
+  --lit: calc(var(--exposure, 1) * var(--lamp));
+  /* A ceiling of fluorescent tubes receding toward the far wall, then fog: thin
+     lit lines (filled bars read as loading placeholders), painted on the page
+     itself so they never need a layer of their own. */
   background:
-    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.05 * var(--ceil))) 0 60px, transparent 60px 150px) calc(50% - 30px) 148px / 150px 14px repeat-x,
-    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.038 * var(--ceil))) 0 44px, transparent 44px 110px) calc(50% - 22px) 180px / 110px 10px repeat-x,
-    linear-gradient(90deg, rgb(var(--light-rgb) / calc(0.026 * var(--ceil))) 0 32px, transparent 32px 80px) calc(50% - 16px) 204px / 80px 7px repeat-x,
-    linear-gradient(to bottom, rgb(var(--light-rgb) / 0.07), rgb(var(--light-rgb) / 0) 40vh),
+    radial-gradient(32px 2.5px at 32px 50%, rgb(var(--light-rgb) / calc(0.42 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 32px) calc(var(--ceiling, 148px) + 8px) / 150px 6px repeat-x,
+    radial-gradient(23px 2px at 23px 50%, rgb(var(--light-rgb) / calc(0.3 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 23px) calc(var(--ceiling, 148px) + 32px) / 110px 4px repeat-x,
+    radial-gradient(17px 1.5px at 17px 50%, rgb(var(--light-rgb) / calc(0.2 * var(--lit))), rgb(var(--light-rgb) / 0)) calc(50% - 17px) calc(var(--ceiling, 148px) + 50px) / 80px 3px repeat-x,
+    linear-gradient(to bottom, rgb(var(--light-rgb) / calc(0.09 * var(--lit))), rgb(var(--light-rgb) / 0) 40vh),
     var(--bg);
 }
-.archive.fixed-view { height: 100vh; height: 100svh; overflow: hidden; }
+/* clip, not hidden: a hidden box is still a scroll container, and anything that
+   asks to be scrolled into view (a strip frame, a rail key) slid the page sideways. */
+.archive.fixed-view { height: 100vh; height: 100svh; overflow: hidden; overflow: clip; }
 /* Grain sits behind the photographs, never on them. It scrolls with the page
    (a fixed overlay under the stage would force the stage onto its own layer). */
 .archive::after { position: absolute; z-index: 1; mix-blend-mode: normal; opacity: 0.035; }
 
-/* ---------- arrival: the tube flickers on; through the door, out of the dark ---------- */
-/* Through the door the home page hands over on the room's own dark, so the
-   archive starts from that dark (never white or grey) and the door's photograph
-   comes up out of it, already filling the view. */
-.arrival { position: fixed; inset: 0; z-index: 1200; pointer-events: none; background: var(--bg); opacity: 0; }
-.from-door .arrival { animation: out-of-dark var(--dur-2) ease-out backwards; }
-@keyframes out-of-dark { from { opacity: 1; } to { opacity: 0; } }
+/* ---------- arrival: from the hallway's black, the room lights up ---------- */
+/* Through the black entryway the archive starts black, not navy, grey or white.
+   The bar's tube strikes first, like a fluorescent starter, then the room comes up
+   under it and the ceiling panels catch. The photograph you came in with is
+   already there, filling the view, and the room opens out around it. */
+@property --lamp { syntax: "<number>"; inherits: true; initial-value: 1; }
+.arrival { position: fixed; inset: 0; z-index: 1200; pointer-events: none; background: #000; opacity: 0; visibility: hidden; }
+.arrival-tube {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--bar-offset, 64px) - 1px);
+  height: 1px;
+  background: rgb(var(--light-rgb) / 0.75);
+  box-shadow: 0 0 6px rgb(var(--light-rgb) / 0.6), 0 8px 40px rgb(var(--light-rgb) / 0.16);
+  opacity: 0;
+}
+.from-door .arrival { visibility: visible; animation: lights-up 1150ms linear both; }
+.from-door .arrival-tube { animation: tube-on 300ms steps(1) 180ms both; }
+.from-door .archive { animation: lamps-on 900ms steps(1) 420ms both; }
+@keyframes lights-up {
+  0%, 38% { opacity: 1; }
+  42% { opacity: 0.78; }
+  46% { opacity: 0.96; }
+  52% { opacity: 0.62; }
+  100% { opacity: 0; }
+}
+@keyframes lamps-on { 0% { --lamp: 0; } 20% { --lamp: 0.7; } 30% { --lamp: 0.1; } 45% { --lamp: 1; } 55% { --lamp: 0.5; } 70%, 100% { --lamp: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .from-door .arrival, .from-door .arrival-tube, .from-door .archive { animation: none; }
+}
+/* Leaving for the hallway: the lights go out, and the corridor takes over on black. */
+html.leaving .arrival { visibility: visible; animation: lights-out var(--dur-2) linear both; }
+html.leaving .arrival-tube { animation: none; opacity: 0; }
+@keyframes lights-out { from { opacity: 0; } to { opacity: 1; } }
+html.leaving::view-transition-old(root), html.leaving::view-transition-new(root) { animation: none; }
+/* The hand-over from the hallway is a cut from black to black, never a cross-fade through light. */
+.from-door::view-transition-old(root), .from-door::view-transition-new(root) { animation: none; }
 
 /* ---------- top bar ---------- */
 .bar {
@@ -56,24 +92,16 @@
   right: 0;
   bottom: -1px;
   height: 1px;
-  background: rgb(var(--light-rgb) / 0.7);
-  box-shadow: 0 8px 40px rgb(var(--light-rgb) / 0.12), 0 0 6px rgb(var(--light-rgb) / 0.5);
+  background: rgb(var(--light-rgb) / calc(0.25 + 0.45 * var(--lit)));
+  box-shadow: 0 8px 40px rgb(var(--light-rgb) / calc(0.12 * var(--lit))), 0 0 6px rgb(var(--light-rgb) / calc(0.5 * var(--lit)));
   animation: tube-on var(--dur-2, 0.24s) steps(1) 0.1s backwards;
 }
 /* Through the door, the tube waits until the room has come up. */
-.from-door .bar::after { animation-delay: 0.3s; }
+.from-door .bar::after { animation-delay: 0.18s; }
 @keyframes tube-on { 0% { opacity: 0; } 25% { opacity: 0.6; } 45% { opacity: 0.15; } 60% { opacity: 0.9; } 75% { opacity: 0.4; } 100% { opacity: 1; } }
 .bar .route { flex: none; min-width: 0; margin-right: auto; }
 /* One lamp per screen: the view station is lit, so "photographs" is lit hollow. */
 .bar .route-stop[aria-current] .dot { border-color: var(--light); background: none; box-shadow: none; }
-.route-count {
-  margin-left: 2px;
-  font-size: var(--t-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variation-settings: var(--narrow);
-  letter-spacing: 0.04em;
-  color: var(--ink2);
-}
 .bar-tools { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
 .search { position: relative; flex: 0 1 300px; width: 300px; min-width: 140px; }
 .search svg {
@@ -103,24 +131,6 @@
 .search input::placeholder { color: var(--ink2); opacity: 1; }
 .search input:focus { outline: none; border-color: rgb(var(--light-rgb) / 0.8); }
 .search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
-/* An empty search box offers a few ways in. */
-.suggest {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
-  background: rgb(var(--bg2-rgb) / 0.97);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-1);
-  box-shadow: 0 12px 30px rgb(0 0 0 / 0.4);
-}
-.suggest[hidden] { display: none; }
-.suggest .chip { padding: 0 10px; }
 .badge {
   display: inline-grid;
   place-items: center;
@@ -165,16 +175,13 @@
 }
 .views button:nth-child(2) { animation-delay: 30ms; }
 .views button:nth-child(3) { animation-delay: 60ms; }
-.views button:nth-child(4) { animation-delay: 90ms; }
-.views button:nth-child(5) { animation-delay: 120ms; }
-.views button:nth-child(6) { animation-delay: 150ms; }
 @keyframes station-in { from { opacity: 0; transform: translateY(4px); } }
-.views button + button { padding-left: 24px; }
+.views button + button { padding-left: 34px; }
 .views button + button::before {
   content: "";
   position: absolute;
   left: 0;
-  width: 16px;
+  width: 24px;
   top: 50%;
   height: 1px;
   background: var(--line-strong);
@@ -193,29 +200,116 @@
 .play { flex: none; }
 .play svg path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: miter; }
 
-.status {
-  grid-area: status;
+/* ---------- the rail: lamp keys for every way in ---------- */
+.rail {
+  grid-area: rail;
   position: relative;
   z-index: 200;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 var(--gutter) 10px;
+  gap: 4px;
   min-width: 0;
+  padding: 0 var(--gutter) 6px;
 }
-.status[hidden] { display: none; }
-.status-count { display: none; margin-left: auto; flex: none; font-size: var(--t-2xs); font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); color: var(--ink2); }
-.chips {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: 6px;
+.rail-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
-  min-width: 0;
+  /* Room for focus rings, which a scroller would otherwise clip. */
+  padding: 6px 4px;
+  margin: 0 -4px;
 }
-/* .chip comes from machine.css. */
+.rail-scroll::-webkit-scrollbar { display: none; }
+/* More keys past an edge: that edge fades. */
+.rail.more-right .rail-scroll { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+.rail.more-left .rail-scroll { -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px); mask-image: linear-gradient(90deg, transparent, #000 32px); }
+.rail.more-left.more-right .rail-scroll { -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 40px), transparent); }
+.rail-keys, .rail-keys ul { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; }
+.rail-keys { width: max-content; }
+.rail-keys ul { gap: 6px; }
+/* Groups are set apart by a seam, so what is on, light, year, colour and tags read as banks. */
+.rail-group { display: flex; align-items: center; }
+.rail-group + .rail-group::before { content: ""; flex: none; width: 1px; height: 22px; margin: 0 12px; background: var(--line-strong); }
+.key {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: linear-gradient(rgb(var(--steel2-rgb)), rgb(var(--steel3-rgb)));
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.06), inset 0 -1px rgb(0 0 0 / 0.35);
+  color: var(--ink2);
+  font-size: var(--t-xs);
+  font-variation-settings: var(--narrow);
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--dur-1), color var(--dur-1);
+}
+.key svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+.key-glyph, .key-swatch { padding: 0; width: 32px; }
+.key-gel { display: block; flex: none; width: 18px; height: 18px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22), 0 0 0 1px rgb(0 0 0 / 0.4); }
+@media (hover: hover) { .key:not(:disabled):hover { color: var(--ink); border-color: rgb(var(--light-rgb) / 0.7); } }
+/* On: the key's lamp is lit (a palette swap, the same for every kind of key). */
+.key[aria-pressed="true"] {
+  border-color: var(--light);
+  background: var(--light);
+  color: var(--sign-ink);
+  box-shadow: 0 0 12px rgb(var(--light-rgb) / 0.45), inset 0 1px rgb(255 255 255 / 0.4);
+}
+/* A lit swatch is a lit plate with its gel on it, like every other lit key. */
+.key-swatch[aria-pressed="true"] .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
+.key:disabled { opacity: 0.3; cursor: default; }
+/* What is on: lit chips right after the counter, each with its own way out. */
+.key-chip { padding: 0 6px 0 10px; gap: 4px; border-color: var(--light); background: var(--light); color: var(--sign-ink); font-weight: 600;
+  box-shadow: 0 0 12px rgb(var(--light-rgb) / calc(0.45 * var(--lit, 1))), inset 0 1px rgb(255 255 255 / 0.4); }
+.key-chip svg { width: 18px; height: 18px; }
+.key-chip svg:last-child { width: 14px; height: 14px; opacity: 0.75; }
+.key-chip-swatch { padding-left: 7px; }
+.key-chip-swatch .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
+@media (hover: hover) { .key-chip:hover { color: var(--sign-ink); filter: brightness(1.08); } .key-chip:hover svg:last-child { opacity: 1; } }
+/* The counter: how many are showing. Once anything is on, it is the way back to all. */
+.rail-count { flex: none; display: flex; align-items: center; }
+/* One width whatever it says ("107" or "107/107 ×"), so the keys after it never move. */
+.counter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  width: 92px;
+  height: 32px;
+  margin-right: 6px;
+  padding: 0 0 0 1px;
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+  line-height: 32px;
+}
+.counter-n { font-size: var(--t-m); font-weight: 600; letter-spacing: 0.02em; }
+.counter-of { font-size: var(--t-2xs); opacity: 0.8; }
+button.counter {
+  appearance: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 9px;
+  border: 1px solid rgb(var(--light-rgb) / 0.7);
+  border-radius: var(--r-1);
+  background: rgb(var(--light-rgb) / 0.12);
+  color: var(--ink);
+  cursor: pointer;
+}
+button.counter .counter-n { color: var(--light); text-shadow: 0 0 10px rgb(var(--light-rgb) / 0.6); }
+button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
+@media (hover: hover) { button.counter:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.2); } }
 
 /* A lightbox plate: an opal face in a dark steel frame. Used for the one
    action that says "go" (show N, open, all N); never a loud filled accent. */
@@ -257,7 +351,7 @@
   cursor: grab;
   user-select: none;
   outline: none;
-  background: radial-gradient(ellipse 75% 65% at 50% 44%, rgb(var(--light-rgb) / 0.16), rgb(var(--light-rgb) / 0) 72%);
+  background: radial-gradient(ellipse 75% 65% at 50% 44%, rgb(var(--light-rgb) / calc(0.16 * var(--lit))), rgb(var(--light-rgb) / 0) 72%);
 }
 .drift.is-dragging { cursor: grabbing; }
 /* A polished floor catching the light, not a grid. */
@@ -269,7 +363,7 @@
   bottom: 0;
   height: 38%;
   background:
-    radial-gradient(ellipse 40% 60% at 50% 100%, rgb(var(--light-rgb) / 0.12), transparent 70%),
+    radial-gradient(ellipse 40% 60% at 50% 100%, rgb(var(--light-rgb) / calc(0.12 * var(--lit))), transparent 70%),
     linear-gradient(to top, rgb(0 0 0 / 0.35), transparent);
   pointer-events: none;
 }
@@ -345,147 +439,57 @@
 .load-more { display: block; margin: 40px auto 0; }
 .load-more[hidden] { display: none; }
 
-/* similar */
-.constellation {
+/* colour: a filter wheel and the strip that comes out of its gate */
+.spectrum {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  touch-action: none;
-  cursor: grab;
-  user-select: none;
-  --k: 1;
-  --edge: 1;
-  background: radial-gradient(ellipse 80% 70% at 50% 50%, rgb(var(--light-rgb) / 0.1), transparent 75%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  gap: 0 clamp(16px, 2.5vw, 36px);
+  padding: 4px var(--gutter) 20px;
 }
-.constellation:active { cursor: grabbing; }
-.plane { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.links line { stroke: rgb(var(--light-rgb) / calc(0.12 * var(--edge))); stroke-width: calc(1px / var(--k)); }
-.links line.on { stroke: rgb(var(--light-rgb) / 0.95); stroke-width: calc(2.4px / var(--k)); }
-.star {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-  background: transparent;
-  cursor: pointer;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 10px 30px rgb(0 0 0 / 0.5);
-  transition: opacity var(--dur-2);
+.dial-box { position: relative; min-width: 0; min-height: 0; }
+.dial { position: absolute; inset: 0; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: grab; }
+.dial.is-turning { cursor: grabbing; }
+.dial.is-over { cursor: pointer; }
+.dial:focus-visible { box-shadow: inset 0 0 0 2px rgb(var(--light-rgb) / 0.5); }
+.dial-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The strip: the gate's photographs, dark to light, each over a bar of its own grey
+   (with no colour chosen, over its gel). It reads as the wheel's light table. */
+.hue-strip {
+  --gel: transparent;
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 14px 14px 16px;
+  background: rgb(var(--void-rgb));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 4px rgb(var(--steel2-rgb)), 0 0 0 5px rgb(var(--steel-hi-rgb) / 0.5);
+  margin: 5px 5px 5px 0;
+  align-self: center;
+  max-height: calc(100% - 10px);
 }
-.star img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.is-tracing .star { opacity: 0.22; }
-.is-tracing .star.near { opacity: 1; }
-.star.near, .star:focus-visible, .star.is-picked { box-shadow: 0 0 0 calc(3px / var(--k)) var(--light); outline: none; z-index: 2; }
-.zoom-bar { position: absolute; right: var(--gutter); bottom: 20px; z-index: 5; display: grid; gap: 6px; transition: transform var(--dur-2) var(--ease); }
-
-/* colour */
-.spectrum-wrap { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px var(--gutter) 24px; }
-.spectrum { position: relative; width: min(100%, calc(100svh - 190px), 880px); aspect-ratio: 1; border-radius: 50%; }
-.spectrum::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg, hsl(0 70% 55%), hsl(60 70% 55%), hsl(120 70% 50%), hsl(180 70% 50%), hsl(240 70% 60%), hsl(300 70% 60%), hsl(360 70% 55%));
-  -webkit-mask: radial-gradient(circle, transparent 0 25%, #000 26% 100%);
-  mask: radial-gradient(circle, transparent 0 25%, #000 26% 100%);
-  opacity: 0.12;
-}
-.spectrum::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--line); pointer-events: none; }
-.hue-dot {
-  position: absolute;
-  width: var(--thumb);
-  aspect-ratio: 1;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-  transform: translate(-50%, -50%);
-  transition: transform var(--dur-2) var(--ease);
-  cursor: zoom-in;
-  background: none;
-  z-index: 1;
-}
-.hue-dot img { width: 100%; height: 100%; object-fit: cover; }
-.hue-dot:focus-visible, .hue-dot.is-picked { transform: translate(-50%, -50%) scale(1.6); z-index: 5; outline: 2px solid var(--light); }
-@media (hover: hover) { .hue-dot:hover { transform: translate(-50%, -50%) scale(1.6); z-index: 5; } }
-
-/* time: a calendar sized to the screen */
-.time { --cell: 64px; --cell-h: var(--cell); --cols: 12; --label: 64px; --gap: 6px; padding: 16px var(--gutter) 40px; display: grid; justify-content: center; align-content: start; }
-.time-head, .time-year { display: grid; grid-template-columns: var(--label) auto; align-items: center; }
-.time-head { grid-template-columns: var(--label) repeat(12, var(--cell)); gap: 0 var(--gap); margin-bottom: 6px; }
-.time-head span { text-align: center; font-size: var(--t-2xs); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: var(--ink2); }
-.time-year { margin-bottom: var(--gap); }
-.time-year h2 { margin: 0; font-size: var(--t-s); font-weight: 500; font-variant-numeric: tabular-nums; }
-.time-film { margin-top: 10px; }
-.time-film h2 { font-variation-settings: var(--narrow); color: var(--ink2); }
-.time-row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); gap: var(--gap); }
-.time-row li { width: var(--cell); height: var(--cell-h); position: relative; }
-.time-row .m-none { border: 1px solid var(--line); background: rgb(var(--bg2-rgb) / 0.4); display: grid; place-items: center; }
-.m-num { font-size: var(--t-2xs); font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; color: rgb(var(--ink2-rgb) / 0.45); pointer-events: none; }
-.m-none .m-num { display: none; }
-/* A month: its frames as a contact strip, one above the other when the cell is tall. */
-.month { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: var(--c); cursor: pointer; }
-.month img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: cover; opacity: 0.7; transition: opacity var(--dur-1); }
-.month img + img { display: none; }
-.is-strip .month img + img { display: block; }
-.is-strip .month { background: rgb(var(--void-rgb)); }
-.month .m-num { position: absolute; left: 4px; top: 2px; color: #fff; opacity: 0.8; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); display: none; }
-.month .m-n { position: absolute; right: 4px; bottom: 2px; font-size: var(--t-2xs); font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
-.month:focus-visible, .month.is-on { outline: 2px solid var(--light); outline-offset: 2px; }
-.month.is-on img { opacity: 1; }
-.month:focus-visible img { opacity: 1; }
-@media (hover: hover) { .month:hover img { opacity: 1; } .month:hover { outline: 2px solid var(--light); outline-offset: 2px; } }
-
-/* log: a departures board */
-.board-wrap { padding: 16px var(--gutter) 140px; overflow-x: auto; }
-/* The housing and the flaps are the shared ones in machine.css (.board-housing, .flap). */
-.board {
-  border-collapse: separate;
-  border-spacing: 0 6px;
-  margin: 0 auto;
-}
-.board thead th {
-  text-align: left;
-  font-size: var(--t-2xs);
-  font-weight: 500;
-  font-variation-settings: var(--narrow);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink2);
-  padding: 0 18px 6px 0;
-}
-.board td, .board tbody th { padding: 0 18px 0 0; text-align: left; font-weight: 400; }
-.board tr > :last-child { padding-right: 0; }
-.board .c-n { text-align: right; }
-.board tbody tr { cursor: pointer; }
-.board-go { appearance: none; display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; }
-.board-go:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
-.board .flaps { font-size: 14px; }
-.board tr.is-on .flap { color: rgb(var(--light-rgb)); }
-@media (hover: hover) { .board tbody tr:hover .flap { color: rgb(var(--light-rgb)); } }
-
-/* ---------- touch: first tap peeks ---------- */
-.peek {
-  position: fixed;
-  left: var(--gutter);
-  right: var(--gutter);
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  z-index: 450;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px;
-  background: rgb(var(--bg2-rgb) / 0.95);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-1);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
-}
-.peek[hidden] { display: none; }
-.peek img { width: 44px; height: 44px; object-fit: cover; }
-.peek span { flex: 1; font-size: var(--t-s); text-transform: lowercase; }
-.peek .plate { height: 44px; padding: 0 18px; }
+/* The edge that faces the gate carries the chosen gel's colour. */
+.hue-strip.is-chosen { box-shadow: inset 3px 0 0 var(--gel), inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 4px rgb(var(--steel2-rgb)), 0 0 0 5px rgb(var(--steel-hi-rgb) / 0.5); }
+.hue-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 8px; }
+.hue-tile { appearance: none; display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.hue-tile img { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
+.hue-bar { display: block; height: 4px; }
+.hue-tile:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
+@media (hover: hover) { .hue-tile:hover img { outline: 2px solid var(--light); outline-offset: 1px; } }
+/* With no colour chosen: a card per colour (four of its frames, its gel, how many). */
+.hue-cards { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 14px 12px; }
+.hue-card { appearance: none; display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink2); cursor: pointer; text-align: left; }
+.hue-card-art { display: block; width: 100%; height: auto; aspect-ratio: 1; background: #0b0b0b; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08); }
+.hue-card-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hue-card-foot .hue-bar { flex: 1; height: 6px; }
+.hue-card-n { font-size: var(--t-xs); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow); }
+.hue-card:disabled { opacity: 0.3; cursor: default; }
+.hue-card:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; }
+@media (hover: hover) { .hue-card:not(:disabled):hover .hue-card-art { box-shadow: 0 0 0 2px var(--light); } .hue-card:not(:disabled):hover { color: var(--ink); } }
+.hue-none { grid-column: 1 / -1; color: var(--ink2); }
+.hue-none p { margin: 24px 0; text-align: center; }
 
 /* ---------- filters drawer ---------- */
 .filters {
@@ -730,9 +734,6 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 .ambient .icon-btn { width: var(--h-3); height: var(--h-3); color: var(--projection-ink); border-color: rgb(var(--projection-ink-rgb) / 0.3); background: none; }
 .ambient .plate { margin-right: 8px; }
 
-/* Shape chips carry the facet's rectangle. */
-.chip-glyph { display: inline-grid; }
-.chip .chip-glyph svg { width: 14px; height: 14px; opacity: 1; }
 
 /* ---------- touch and phone ---------- */
 @media (pointer: coarse) {
@@ -741,16 +742,16 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .bar .route-stop { padding-top: 11px; padding-bottom: 11px; }
   .filters-btn { height: var(--h-3); }
   .viewer-prev, .viewer-next { display: none; }
-  .board-go { min-height: 44px; }
-  .board { border-spacing: 0 1px; }
   .facet-list.swatches label { padding: 6px; }
   /* 44px to touch, whatever the drawing's size. */
   .spec-link { position: relative; }
   .spec-link::before { content: ""; position: absolute; left: -6px; right: -6px; top: 50%; height: 44px; margin-top: -22px; }
   .viewer-spec div { min-height: 44px; }
-  .hue-dot::before { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; }
-  .hue-dot { overflow: visible; }
-  .hue-dot img { position: relative; }
+  .key { height: 44px; min-width: 44px; }
+  .key-glyph, .key-swatch { width: 44px; }
+  .key-chip { padding-right: 10px; }
+  .counter { height: 44px; line-height: 44px; }
+  .key-gel { width: 22px; height: 22px; }
 }
 /* Mid widths (small laptops, tablets on their side): the search gives way. */
 @media (max-width: 1180px) and (min-width: 901px) {
@@ -767,7 +768,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .bar-tools { flex: 1; }
   .search { flex: 1; width: auto; min-width: 0; }
   .filters-label { display: none; }
-  .filters-btn { width: 44px; height: 36px; padding: 0; }
+  .filters-btn { width: 44px; height: 44px; padding: 0; }
   /* views at the bottom, within reach of a thumb */
   .deck {
     position: fixed;
@@ -776,47 +777,29 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
     bottom: 0;
     z-index: 400;
     gap: 8px;
-    padding: 8px 8px max(8px, env(safe-area-inset-bottom)) 14px;
+    padding: 6px 10px max(6px, env(safe-area-inset-bottom)) 4px;
     background: rgb(var(--bg-rgb) / 0.92);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border-top: 1px solid rgb(var(--light-rgb) / 0.5);
   }
-  .views { flex: 1; }
-  .views button { height: 48px; font-size: 13px; font-variation-settings: var(--narrow); padding-right: 10px; gap: 6px; }
-  .views button + button { padding-left: 16px; }
-  .views button + button::before { width: 10px; }
-  /* Too narrow to name every station: six equal slots, each at least 44px, lamps
-     on one line. The current station's name hangs under its lamp, so nothing
-     moves when the view changes and a tap lands where it did last time. */
-  .views.compact button { flex: 1 1 0; min-width: 44px; justify-content: center; padding: 0 0 12px; gap: 0; animation: none; }
-  .views.compact button + button { padding-left: 0; }
-  .views.compact button + button::before { position: absolute; left: calc(-50% + 9px); right: calc(50% + 9px); width: auto; top: calc(50% - 6px); }
-  .views.compact .v-label { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); font-size: var(--t-2xs); line-height: 1; white-space: nowrap; }
-  .views.compact button:not([aria-current="true"]) .v-label { width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* Three stations, three equal slots: lamps on one line, each named under its lamp. */
+  .views { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-right: 0; }
+  .views button { flex-direction: column; justify-content: flex-start; gap: 7px; height: 52px; padding: 11px 0 0; font-size: 13px; font-variation-settings: var(--narrow); line-height: 1; }
+  .views button + button { padding-left: 0; }
+  .views button + button::before { left: calc(-50% + 10px); right: calc(50% + 10px); width: auto; top: 15px; }
+  .views .dot { width: 10px; height: 10px; }
   .deck .sort { display: none; }
   .drawer-sort { display: block; }
   .play { width: 44px; height: 44px; padding: 0; flex: none; }
   .play span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .status { padding-top: 8px; }
-  .status-count { display: block; }
+  .rail { padding: 2px var(--gutter) 4px; }
   .lighttable { padding: 16px 12px 140px; }
   .index { --row: 96px; --mount: 4px; gap: 16px 16px; }
   /* A phone row is short, so a slide alone on its row may grow to the width of the screen. */
   .index > li { max-width: min(100%, calc(var(--ar) * var(--row) * 2.6)); }
-  /* On a phone the table reads as pictures; the first tap's peek gives the date. */
+  /* On a phone the table reads as pictures; the viewer gives the date. */
   .mount-label { display: none; }
-  .spectrum { width: min(100vw - 24px, 100svh - 230px); }
-  .hue-dot { width: max(var(--thumb), 30px); }
-  .time { --label: 44px; --gap: 4px; padding-top: 12px; padding-bottom: 24px; }
-  .time-head { display: none; }
-  .time-year { margin-bottom: 10px; }
-  .m-none .m-num { display: block; }
-  .month .m-num { display: block; }
-  .board { padding: 8px 10px 12px; }
-  .board td, .board tbody th, .board thead th { padding-right: 10px; }
-  .zoom-bar { bottom: 12px; }
-  .peek { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .viewer-stage { padding: 56px 0 72px; }
   .viewer.info-open .viewer-stage { padding-bottom: 46dvh; padding-top: 48px; }
   .viewer-panel {
@@ -835,11 +818,24 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .handle::before { content: ""; position: absolute; left: 50%; top: 12px; width: 36px; height: 4px; margin-left: -18px; background: var(--line-strong); }
   .viewer-near { grid-template-columns: repeat(4, 1fr); }
 }
-/* Phones: machine.css drops the route's count at <=430px; the search placeholder carries it ("search 107"). */
-/* The smallest phones: the deck gives up its margins so every station keeps 44px. */
-@media (max-width: 340px) {
-  .deck { gap: 4px; padding-left: 4px; padding-right: 4px; }
+/* Phones and tablets held upright: the wheel spans the screen gutter to gutter
+   (archive.js sizes its box), its gate at the bottom, and the strip under it takes
+   the rest, scrolling sideways under a thumb. A short phone scrolls the view. */
+@media (max-width: 900px) and (min-height: 501px) {
+  .spectrum { display: flex; flex-direction: column; gap: 0; padding: 0 0 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .spectrum::-webkit-scrollbar { display: none; }
+  .dial-box { flex: none; margin: 2px var(--gutter) 0; }
+  .hue-strip { flex: 1 0 136px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; align-self: stretch; max-height: none; margin: 6px 0 0; padding: 10px var(--gutter) 6px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -4px 0 rgb(var(--steel2-rgb)); }
+  .hue-strip::-webkit-scrollbar { display: none; }
+  .hue-strip.is-chosen { box-shadow: inset 0 3px 0 var(--gel), 0 -4px 0 rgb(var(--steel2-rgb)); }
+  .hue-tiles { grid-template-columns: none; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 1), auto); grid-auto-columns: var(--tile, 96px); gap: 8px 6px; width: max-content; }
+  .hue-tile { gap: 3px; }
+  .hue-bar { height: 4px; }
+  .hue-cards { grid-template-columns: none; gap: 8px 10px; }
+  .hue-card-art { width: var(--tile, 96px); }
+  .hue-none { grid-row: 1 / -1; width: calc(100vw - 2 * var(--gutter)); }
 }
+/* Phones: machine.css drops the route's count at <=430px; the search placeholder carries it ("search 107"). */
 /* Phones upright: the words get their own line above the controls. */
 @media (max-width: 640px) {
   .ambient { --band: calc(104px + env(safe-area-inset-bottom)); }
@@ -857,9 +853,12 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .search svg { top: 20px; }
   .deck { padding-top: 2px; padding-bottom: max(2px, env(safe-area-inset-bottom)); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
   .views button { height: 44px; }
-  .views.compact button { padding-bottom: 10px; }
-  .peek { bottom: calc(56px + env(safe-area-inset-bottom)); }
-  .spectrum { width: min(100vw - 24px, 100svh - 120px); }
+  .views button { height: 44px; padding-top: 8px; gap: 5px; }
+  .views button + button::before { top: 12px; }
+  .rail { padding-top: 0; padding-bottom: 0; }
+  .rail-scroll { padding-top: 4px; padding-bottom: 4px; }
+  .spectrum { grid-template-columns: minmax(0, 1fr) minmax(220px, 46%); padding-bottom: 8px; }
+  .hue-tiles { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
   /* The drawer scrolls as one piece, so the filters are always reachable. */
   .filters { overflow-y: auto; overscroll-behavior: contain; }
   .facets { flex: none; overflow: visible; }
@@ -877,4 +876,4 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .handle { display: none; }
   .ambient { --band: 52px; }
 }
-.archive-empty .deck, .archive-empty .status, .archive-empty .filters-btn { display: none; }
+.archive-empty .deck, .archive-empty .rail, .archive-empty .filters-btn { display: none; }

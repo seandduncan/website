@@ -1,5 +1,4 @@
-// Photograph archive: one manifest, six ways to move through it.
-import { zoom as d3zoom, zoomIdentity, select } from "/assets/vendor/d3-zoom.js";
+// Photograph archive: one manifest, three ways to move through it.
 
 const $ = (s, el = document) => el.querySelector(s);
 const NS = "http://www.w3.org/2000/svg";
@@ -20,23 +19,27 @@ const icon = (d) => { const s = document.createElementNS(NS, "svg"); s.setAttrib
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarse = window.matchMedia("(pointer: coarse)");
 const mqPhone = window.matchMedia("(max-width: 900px)");
-const mqNarrow = window.matchMedia("(max-width: 430px)");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const lc = (s) => String(s ?? "").toLowerCase();
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const mon = (i) => lc(MONTHS[i]).slice(0, 3);
 const plural = (n) => `${n} photograph${n === 1 ? "" : "s"}`;
 const BW = "b&w";
+const URL_BW_IN = { bw: 1, "black-and-white": 1, "black and white": 1, mono: 1 };
 // Colour families as swatches. Black-and-white frames are one family of their own.
 const FAMILY = {
   [BW]: "linear-gradient(135deg, #0d0d0d 0 50%, #ededed 50% 100%)",
   red: "#c4544a", orange: "#d98b4a", yellow: "#dbc261", green: "#6f9a6a", cyan: "#5fb3bd",
   blue: "#2e6590", purple: "#7a68a8", pink: "#c98aa6", grey: "#9aa5a8", black: "#1d2326", white: "#f4f6f6",
 };
-const VIEWS = ["drift", "index", "constellation", "spectrum", "timeline", "departures"];
+const VIEWS = ["drift", "index", "spectrum"];
 // URL names match what the buttons say; the internal names still work.
-const URL_NAME = { drift: "drift", index: "index", constellation: "similar", spectrum: "colour", timeline: "time", departures: "log" };
-const FROM_URL = { ...Object.fromEntries(Object.entries(URL_NAME).map(([k, v]) => [v, k])), places: "departures", days: "departures", color: "spectrum", ...Object.fromEntries(VIEWS.map((v) => [v, v])) };
+const URL_NAME = { drift: "drift", index: "index", spectrum: "colour" };
+// Views that are gone land on the nearest one left: likeness on the room (it is
+// arranged by likeness), the calendar and the log on the table, newest first.
+const RETIRED = { similar: "drift", constellation: "drift", time: "index", timeline: "index", log: "index", departures: "index", places: "index", days: "index" };
+const BY_DATE = new Set(["time", "timeline", "log", "departures", "places", "days"]);
+const FROM_URL = { ...Object.fromEntries(Object.entries(URL_NAME).map(([k, v]) => [v, k])), color: "spectrum", ...RETIRED, ...Object.fromEntries(VIEWS.map((v) => [v, v])) };
 
 // ---------- what a photograph is ----------
 const isFilm = (p) => !!p.scanned || lc(p.medium) === "film";
@@ -57,7 +60,7 @@ const FACETS = [
   { key: "series", label: "series", get: (p) => (p.series ? [lc(p.series)] : []) },
   { key: "tag", label: "tags", get: (p) => (p.tags || []).map(lc) },
 ];
-const OPEN = new Set(["year", "light", "colour", "medium", "place"]);
+const OPEN = new Set(["year", "light", "colour", "medium", "place", "camera"]);
 // What a value is called where people read it. A shape is "vertical", never "portrait":
 // in a photo archive "portrait" promises pictures of people.
 const SHAPE_WORDS = { landscape: "horizontal", portrait: "vertical", square: "square" };
@@ -81,12 +84,14 @@ function readURL() {
   const u = new URLSearchParams(location.search);
   state.q = u.get("q") || "";
   state.view = FROM_URL[lc(u.get("view"))] || "drift";
-  { const s = SORT_ALIAS[lc(u.get("sort"))] || lc(u.get("sort")); state.sort = SORTS.includes(s) ? s : "picks"; }
+  { const s = SORT_ALIAS[lc(u.get("sort"))] || lc(u.get("sort")); state.sort = SORTS.includes(s) ? s : BY_DATE.has(lc(u.get("view"))) ? "newest" : "picks"; }
   state.month = /^\d{4}-\d{2}$/.test(u.get("month") || "") ? u.get("month") : null;
   state.day = /^\d{4}-\d{2}-\d{2}$/.test(u.get("day") || "") ? u.get("day") : null;
   state.photo = u.get("photo");
   for (const f of FACETS) state.sel[f.key] = new Set([f.key, ...(LEGACY[f.key] || [])].flatMap((k) => u.getAll(k)).map(lc));
   if (u.get("color")) u.getAll("color").forEach((v) => state.sel.colour.add(lc(v)));
+  // Black and white is written "bw" so a link stays typeable; the old "b&w" (b%26w) still works.
+  for (const v of [...state.sel.colour]) if (URL_BW_IN[v]) { state.sel.colour.delete(v); state.sel.colour.add(BW); }
 }
 function urlFor() {
   const u = new URLSearchParams();
@@ -95,7 +100,7 @@ function urlFor() {
   if (state.sort !== "picks") u.set("sort", state.sort);
   if (state.month) u.set("month", state.month);
   if (state.day) u.set("day", state.day);
-  for (const f of FACETS) for (const v of state.sel[f.key]) u.append(f.key, v);
+  for (const f of FACETS) for (const v of state.sel[f.key]) u.append(f.key, f.key === "colour" && v === BW ? "bw" : v);
   if (state.photo) u.set("photo", state.photo);
   const qs = u.toString();
   return qs ? `?${qs}` : location.pathname;
@@ -289,26 +294,128 @@ function renderFacets(hits) {
   if (keep) document.getElementById(keep)?.focus();
 }
 const activeCount = () => FACETS.reduce((n, f) => n + state.sel[f.key].size, (state.month ? 1 : 0) + (state.day ? 1 : 0));
-function renderChips() {
-  const ul = $("#chips");
+// ---------- the rail: every way in, in sight, next to the photographs ----------
+// The counter, then every filter that is on as a lit chip with its own way out,
+// then lamp keys in banks (light, year, colour, tags). A lit key is a filter that
+// is on; a dark key with nothing behind it is out. Shape lives in the drawer.
+const GLYPH = {
+  day: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  evening: '<path d="M3 16h18M6 20h12M7.5 16a4.5 4.5 0 0 1 9 0"/><path d="M12 6.5V9M5.8 9.6l1.6 1.4M18.2 9.6l-1.6 1.4"/>',
+  night: '<path d="M15.5 4.5a7.5 7.5 0 1 0 4 12.6A6.2 6.2 0 0 1 15.5 4.5z"/>',
+  film: '<rect x="4" y="3.5" width="16" height="17"/><path d="M8 3.5v17M16 3.5v17M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/>',
+  close: '<path d="M7 7l10 10M17 7 7 17"/>',
+  more: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/>',
+};
+const tagCount = (v) => all.reduce((n, p) => n + p._values.tag.includes(v), 0);
+const RAIL = {
+  colour: { values: () => [BW, "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "grey", "black", "white"], kind: "swatch" },
+  light: { values: () => ["day", "evening", "night"], kind: "glyph" },
+  year: { values: (every) => [...every].sort((a, b) => b - a), kind: "text", then: ["medium", "film"] },
+  tag: { values: (every) => [...every].filter((v) => tagCount(v) >= 3).sort((a, b) => tagCount(b) - tagCount(a)), kind: "text" },
+};
+// Phones see light and year first (the colour view has its own wheel); the
+// colour swatches step aside in the colour view, where the wheel is the control.
+const railOrder = () => (mqPhone.matches ? ["light", "year", "colour", "tag"] : ["colour", "light", "year", "tag"])
+  .filter((k) => !(k === "colour" && state.view === "spectrum"));
+const GROUP_NAME = { colour: "Colour", light: "Light", year: "Year", tag: "Tags" };
+let railReveal = true, railSig = null;
+const activeSig = () => JSON.stringify([state.q, state.month, state.day, FACETS.map((f) => [...state.sel[f.key]])]);
+// Scroll the rail itself (scrollIntoView would also scroll the page sideways).
+function railShow(el) {
+  const s = $("#rail-scroll");
+  const r = el.getBoundingClientRect(), sr = s.getBoundingClientRect();
+  if (r.left < sr.left + 8) s.scrollLeft += r.left - sr.left - 24;
+  else if (r.right > sr.right - 8) s.scrollLeft += r.right - sr.right + 40;
+}
+function renderRail(hits) {
+  const ul = $("#rail-keys"), scroller = $("#rail-scroll");
+  const act = document.activeElement;
+  const had = act?.closest?.("#rail") ? act.dataset.k || act.id : null;
+  const byKeys = !!had && act.matches(":focus-visible");
+  const left = scroller.scrollLeft;
   ul.replaceChildren();
+  const counts = {};
+  const countOf = (key, v) => {
+    if (!counts[key]) {
+      const c = counts[key] = new Map();
+      for (const p of hits) if (matches(p, key)) for (const x of p._values[key]) c.set(x, (c.get(x) || 0) + 1);
+    }
+    return counts[key].get(v) || 0;
+  };
+  const face = (fkey, v, kind) => {
+    if (kind === "swatch") return [h("span", { class: "key-gel", style: `background:${FAMILY[v]}` })];
+    if (kind === "glyph" && GLYPH[v]) return [icon(GLYPH[v])];
+    return [h("span", { text: fkey === "shape" ? SHAPE_WORDS[v] || v : v })];
+  };
+  const kindOf = (fkey) => (fkey === "colour" ? "swatch" : fkey === "light" ? "glyph" : "text");
+  const key = (fkey, v, kind) => {
+    const on = state.sel[fkey].has(v), n = countOf(fkey, v);
+    const words = valueWords(fkey, v);
+    const b = h("button", { type: "button", class: `key key-${kind}`, "data-k": `${fkey}:${v}`, "aria-pressed": String(on),
+      "aria-label": `${cap(words)}, ${plural(n)}`, title: `${words}, ${n}`, disabled: !n && !on,
+      onclick: () => { on ? state.sel[fkey].delete(v) : state.sel[fkey].add(v); update(); } }, ...face(fkey, v, kind));
+    return h("li", {}, b);
+  };
+  // Every filter that is on, whatever its bank (or none: a day, a camera, a rare
+  // tag), gathered at the start as lit chips, each with its own way out.
   const chips = [];
-  const chip = (text, remove) => chips.push({ text, remove });
-  if (state.month) { const [y, m] = state.month.split("-"); chip(`${mon(m - 1)} ${y}`, () => { state.month = null; }); }
-  if (state.day) chip(dayWords(state.day), () => { state.day = null; });
-  for (const f of FACETS) for (const v of state.sel[f.key]) chips.push({ text: f.key === "shape" ? SHAPE_WORDS[v] || v : v, spoken: valueWords(f.key, v), glyph: f.key === "shape" ? SHAPES[v] : null, remove: () => state.sel[f.key].delete(v) });
-  chips.forEach((c, i) => ul.append(h("li", {}, h("button", { type: "button", class: "chip", "aria-label": `Remove ${c.spoken || c.text}`,
-    onclick: () => {
-      c.remove(); update();
-      const next = $("#chips").querySelectorAll(".chip")[Math.min(i, chips.length - 2)];
-      (next || $("#q")).focus();
-    } }, c.glyph ? h("span", { class: "chip-glyph" }, icon(c.glyph)) : null, h("span", { text: c.text }), icon('<path d="M7 7l10 10M17 7 7 17"/>')))));
-  const n = activeCount();
-  $("#clear-all").hidden = !n && !state.q;
+  const chip = (k, content, spoken, remove, cls = "") => chips.push(h("li", {}, h("button", { type: "button", class: `key key-chip ${cls}`,
+    "data-k": `x:${k}`, "aria-label": `Remove ${spoken}`, title: `remove ${spoken.toLowerCase()}`, onclick: () => { remove(); update(); } }, ...content, icon(GLYPH.close))));
+  if (state.month) { const [y, m] = state.month.split("-"); chip(`month:${state.month}`, [h("span", { text: `${mon(m - 1)} ${y}` })], `${MONTHS[m - 1]} ${y}`, () => { state.month = null; }); }
+  if (state.day) chip(`day:${state.day}`, [h("span", { text: dayWords(state.day) })], spokenDay({ date: state.day }), () => { state.day = null; });
+  const chipOrder = [...railOrder(), ...FACETS.map((f) => f.key)].filter((k, i, a) => a.indexOf(k) === i);
+  for (const fk of chipOrder) {
+    if (!state.sel[fk]) continue;
+    for (const v of state.sel[fk]) {
+      const kind = kindOf(fk);
+      chip(`${fk}:${v}`, face(fk, v, fk === "medium" && v === "film" ? "glyph" : kind), valueWords(fk, v), () => state.sel[fk].delete(v), kind === "swatch" ? "key-chip-swatch" : "");
+    }
+  }
+  if (chips.length) ul.append(h("li", { class: "rail-group rail-on" }, h("ul", { role: "group", "aria-label": "On" }, ...chips)));
+  for (const gk of railOrder()) {
+    const g = RAIL[gk];
+    const every = new Set(all.flatMap((p) => p._values[gk]));
+    const values = g.values(every).filter((v) => every.has(v));
+    if (values.length < 2) continue;
+    const lis = values.map((v) => key(gk, v, g.kind));
+    if (g.then && all.some((p) => p._values[g.then[0]].includes(g.then[1]))) lis.push(key(g.then[0], g.then[1], "glyph"));
+    ul.append(h("li", { class: `rail-group rail-${gk}` }, h("ul", { role: "group", "aria-label": GROUP_NAME[gk] }, ...lis)));
+  }
+  ul.append(h("li", { class: "rail-group rail-more" }, h("button", { type: "button", class: "key key-glyph", id: "rail-more", "aria-label": "All filters", title: "all filters",
+    "aria-controls": "filters", onclick: () => setFilters(true) }, icon(GLYPH.more))));
+  // The counter: how many are showing, and the one way to put everything back.
+  // Its width never changes, so nothing after it moves when it lights.
+  const n = activeCount(), total = all.length, filtered = n > 0 || !!state.q;
+  const box = $("#rail-count");
+  box.replaceChildren(filtered
+    ? h("button", { type: "button", class: "counter is-on", id: "rail-clear", "aria-label": `Clear all, ${list.length} of ${plural(total)} showing`, title: "clear all",
+        onclick: () => { clearAll(); $("#rail-scroll").scrollLeft = 0; $("#rail-count button, #rail-scroll button")?.focus(); } },
+        h("span", { class: "counter-n", text: String(list.length) }), h("span", { class: "counter-of", text: `/${total}` }), icon(GLYPH.close))
+    : h("span", { class: "counter", "aria-hidden": "true" }, h("span", { class: "counter-n", text: String(total) })));
+  $("#clear-all").hidden = !filtered;
+  // The drawer button's badge counts everything that is on, the search included.
   const badge = $("#filter-count");
-  badge.hidden = !n;
-  badge.textContent = String(n);
-  $("#status").hidden = !chips.length;
+  const on = n + (state.q ? 1 : 0);
+  badge.hidden = !on;
+  badge.textContent = String(on);
+  // One tab stop for the whole rail; arrow keys move along it.
+  const keys = [...ul.querySelectorAll(".key:not(:disabled)")];
+  const stop = keys.find((k) => k.dataset.k === had) || keys[0];
+  keys.forEach((k) => (k.tabIndex = k === stop ? 0 : -1));
+  const back = had ? (ul.querySelector(`[data-k="${CSS.escape(had)}"]`) || document.getElementById(had) || box.querySelector("button") || ul.querySelector("button:not(:disabled)")) : null;
+  back?.focus({ preventScroll: true });
+  // Whenever what is on changes, the rail goes back to its start, where the lit
+  // chips are; otherwise it stays where it was. Keys keep the focused key in sight.
+  const sig = activeSig();
+  if (sig !== railSig || railReveal) { scroller.scrollLeft = 0; railSig = sig; railReveal = false; }
+  else scroller.scrollLeft = left;
+  if (byKeys && back && scroller.contains(back)) railShow(back);
+  railEdges();
+}
+function railEdges() {
+  const s = $("#rail-scroll");
+  $("#rail").classList.toggle("more-left", s.scrollLeft > 2);
+  $("#rail").classList.toggle("more-right", s.scrollLeft + s.clientWidth < s.scrollWidth - 2);
 }
 const SORT_SPOKEN = { picks: "picks first", newest: "newest first", oldest: "oldest first", colour: "by colour" };
 function renderSort() {
@@ -326,41 +433,8 @@ function clearAll() {
   update();
 }
 
-// ---------- selection for touch: first tap peeks, second opens ----------
-let peeked = null;
-const peek = $("#peek");
-function select1(p, el, e) {
-  // A mouse, a key or a screen reader's double tap (detail 0) opens straight away.
-  if (!coarse.matches || (e && e.detail === 0)) { openViewer(p.id); return; }
-  if (peeked === p.id) { hidePeek(true); openViewer(p.id); return; }
-  // The strip is a layer: Back puts it away instead of leaving the archive.
-  if (peeked == null && history.state?.layer !== "peek") history.pushState({ layer: "peek" }, "", here());
-  peeked = p.id;
-  stage.querySelectorAll(".is-picked").forEach((x) => x.classList.remove("is-picked"));
-  el?.classList.add("is-picked");
-  $("#peek-img").src = p.src.s;
-  $("#peek-img").style.objectPosition = focusPos(p);
-  $("#peek-text").textContent = [label(p), p.time].filter(Boolean).join(" · ");
-  peek.hidden = false;
-  document.body.classList.add("peeking");
-  stage.dispatchEvent(new CustomEvent("pick", { detail: p.id }));
-}
-// quiet: put away without touching history (the next layer takes the strip's entry,
-// or history already moved).
-function hidePeek(quiet) {
-  if (peeked == null && peek.hidden) return;
-  peeked = null; peek.hidden = true;
-  document.body.classList.remove("peeking");
-  stage.querySelectorAll(".is-picked").forEach((x) => x.classList.remove("is-picked"));
-  stage.dispatchEvent(new CustomEvent("pick", { detail: null }));
-  if (!quiet && history.state?.layer === "peek") history.back();
-}
-// Every new history entry goes through here: a passing peek strip gives up its entry.
-function pushState(st, url) {
-  if (history.state?.layer === "peek") { hidePeek(true); history.replaceState(st, "", url); }
-  else history.pushState(st, "", url);
-}
-$("#peek-open").addEventListener("click", () => { const id = peeked; hidePeek(true); if (id) openViewer(id); });
+// Every new history entry goes through here.
+function pushState(st, url) { history.pushState(st, "", url); }
 
 // ---------- keyboard: one tab stop per field, arrows move between frames ----------
 function rove(host, els, xy, onMove) {
@@ -420,13 +494,14 @@ function renderDrift() {
   const cache = new Map();
   let loaded = 0, arrived = false, bigCount = 0;
   const now0 = () => performance.now();
-  const picture = (p, size) => {
+  // instant: shown whole the moment it arrives, without the fade (the door's photograph).
+  const picture = (p, size, instant) => {
     const key = `${p.id}|${size}`;
     let im = cache.get(key);
     if (!im) {
       im = new Image();
       im.decoding = "async";
-      im.onload = () => { im.ok = true; im.t = reduce.matches ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
+      im.onload = () => { im.ok = true; im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
       im.onerror = () => { loaded++; };
       im.src = p.src[size];
       cache.set(key, im);
@@ -457,10 +532,10 @@ function renderDrift() {
   const cover = hero || items.find((it) => it.p.featured) || items[0];
   // Face the hero (straight ahead: it sits on the room's axis).
   const theta0 = cover ? -Math.atan2(cover.x, -cover.z) : 0.2, phi0 = -0.06;
-  const restD = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400));
+  let restD = Math.max(R * 0.8, Math.min(R * 1.5, spread * 1.6 + 400));
   let theta = theta0, phi = phi0, camD = restD, target = restD, centringY = false;
   let W = 1, H = 1, F = 1, dpr = 1, raf = 0, last = now0(), idleSince = now0(), vx = 0;
-  let hover = null, focused = null, picked = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
+  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
   let fadeTop = null, fadeBottom = null;
   let lightCol = "", mountCol = "";
   const readLight = () => {
@@ -469,6 +544,7 @@ function renderDrift() {
     mountCol = `rgb(${cs.getPropertyValue("--steel3-rgb").trim().split(/\s+/).join(",")})`;
   };
   readLight();
+  let lightDirty = false;
   const FADE = 48;
   const size = () => {
     W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
@@ -483,7 +559,7 @@ function renderDrift() {
 
   // At rest nothing hides anything: frames are pushed apart on screen, for the
   // pose the room arrives at, and the push is carried back into the room.
-  (function relax() {
+  function relax() {
     const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
     const P = items.map((it) => {
       const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
@@ -519,8 +595,12 @@ function renderDrift() {
     }
     // Recentre on screen (on the hero, so it stays in the middle), then move
     // each frame in the room by its screen push.
-    const hq = hero && P.find((q) => q.it === hero);
-    const cx = hq ? hq.x : P.reduce((s, q) => s + q.x, 0) / P.length, cy = hq ? hq.y : P.reduce((s, q) => s + q.y, 0) / P.length;
+    // A handful is centred on its own extent, so it can fill the stage both ways.
+    const hq = (P.length > 12 || (fromDoor && !renderDrift.done)) && hero && P.find((q) => q.it === hero);
+    const ext = (k, r) => [Math.min(...P.map((q) => q[k] - q[r])), Math.max(...P.map((q) => q[k] + q[r]))];
+    const [xa, xb] = ext("x", "hw"), [ya, yb] = ext("y", "hh");
+    const cx = hq ? hq.x : P.length <= 12 ? (xa + xb) / 2 : P.reduce((s, q) => s + q.x, 0) / P.length;
+    const cy = hq ? hq.y : P.length <= 12 ? (ya + yb) / 2 : P.reduce((s, q) => s + q.y, 0) / P.length;
     for (const q of P) {
       q.x -= cx; q.y -= cy;
       const dx1 = (q.x - q.ox) / q.s, dy1 = (q.y - q.oy) / q.s;
@@ -530,7 +610,33 @@ function renderDrift() {
       q.it.z += -dx1 * st + dz1 * ct;
       q.it.rest = Math.hypot(q.x, q.y * 1.4);
     }
-  })();
+  }
+  relax();
+  // A handful of photographs fills the room instead of floating small in the
+  // middle of it: the rest pose comes closer until they span the stage (twice, as
+  // a closer eye changes the perspective the frames were spread for).
+  function extent(D) {
+    const ct = Math.cos(theta0), st = Math.sin(theta0), cp = Math.cos(phi0), sp = Math.sin(phi0);
+    let ex = 0, ey = 0;
+    for (const it of items) {
+      const x1 = it.x * ct - it.z * st, z1 = it.x * st + it.z * ct;
+      const y1 = it.y * cp - z1 * sp, depth = it.y * sp + z1 * cp + D;
+      if (depth < 160) return Infinity;
+      const s = F / depth, turn = Math.cos((x1 / R) * 0.28);
+      ex = Math.max(ex, (Math.abs(x1 * s) + (it.w * s * turn) / 2) / (W * 0.46));
+      ey = Math.max(ey, (Math.abs(y1 * s) + (it.h * s) / 2) / ((H - FADE * 1.6) * 0.5));
+    }
+    return Math.max(ex, ey);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    if (extent(restD) >= 1) break;
+    let lo = restD * 0.25, hi = restD;
+    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (extent(mid) > 1) lo = mid; else hi = mid; }
+    if (hi >= restD * 0.98) break;
+    restD = hi; camD = target = restD;
+    relax();
+  }
+  const NEAR = Math.min(R * 0.55, restD * 0.6);
 
   // Through the door you arrive with the door's photograph filling the view
   // (a match cut), and the room opens out around it. Otherwise the room
@@ -545,13 +651,16 @@ function renderDrift() {
   }
   renderDrift.done = true;
   const byNear = items.slice().sort((a, b) => ((b === hero) - (a === hero)) || (b.p.featured - a.p.featured) || (a.rest - b.rest));
-  if (hero) { hero.big = picture(hero.p, "m"); bigCount++; }
-  byNear.slice(0, 40).forEach((it) => (it.small = picture(it.p, "s")));
+  // The hero's small file first (the hallway has it already), then the larger one over it.
+  if (hero) { hero.small = picture(hero.p, "s", door); hero.big = picture(hero.p, "m"); bigCount++; }
+  byNear.slice(0, 40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
   const t0 = now0();
   // Ready to open out: the hero is up, and so are the nearest frames (or the wait is over).
-  // Through the door the photograph holds the view for a beat before the room opens out.
-  const ready = () => (!hero || hero.small?.ok || hero.big?.ok) && (!door || now0() - t0 >= DUR[2] * 2) && (loaded >= Math.min(40, n) || now0() - t0 > (door ? DUR[3] : DUR[4]));
-  const holdTimer = door ? setTimeout(() => { if (!arrived && ready()) arrive(); }, DUR[2] * 2 + 20) : 0;
+  // Through the door the photograph holds the view while the lights come up (archive.css,
+  // .arrival: about a second from black), then the room opens out around it.
+  const HOLD = reduce.matches ? 0 : DUR[2] * 4;
+  const ready = () => (!hero || hero.small?.ok || hero.big?.ok) && (!door || now0() - t0 >= HOLD) && (loaded >= Math.min(40, n) || now0() - t0 > (door ? DUR[3] : DUR[4]));
+  const holdTimer = door ? setTimeout(() => { if (!arrived && ready()) arrive(); }, HOLD + 20) : 0;
   function arrive() {
     if (arrived) return;
     arrived = true;
@@ -607,8 +716,8 @@ function renderDrift() {
       it.turn = Math.cos((x1 / R) * 0.28);
       it.fog = Math.min(1, Math.max(0, (depth - camD * 0.55) / (camD * 1.5)));
     }
-    // Far to near; whatever is picked, hovered or focused comes to the front.
-    const front = (it) => it === hover || it === focused || it === picked;
+    // Far to near; whatever is hovered or focused comes to the front.
+    const front = (it) => it === hover || it === focused;
     order.sort((a, b) => (front(a) - front(b)) || (b.depth - a.depth));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "source-over";
@@ -677,10 +786,11 @@ function renderDrift() {
     }
     // Left alone, the room sways a little, like air moving through it.
     const idle = now - idleSince;
-    if (!reduce.matches && arrived && !dragging && !hover && !focused && !picked && idle > 2500 && idle < 24000) {
+    if (!reduce.matches && arrived && !dragging && !hover && !focused && idle > 2500 && idle < 24000) {
       theta += 0.035 * 0.45 * Math.cos(((idle - 2500) / 1000) * 0.45) * dt;
       moving = true;
     }
+    if (lightDirty) { lightDirty = false; readLight(); }
     const fading = draw(now);
     if ((moving || dragging || fading) && !document.hidden) raf = requestAnimationFrame(tick);
   }
@@ -710,7 +820,7 @@ function renderDrift() {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
     if (touches.size === 2 && pinch0) {
       const [a, b] = [...touches.values()];
-      target = Math.max(R * 0.55, Math.min(R * 3.4, target0 * (pinch0 / Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))));
+      target = Math.max(NEAR, Math.min(R * 3.4, target0 * (pinch0 / Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))));
       moved = 99; wake(); return;
     }
     if (!dragging) {
@@ -737,18 +847,17 @@ function renderDrift() {
   field.addEventListener("click", (e) => {
     if (e.target !== canvas || moved > 6) return;
     const it = hit(e.clientX, e.clientY);
-    if (it) select1(it.p, it.el, e);
+    // One rule everywhere: a tap or a click opens the photograph (a mouse gets the hover first).
+    if (it) openViewer(it.p.id);
   });
   field.addEventListener("pointerup", up);
   field.addEventListener("pointercancel", up);
   field.addEventListener("pointerleave", () => { field.classList.remove("is-over"); if (hover) { hover = null; wake(); } });
   field.addEventListener("wheel", (e) => {
     e.preventDefault();
-    target = Math.max(R * 0.55, Math.min(R * 3.4, target * Math.exp(e.deltaY * 0.0012)));
+    target = Math.max(NEAR, Math.min(R * 3.4, target * Math.exp(e.deltaY * 0.0012)));
     wake();
   }, { passive: false });
-  const onPick = (e) => { picked = items.find((it) => it.p.id === e.detail) || null; wake(); };
-  stage.addEventListener("pick", onPick);
   // Keyboard: one tab stop; arrows move to the nearest frame in that direction.
   function focusItem(it) {
     focused = it;
@@ -776,7 +885,7 @@ function renderDrift() {
     if (e.target !== field) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key === "Enter" && focused) { e.preventDefault(); openViewer(focused.p.id); return; }
-    if (e.key === "+" || e.key === "=") { target = Math.max(R * 0.55, target * 0.8); wake(); return; }
+    if (e.key === "+" || e.key === "=") { target = Math.max(NEAR, target * 0.8); wake(); return; }
     if (e.key === "-") { target = Math.min(R * 3.4, target * 1.25); wake(); return; }
     const d = dirs[e.key];
     if (!d) return;
@@ -794,14 +903,14 @@ function renderDrift() {
     if (best) focusItem(best);
   });
   const onVis = () => { if (!document.hidden) kick(); };
-  const onKelvin = () => { readLight(); kick(); };
+  // The dial fires this up to 120 times a second while it is dragged: note it, read the colours once per frame.
+  const onKelvin = () => { lightDirty = true; kick(); };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("kelvin", onKelvin);
   return () => {
     cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer); clearTimeout(holdTimer);
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("kelvin", onKelvin);
-    stage.removeEventListener("pick", onPick);
     for (const im of cache.values()) { im.onload = null; im.src = ""; }
     cache.clear();
     canvas.width = canvas.height = 0;
@@ -848,364 +957,573 @@ function renderIndex() {
   return () => io.disconnect();
 }
 
-// ---------- view: similar ----------
-// The build lays photographs out by how they look; each is joined to its two
-// nearest look-alikes by a faint line.
-function renderConstellation() {
-  const wrap = h("div", { class: "constellation", role: "group", "aria-label": "Photographs by likeness. Arrow keys move between them" });
-  const plane = h("div", { class: "plane" });
-  const n = list.length;
-  const S = Math.max(1400, Math.sqrt(n) * 330);
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("class", "links");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("width", S); svg.setAttribute("height", S);
-  svg.setAttribute("viewBox", `0 0 ${S} ${S}`);
-  plane.style.width = plane.style.height = `${S}px`;
-  plane.append(svg);
-  wrap.append(plane);
-  const zoomBar = h("div", { class: "zoom-bar" },
-    h("button", { type: "button", class: "icon-btn", "aria-label": "Zoom in", onclick: () => sel.transition().duration(DUR[2]).call(z.scaleBy, 1.5) }, icon('<path d="M12 5v14M5 12h14"/>')),
-    h("button", { type: "button", class: "icon-btn", "aria-label": "Zoom out", onclick: () => sel.transition().duration(DUR[2]).call(z.scaleBy, 1 / 1.5) }, icon('<path d="M5 12h14"/>')),
-    h("button", { type: "button", class: "icon-btn", "aria-label": "Fit", onclick: () => fit(true) }, icon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>')));
-  stage.append(wrap, zoomBar);
-  const pos = new Map();
-  const ids = new Set(list.map((p) => p.id));
-  for (const p of list) { const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)]; pos.set(p.id, [ux * S, uy * S]); }
-  const seen = new Set();
-  for (const p of list) {
-    for (const q of (p.near || []).filter((id) => ids.has(id)).slice(0, 2)) {
-      const key = p.id < q ? `${p.id}|${q}` : `${q}|${p.id}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const [x1, y1] = pos.get(p.id), [x2, y2] = pos.get(q);
-      // Long lines across the field read as a network diagram; only near neighbours are joined.
-      if (Math.hypot(x2 - x1, y2 - y1) > S * 0.16) continue;
-      const l = document.createElementNS(NS, "line");
-      l.setAttribute("x1", x1); l.setAttribute("y1", y1); l.setAttribute("x2", x2); l.setAttribute("y2", y2);
-      l.dataset.a = p.id; l.dataset.b = q;
-      svg.append(l);
-    }
-  }
-  const stars = [];
-  for (const p of list) {
-    const [x, y] = pos.get(p.id);
-    const r = ratio(p), base = p.featured ? 200 : 150;
-    const w = r >= 1 ? base : base * r, hh = r >= 1 ? base / r : base;
-    const b = h("button", {
-      type: "button", class: "star", "data-id": p.id, "aria-label": ariaName(p),
-      style: `left:${(x - w / 2).toFixed(0)}px;top:${(y - hh / 2).toFixed(0)}px;width:${w.toFixed(0)}px;height:${hh.toFixed(0)}px`,
-      onclick: (e) => { if (!wrap._dragged) select1(p, e.currentTarget, e); },
-      onpointerenter: (e) => { if (e.pointerType === "mouse") light(p.id); }, onpointerleave: (e) => { if (e.pointerType === "mouse") light(null); },
-      onfocus: (e) => { light(p.id); if (e.currentTarget.matches(":focus-visible")) show(e.currentTarget); }, onblur: () => light(null),
-    }, img(p));
-    stars.push(b);
-    plane.append(b);
-  }
-  function light(id) {
-    plane.classList.toggle("is-tracing", !!id);
-    svg.querySelectorAll("line.on").forEach((l) => l.classList.remove("on"));
-    plane.querySelectorAll(".star.near").forEach((b) => b.classList.remove("near"));
-    if (!id) return;
-    plane.querySelector(`.star[data-id="${id}"]`)?.classList.add("near");
-    svg.querySelectorAll(`line[data-a="${id}"], line[data-b="${id}"]`).forEach((l) => {
-      l.classList.add("on");
-      plane.querySelector(`.star[data-id="${l.dataset.a === id ? l.dataset.b : l.dataset.a}"]`)?.classList.add("near");
-    });
-  }
-  const onPick = (e) => {
-    light(e.detail);
-    // The peek strip must never sit on the zoom buttons.
-    zoomBar.style.transform = "";
-    if (e.detail && !peek.hidden) {
-      const over = zoomBar.getBoundingClientRect().bottom - peek.getBoundingClientRect().top + 12;
-      if (over > 0) zoomBar.style.transform = `translateY(${-over}px)`;
-    }
-  };
-  stage.addEventListener("pick", onPick);
-  let kNow = 1;
-  const z = d3zoom().scaleExtent([0.1, 3]).on("zoom", (e) => {
-    kNow = e.transform.k;
-    plane.style.transform = `translate(${e.transform.x}px, ${e.transform.y}px) scale(${e.transform.k})`;
-    wrap.style.setProperty("--k", e.transform.k);
-    // Close up, the lines have done their job: they fade above 1.5x.
-    wrap.style.setProperty("--edge", String(Math.max(0, Math.min(1, (2 - e.transform.k) / 0.5))));
-    if (e.sourceEvent && /move/.test(e.sourceEvent.type)) wrap._dragged = true;
-  }).on("start", () => { wrap._dragged = false; });
-  const sel = select(wrap).call(z).on("dblclick.zoom", null);
-  // Keep a keyboard-focused frame on screen.
-  function show(el) {
-    const [x, y] = pos.get(el.dataset.id);
-    const r = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
-    if (r.left < wr.left + 40 || r.right > wr.right - 40 || r.top < wr.top + 40 || r.bottom > wr.bottom - 40) {
-      (reduce.matches ? sel : sel.transition().duration(DUR[2])).call(z.translateTo, x, y);
-    }
-  }
-  // Open close enough that frames are big enough to pick, centred on the densest cluster.
-  let centre = list[0]?.id;
-  function fit(whole) {
-    const W = wrap.clientWidth, H = wrap.clientHeight;
-    const kFit = Math.min(W / S, H / S) * 0.98;
-    let k = kFit, cx = S / 2, cy = S / 2;
-    if (!whole) {
-      k = Math.max(kFit, 64 / 150);
-      let best = 0;
-      for (const p of list) {
-        const [x, y] = pos.get(p.id);
-        let c = 0;
-        for (const q of list) { const [x2, y2] = pos.get(q.id); if (Math.abs(x - x2) < W / k / 2 && Math.abs(y - y2) < H / k / 2) c++; }
-        if (c > best) { best = c; cx = x; cy = y; centre = p.id; }
-      }
-    }
-    const t = zoomIdentity.translate(W / 2 - cx * k, H / 2 - cy * k).scale(k);
-    (whole && !reduce.matches ? sel.transition().duration(DUR[3]) : sel).call(z.transform, t);
-  }
-  fit(false);
-  const rv = rove(wrap, stars, (el) => pos.get(el.dataset.id));
-  rv.set(stars.find((b) => b.dataset.id === centre) || stars[0]);
-  wrap.addEventListener("keydown", (e) => {
-    if (e.key === "+" || e.key === "=") sel.transition().duration(DUR[2]).call(z.scaleBy, 1.4);
-    if (e.key === "-") sel.transition().duration(DUR[2]).call(z.scaleBy, 1 / 1.4);
-  });
-  return () => { sel.on(".zoom", null); stage.removeEventListener("pick", onPick); void kNow; };
+// ---------- view: colour ----------
+// A filter wheel, like the colour head of an enlarger: opaque gels round a hub.
+// The photographs sit on the wheel by colour (round) and lightness (dark inside,
+// light outside); a dozen black-and-white ones fill the hub. Turn the wheel, or
+// tap a gel, to bring a colour into the gate: that colour's photographs come out
+// on the strip beside it, dark to light. Turning the wheel is the colour filter,
+// so the rail and the other views follow it. Tapping a photograph opens it.
+const GELS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"];
+const GEL_HUE = { red: 0, orange: 30, yellow: 55, green: 120, cyan: 185, blue: 225, purple: 275, pink: 320 };
+const NEUTRALS = [BW, "grey", "black", "white"];
+function gelOf(p) {
+  const f = family(p);
+  if (GELS.includes(f)) return f;
+  if (neutral(p) || !p.family && (p.sat || 0) < 0.06) return BW;
+  const u = p.hue || 0;
+  return u < 15 || u >= 345 ? "red" : u < 45 ? "orange" : u < 70 ? "yellow" : u < 160 ? "green" : u < 200 ? "cyan" : u < 255 ? "blue" : u < 295 ? "purple" : "pink";
 }
-
-// ---------- view: colour wheel ----------
+const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+const lightness = (p) => p.light ?? 0.3;
+const HUB_MAX = 12;
+// Phones and tablets held upright: the wheel spans the screen, gate at the bottom.
+const mqUpright = window.matchMedia("(max-width: 900px) and (min-height: 501px)");
 function renderSpectrum() {
-  const n = list.length;
-  const size = Math.max(4.6, Math.min(13, 44 / Math.sqrt(n + 1)));
-  const wheel = h("div", { class: "spectrum", style: `--thumb:${size}%`, role: "group", "aria-label": "Photographs by colour. Arrow keys move between them" });
-  const ordered = list.slice().sort((a, b) => colourKey(a) - colourKey(b));
-  const neutrals = ordered.filter(neutral);
-  const spiral = new Map(neutrals.map((p, i) => [p.id, i]));
-  const at = new Map(), dots = [];
-  for (const p of ordered) {
-    let x, y;
-    if (neutral(p)) {
-      const i = spiral.get(p.id), a = i * 2.39996, r = 0.25 * Math.sqrt((i + 0.5) / neutrals.length);
-      x = 50 + 50 * r * Math.cos(a); y = 50 + 50 * r * Math.sin(a);
-    } else {
-      const a = ((p.hue || 0) - 90 + (rnd(p, 4) - 0.5) * 10) * Math.PI / 180;
-      const r = 0.36 + 0.55 * Math.min(1, (p.sat || 0) / 0.6) + (rnd(p, 5) - 0.5) * 0.08;
-      x = 50 + 50 * r * Math.cos(a); y = 50 + 50 * r * Math.sin(a);
-    }
-    const b = h("button", { type: "button", class: "hue-dot", "data-id": p.id, "aria-label": ariaName(p),
-      style: `left:${x.toFixed(2)}%;top:${y.toFixed(2)}%`, onclick: (e) => select1(p, e.currentTarget, e) }, img(p));
-    at.set(b, [x, y]);
-    dots.push(b);
-    wheel.append(b);
-  }
-  stage.append(h("div", { class: "spectrum-wrap" }, wheel));
-  rove(wheel, dots, (el) => at.get(el));
-}
-
-// ---------- view: time ----------
-// A calendar of months, sized to fill the screen. Film has its own row: a
-// scan date is not the day a frame was taken.
-function renderTimeline() {
-  const pool = listSkipping("month");
-  const byMonth = new Map();
-  for (const p of pool) {
-    if (!p._month) continue;
-    const e = byMonth.get(p._month) || { n: 0, ps: [] };
-    e.n++; e.ps.push(p);
-    byMonth.set(p._month, e);
-  }
-  const film = listSkipping("medium").filter((p) => isFilm(p) && matches(p, "month"));
-  const hasFilm = all.some(isFilm);
-  const years = [...new Set(all.filter((p) => p.year && !isFilm(p) && p._month).map((p) => p.year))].sort((a, b) => b - a);
-  const wrap = h("div", { class: "time" });
-  wrap.append(h("div", { class: "time-head", "aria-hidden": "true" }, h("span"), ...MONTHS.map((m, i) => h("span", { text: String(i + 1).padStart(2, "0") }))));
-  const central = (ps) => ps.slice().sort((a, b) => ps.reduce((s, q) => s + dist(a, q), 0) - ps.reduce((s, q) => s + dist(b, q), 0))[0];
-  // Up to three frames of a month, as a contact strip: the cover or the picks first.
-  const reps = (ps) => {
-    const first = ps.find((p) => p.cover) || ps.slice().sort((a, b) => (a.seq ?? 99) - (b.seq ?? 99)).find((p) => p.featured) || central(ps);
-    const rest = sequence(ps.filter((p) => p !== first), first).slice(0, 2);
-    return [first, ...rest];
-  };
-  const cell = (ps, n, on, aria, num, onclick) => h("li", {}, h("button", { type: "button", class: on ? "month is-on" : "month", style: `--c:${ps[0].avg || "#888"}`,
-    "aria-label": aria, "aria-pressed": on ? "true" : "false", onclick },
-    ...reps(ps).map((p) => h("img", { src: p.src.s, alt: "", loading: "lazy", decoding: "async", style: `object-position:${focusPos(p)}` })),
-    num ? h("span", { class: "m-num", "aria-hidden": "true", text: num }) : null,
-    h("span", { class: "m-n", "aria-hidden": "true", text: String(n) })));
-  for (const y of years) {
-    const row = h("ol", { class: "time-row", "aria-label": String(y) });
-    for (let m = 1; m <= 12; m++) {
-      const key = `${y}-${String(m).padStart(2, "0")}`;
-      const e = byMonth.get(key);
-      const num = String(m).padStart(2, "0");
-      if (!e) { row.append(h("li", { class: "m-none", "aria-hidden": "true" }, h("span", { class: "m-num", text: num }))); continue; }
-      row.append(cell(e.ps, e.n, state.month === key, `${MONTHS[m - 1]} ${y}, ${plural(e.n)}`, num,
-        () => go(() => { state.month = key; state.view = "index"; }, { drill: true })));
-    }
-    wrap.append(h("section", { class: "time-year" }, h("h2", { text: String(y) }), row));
-  }
-  if (hasFilm) {
-    const on = state.sel.medium.has("film") && state.sel.medium.size === 1;
-    const row = h("ol", { class: "time-row", "aria-label": "Film" });
-    if (film.length) row.append(cell(film, film.length, on, `Film, ${plural(film.length)}`, "",
-      () => go(() => { state.sel.medium.clear(); state.sel.medium.add("film"); state.view = "index"; }, { drill: true })));
-    else row.append(h("li", { class: "m-none", "aria-hidden": "true" }));
-    wrap.append(h("section", { class: "time-year time-film" }, h("h2", { text: "film" }), row));
-  }
+  const box = h("div", { class: "dial-box" });
+  const canvas = h("canvas", { class: "dial-canvas", "aria-hidden": "true" });
+  const dial = h("div", { class: "dial", tabindex: "0", role: "slider", "aria-label": "Colour wheel" }, canvas);
+  box.append(dial);
+  const strip = h("div", { class: "hue-strip" });
+  const wrap = h("div", { class: "spectrum" }, box, strip);
   stage.append(wrap);
-  // The calendar fills the room: cells as wide as the screen allows, rows as tall
-  // as the height allows (up to 1.5 times their width), the block centred. A tall
-  // cell shows its month as a strip of up to three frames.
-  const fitCells = () => {
-    // A phone on its side has the width for a whole year per row.
-    const phone = mqPhone.matches, half = phone && !(window.innerWidth >= 640 && window.innerWidth > window.innerHeight);
-    const cols = half ? 6 : 12, gap = phone ? 4 : 6, labelW = phone ? 44 : 64;
-    const rows = years.length * (half ? 2 : 1) + (hasFilm ? 1 : 0);
-    const top = stage.getBoundingClientRect().top + window.scrollY;
-    const avW = wrap.clientWidth - parseFloat(getComputedStyle(wrap).paddingLeft) * 2 - labelW;
-    const chrome = (phone ? 24 : 40) + (phone ? 0 : 24) + (years.length + 1) * (phone ? 10 : 8) + (phone ? 80 : 0);
-    const avH = window.innerHeight - top - chrome;
-    const cw = Math.floor(Math.max(phone ? 40 : 44, Math.min((avW - gap * (cols - 1)) / cols, 160)));
-    const ch = Math.floor(Math.max(Math.min(cw, phone ? 40 : 44), Math.min(cw * 1.5, (avH - gap * rows) / rows)));
-    wrap.style.setProperty("--cell", `${cw}px`);
-    wrap.style.setProperty("--cell-h", `${ch}px`);
-    wrap.style.setProperty("--cols", String(cols));
-    wrap.classList.toggle("is-strip", ch >= cw * 1.25);
-    wrap.style.paddingTop = "";
-    const used = wrap.scrollHeight;
-    const room = window.innerHeight - top - (phone ? 80 : 0);
-    if (room > used) wrap.style.paddingTop = `${Math.floor((room - used) / 2) + (phone ? 12 : 16)}px`;
-  };
-  fitCells();
-  const ro = new ResizeObserver(fitCells);
-  ro.observe(stage);
-  return () => ro.disconnect();
-}
+  const ctx = canvas.getContext("2d");
+  const pool = listSkipping("colour");
 
-// ---------- view: log (a departures board) ----------
-// By place when places are known; until then one row per month out shooting.
-function boardKey() { return all.length && all.filter((p) => p.place).length >= all.length * 0.6 ? "place" : "month"; }
-function renderDepartures() {
-  const key = boardKey();
-  const rows = new Map();
-  const add = (v, p, extra) => {
-    const r = rows.get(v) || { v, n: 0, ps: [], years: new Set(), days: new Set(), ...extra };
-    r.n++; r.ps.push(p); if (p.year) r.years.add(p.year); if (p._day) r.days.add(p._day);
-    rows.set(v, r);
-  };
-  if (key === "place") for (const p of listSkipping("place")) { if (p.place) add(lc(p.place), p); }
-  else {
-    for (const p of listSkipping("month")) if (p._month) add(p._month, p);
-    for (const p of listSkipping("medium").filter((q) => isFilm(q) && matches(q, "month"))) add("film", p, { film: true });
+  // The wheel's gels: each as wide as its share of the archive (never too thin to
+  // tap), counted over every photograph so the wheel keeps its shape under filters.
+  const total = new Map(GELS.map((g) => [g, 0]));
+  let hubAll = 0;
+  for (const p of all) { const g = gelOf(p); if (g === BW) hubAll++; else total.set(g, total.get(g) + 1); }
+  const present = GELS.filter((g) => total.get(g) > 0);
+  const wts = present.map((g) => Math.pow(total.get(g), 0.75));
+  let spans = wts.map(() => 360 / Math.max(1, present.length));
+  const MIN = Math.min(18, 360 / Math.max(1, present.length));
+  for (let k = 0; k < 6 && present.length; k++) {
+    const small = spans.map((s) => k > 0 && s <= MIN + 0.001);
+    const fixed = small.filter(Boolean).length * MIN;
+    const rest = wts.reduce((s, w, i) => s + (small[i] ? 0 : w), 0) || 1;
+    spans = wts.map((w, i) => (small[i] ? MIN : Math.max(MIN, ((360 - fixed) * w) / rest)));
   }
-  const sorted = [...rows.values()].sort(key === "place" ? (a, b) => b.n - a.n || a.v.localeCompare(b.v) : (a, b) => (!!a.film - !!b.film) || b.v.localeCompare(a.v));
-  const wrap = h("div", { class: "board-wrap" });
-  stage.append(wrap);
-  const phone = window.innerWidth <= 640;
-  // Flaps stay readable on a phone: 14px everywhere, and fewer columns instead.
-  const flapPx = 14;
-  const nw = Math.max(2, String(Math.max(0, ...sorted.map((r) => r.n))).length);
-  const pad = (n) => String(n).padStart(nw, "0");
-  const lightOf = (r) => { const c = {}; r.ps.forEach((p) => p.time && (c[p.time] = (c[p.time] || 0) + 1)); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || ""; };
-  const camerasOf = (r) => { const c = [...new Set(r.ps.map((p) => lc(p.camera)).filter(Boolean))].sort(); return c.length ? c.join("/") : "—"; };
-  // [name, value, width, right-aligned]
-  const cols = key === "place"
-    ? [["place", (r) => r.v, 18], ["years", (r) => { const y = [...r.years].sort(); return y.length ? (y[0] === y.at(-1) ? `${y[0]}` : `${y[0]}-${String(y.at(-1)).slice(2)}`) : ""; }, 7], ["frames", (r) => pad(r.n), nw, true]]
-    : [["month", (r) => (r.film ? "film" : `${mon(Number(r.v.slice(5)) - 1)} ${r.v.slice(0, 4)}`), 8],
-       ["frames", (r) => pad(r.n), nw, true],
-       ["days", (r) => (r.film ? "" : String(r.days.size).padStart(2, "0")), 2, true],
-       ["camera", (r) => (r.film ? "—" : camerasOf(r)), Math.max(1, ...sorted.map((r) => (r.film ? 1 : camerasOf(r).length)))],
-       ["light", (r) => (r.film ? "" : lightOf(r)), 7]];
-  // Fit the board to the screen: drop the least useful columns first.
-  // The board's own frame and padding, and the page gutters, come off the width.
-  const gutter = parseFloat(getComputedStyle(wrap).paddingLeft) || 16;
-  const avail = Math.min((wrap.clientWidth || window.innerWidth) - 2 * gutter, 980) - (phone ? 34 : 54);
-  const per = flapPx * 1.05 + 2, colGap = phone ? 10 : 18;
-  const width = () => cols.reduce((s, c) => s + Math.max(c[2] * per, c[0].length * 7), 0) + (cols.length - 1) * colGap;
-  // On a phone: month · frames · days. Camera and light stay in the filters and the viewer.
-  if (phone) for (const drop of ["camera", "light"]) { const i = cols.findIndex((c) => c[0] === drop); if (i > 0) cols.splice(i, 1); }
-  for (const drop of ["light", "days", "years", "camera"]) {
-    if (width() <= avail) break;
-    const i = cols.findIndex((c) => c[0] === drop);
-    if (i > 0) cols.splice(i, 1);
+  { const sum = spans.reduce((a, b) => a + b, 0) || 1; spans = spans.map((s) => (s * 360) / sum); }
+  let at = -spans[0] / 2;
+  const sectors = present.map((g, i) => { const s = { g, a0: at, a1: at + spans[i], mid: at + spans[i] / 2, n: 0 }; at += spans[i]; return s; });
+  const neutralFams = NEUTRALS.filter((f) => all.some((p) => family(p) === f || (f === BW && gelOf(p) === BW)));
+  // Each colour's photographs, dark to light: the strip's order and the viewer's.
+  const setOf = new Map([BW, ...GELS].map((g) => [g, pool.filter((p) => gelOf(p) === g).sort((a, b) => lightness(a) - lightness(b))]));
+
+  // Where each photograph sits, in fractions of the wheel's radius.
+  const HUB = 0.37, BAND0 = 0.43, BAND1 = 0.79, GEL0 = 0.82, GEL1 = 0.97;
+  const tiles = [];
+  for (const s of sectors) {
+    const ps = setOf.get(s.g);
+    s.n = ps.length;
+    if (!ps.length) continue;
+    const gap = Math.min(3, (s.a1 - s.a0) * 0.12);
+    const span = ((s.a1 - s.a0 - gap) * Math.PI) / 180, D = BAND1 - BAND0, A = span * (BAND0 + BAND1) / 2;
+    let rows = Math.max(1, Math.min(ps.length, Math.round(Math.sqrt((ps.length * D) / A))));
+    const per = Math.ceil(ps.length / rows);
+    rows = Math.ceil(ps.length / per);
+    for (let r = 0; r < rows; r++) {
+      const row = ps.slice(r * per, (r + 1) * per).sort((a, b) => wrap180((a.hue || 0) - GEL_HUE[s.g]) - wrap180((b.hue || 0) - GEL_HUE[s.g]));
+      const rr = BAND0 + (D * (r + 0.5)) / rows;
+      const size = Math.min((span * rr) / per, D / rows) * 0.9;
+      row.forEach((p, i) => tiles.push({ p, g: s.g, a: s.a0 + gap / 2 + ((s.a1 - s.a0 - gap) * (i + 0.5 + (per - row.length) / 2)) / per, r: rr, size }));
+    }
   }
-  const GLYPH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const timers = [];
-  const flaps = (text, w, seed, right) => {
-    const t = String(text).toUpperCase();
-    const s = (right ? t.padStart(w) : t.padEnd(w)).slice(0, w);
-    return h("span", { class: "flaps", "aria-hidden": "true" }, [...s].map((ch, i) => {
-      const el = h("span", { class: "flap", text: ch === " " ? " " : ch });
-      if (!reduce.matches && ch !== " ") {
-        let k = 3 + ((i + seed) % 4);
-        el.textContent = GLYPH[(i * 11 + seed) % GLYPH.length];
-        const t = setInterval(() => { if (--k <= 0) { el.textContent = ch; clearInterval(t); } else el.textContent = GLYPH[(k * 13 + i + seed) % GLYPH.length]; }, 42);
-        timers.push(t);
-      }
-      return el;
-    }));
-  };
-  const board = h("table", { class: "board board-housing" },
-    h("caption", { class: "visually-hidden", text: key === "place" ? "Places" : "Months out shooting" }),
-    h("thead", {}, h("tr", {}, ...cols.map(([name, , , right]) => h("th", { scope: "col", class: right ? "c-n" : "", text: name })))));
-  const tb = h("tbody");
-  sorted.slice(0, 80).forEach((r, ri) => {
-    const pick = () => go(() => {
-      if (key === "place") { state.sel.place.clear(); state.sel.place.add(r.v); }
-      else if (r.film) { state.sel.medium.clear(); state.sel.medium.add("film"); }
-      else state.month = r.v;
-      state.view = "index";
-    }, { drill: true });
-    const on = key === "place" ? state.sel.place.has(r.v) : r.film ? state.sel.medium.has("film") && state.sel.medium.size === 1 : state.month === r.v;
-    const cells = cols.map(([, fn, w, right], i) => {
-      const text = fn(r);
-      if (i === 0) {
-        const spoken = r.film ? "Film" : key === "place" ? cap(text) : `${MONTHS[Number(r.v.slice(5)) - 1]} ${r.v.slice(0, 4)}`;
-        return h("th", { scope: "row" }, h("button", { type: "button", class: on ? "board-go is-on" : "board-go", onclick: pick, "aria-pressed": on ? "true" : "false", "aria-label": `${spoken}, ${plural(r.n)}` }, flaps(text, w, ri * 3)));
-      }
-      return h("td", { class: right ? "c-n" : "" }, flaps(text, w, ri * 3 + i, right), h("span", { class: "visually-hidden", text }));
+  // The hub holds at most a dozen, spread from light to dark, large enough to read;
+  // the rest come out on the strip when black and white is chosen.
+  const bwAll = setOf.get(BW).slice().reverse();
+  const hubPs = bwAll.length <= HUB_MAX ? bwAll : Array.from({ length: HUB_MAX }, (_, i) => bwAll[Math.round((i * (bwAll.length - 1)) / (HUB_MAX - 1))]);
+  // Laid out as a tidy cross of squares (a 4 x 4 grid without its corners), filled from the middle.
+  {
+    const cellR = (HUB - 0.03) / Math.sqrt(5);
+    const slots = [];
+    for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
+      if ((gx === 0 || gx === 3) && (gy === 0 || gy === 3)) continue;
+      slots.push([(gx - 1.5) * cellR, (gy - 1.5) * cellR]);
+    }
+    slots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+    hubPs.forEach((p, i) => {
+      const [x, y] = slots[i];
+      tiles.push({ p, g: BW, a: (Math.atan2(x, -y) * 180) / Math.PI, r: Math.hypot(x, y), size: cellR * 0.9 });
     });
-    tb.append(h("tr", { class: on ? "is-on" : "", onclick: (e) => { if (!e.target.closest("button")) pick(); } }, ...cells));
+  }
+
+  // ---------- pictures: one small atlas, not a hundred decoded thumbnails ----------
+  // Frames on the wheel are drawn 12-60px across, so each thumbnail is decoded
+  // once, cropped square around its focus into a cell of one small canvas
+  // (about 5-8 MB for the lot, where the decoded thumbnails took about 66), and
+  // let go. Only the frame under a mouse (the lens) keeps a larger picture.
+  const DPR0 = Math.min(2, window.devicePixelRatio || 1);
+  const T = DPR0 >= 1.5 ? 160 : 128;
+  const onWheel = [...new Set(tiles.map((t) => t.p))];
+  const cols = Math.max(1, Math.ceil(Math.sqrt(onWheel.length)));
+  const atlas = document.createElement("canvas");
+  atlas.width = cols * T; atlas.height = Math.max(1, Math.ceil(onWheel.length / cols)) * T;
+  const actx = atlas.getContext("2d");
+  const cell = new Map();
+  const loading = new Set();
+  let artDirty = false;
+  const square = (im, p, g, x, y, d) => {
+    const iw = im.naturalWidth, ih = im.naturalHeight, side = Math.min(iw, ih);
+    const [fx, fy] = Array.isArray(p.focus) ? p.focus : [0.5, 0.5];
+    const sx = Math.max(0, Math.min(iw - side, iw * fx - side / 2)), sy = Math.max(0, Math.min(ih - side, ih * fy - side / 2));
+    g.drawImage(im, sx, sy, side, side, x, y, d, d);
+  };
+  onWheel.forEach((p, i) => {
+    const c = { x: (i % cols) * T, y: Math.floor(i / cols) * T, ok: false };
+    cell.set(p.id, c);
+    const im = new Image();
+    im.decoding = "async";
+    loading.add(im);
+    im.onload = () => {
+      loading.delete(im);
+      actx.imageSmoothingQuality = "high";
+      square(im, p, actx, c.x, c.y, T);
+      c.ok = true; im.onload = im.onerror = null; im.src = "";
+      artDirty = true; kick();
+    };
+    im.onerror = () => { loading.delete(im); im.onload = im.onerror = null; };
+    im.src = p.src.s;
   });
-  board.append(tb);
-  wrap.append(board);
-  return () => timers.forEach(clearInterval);
+  // The lens: the frame under the mouse, drawn about three times larger from its own file.
+  const lens = new Map();
+  const lensPic = (p) => {
+    let im = lens.get(p.id);
+    if (!im) {
+      if (lens.size >= 3) { const [k, old] = lens.entries().next().value; old.onload = null; old.src = ""; lens.delete(k); }
+      im = new Image(); im.decoding = "async";
+      im.onload = () => { im.ok = true; kick(); };
+      im.src = p.src.s;
+      lens.set(p.id, im);
+    }
+    return im;
+  };
+
+  // ---------- state of the wheel ----------
+  const chosen = () => [...state.sel.colour];
+  const gelsOn = () => new Set(chosen().filter((f) => GELS.includes(f)));
+  const hubOn = () => chosen().some((f) => NEUTRALS.includes(f));
+  const lastGel = () => chosen().filter((f) => GELS.includes(f)).at(-1) || null;
+  let W = 1, H = 1, dpr = 1, cx = 0, cy = 0, R = 1, N = 90;
+  let rho = 0, target = 0, raf = 0, last = performance.now();
+  let hover = null;
+  let steel = "", steelHi = "", voidC = "", light = "", ink2 = "";
+  const readColours = () => {
+    const cs = getComputedStyle(document.documentElement);
+    const rgb = (n) => `rgb(${cs.getPropertyValue(n).trim().split(/\s+/).join(",")})`;
+    steel = rgb("--steel2-rgb"); steelHi = rgb("--steel-hi-rgb"); voidC = rgb("--void-rgb"); light = rgb("--light-rgb"); ink2 = rgb("--ink2-rgb");
+  };
+  readColours();
+  const toGate = (g, from = rho) => { const s = sectors.find((x) => x.g === g); return s ? from + wrap180(N - s.mid - from) : from; };
+  const sectorAt = (screenDeg) => { const a = wrap180(screenDeg - rho); return sectors.find((s) => wrap180(a - s.a0) >= 0 && wrap180(a - s.a0) < s.a1 - s.a0) || null; };
+  // Upright phones: the wheel runs gutter to gutter, its gate at the bottom over
+  // the strip; the strip takes the height that is left (the view scrolls if a short
+  // phone leaves too little). Elsewhere: the wheel fills its box, gate to the right.
+  const MARK = 20;
+  function layout() {
+    const upright = mqUpright.matches;
+    if (upright) {
+      const g = parseFloat(getComputedStyle(box).marginLeft) || 16;
+      // Phones: always the full width. Tablets: no taller than leaves the strip a good share.
+      const full = wrap.clientWidth - 2 * g;
+      const d = Math.min(full, Math.max(Math.min(full, 420), wrap.clientHeight * 0.74 - MARK));
+      box.style.height = `${Math.round(d + MARK + 4)}px`;
+    } else box.style.height = "";
+    return upright;
+  }
+  function size() {
+    const upright = layout();
+    W = box.clientWidth; H = box.clientHeight;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+    const was = N;
+    N = upright ? 180 : 90;
+    if (upright) { R = Math.max(40, Math.min(W / 2 - 1, (H - MARK - 4) / 2)); cx = W / 2; cy = R + 2; }
+    else { R = Math.max(40, Math.min(W, H) / 2 - 18); cx = W / 2; cy = H / 2; }
+    if (was !== N) { const g = lastGel(); if (g) rho = target = toGate(g); }
+    fitStrip();
+    draw();
+  }
+  // A phone's strip: one row of large frames with a colour chosen (two if it is tall);
+  // the colour cards with none.
+  function fitStrip() {
+    const sh = strip.clientHeight;
+    if (N === 180 && sh) {
+      const rows = chosen().length && sh >= 300 ? 2 : 1;
+      const tile = Math.floor((sh - 22 - rows * 12) / rows);
+      strip.style.setProperty("--rows", String(rows));
+      strip.style.setProperty("--tile", `${Math.max(72, Math.min(220, tile))}px`);
+    } else { strip.style.removeProperty("--rows"); strip.style.removeProperty("--tile"); }
+  }
+  // The hub is the axle: its dozen frames stay upright and still while the ring turns.
+  const pos = (t) => {
+    const a = ((t.a + (t.g === BW ? 0 : rho)) * Math.PI) / 180;
+    return [cx + t.r * R * Math.sin(a), cy - t.r * R * Math.cos(a), t.size * R];
+  };
+  const arc = (r0, r1, a0, a1) => {
+    const s = ((a0 - 90) * Math.PI) / 180, e = ((a1 - 90) * Math.PI) / 180;
+    ctx.beginPath(); ctx.arc(cx, cy, r1, s, e); ctx.arc(cx, cy, r0, e, s, true); ctx.closePath();
+  };
+  // A frame is never tinted: a dimmed one is darkened with neutral black, not washed with the room.
+  function drawTile(t, x, y, d, dim, big) {
+    const c = cell.get(t.p.id);
+    const hi = big ? lensPic(t.p) : null;
+    if (hi?.ok) square(hi, t.p, ctx, x - d / 2, y - d / 2, d);
+    else if (c?.ok) ctx.drawImage(atlas, c.x, c.y, T, T, x - d / 2, y - d / 2, d, d);
+    else { ctx.fillStyle = t.p.avg || "#333"; ctx.fillRect(x - d / 2, y - d / 2, d, d); }
+    if (dim) { ctx.fillStyle = "rgba(0,0,0,0.62)"; ctx.fillRect(x - d / 2, y - d / 2, d, d); }
+  }
+  let dragging = false, rotating = false;
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const on = gelsOn(), any = chosen().length > 0, hub = hubOn();
+    // While the wheel turns under a finger, the gel in the gate lights up.
+    const preview = rotating ? sectorAt(N)?.g : null;
+    const lit = (g) => (preview ? g === preview : on.has(g));
+    const dimGels = any || !!preview;
+    // The housing: a steel disc, then the gels, opaque, lit from behind.
+    ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    for (const s of sectors) {
+      arc(R * GEL0, R * GEL1, s.a0 + rho, s.a1 + rho);
+      ctx.fillStyle = FAMILY[s.g]; ctx.fill();
+      // An unlit gel goes dark (neutral black), it never turns see-through.
+      if (!s.n || (dimGels && !lit(s.g))) { ctx.fillStyle = `rgba(0,0,0,${!s.n ? 0.75 : 0.6})`; ctx.fill(); }
+    }
+    // Backlight: brighter toward the middle of the ring, darker at its edges.
+    const g = ctx.createRadialGradient(cx, cy, R * GEL0, cx, cy, R * GEL1);
+    g.addColorStop(0, "rgba(0,0,0,0.32)"); g.addColorStop(0.45, "rgba(255,255,255,0.1)"); g.addColorStop(1, "rgba(0,0,0,0.38)");
+    ctx.fillStyle = g; arc(R * GEL0, R * GEL1, 0, 360); ctx.fill();
+    // Seams between the gels.
+    ctx.strokeStyle = steel; ctx.lineWidth = 2;
+    for (const s of sectors) {
+      const a = ((s.a0 + rho) * Math.PI) / 180;
+      ctx.beginPath(); ctx.moveTo(cx + R * GEL0 * Math.sin(a), cy - R * GEL0 * Math.cos(a)); ctx.lineTo(cx + R * GEL1 * Math.sin(a), cy - R * GEL1 * Math.cos(a)); ctx.stroke();
+    }
+    // A chosen gel glows on the rim.
+    for (const s of sectors) {
+      if (!lit(s.g)) continue;
+      ctx.save(); ctx.shadowColor = FAMILY[s.g]; ctx.shadowBlur = 16;
+      arc(R * GEL1, R * 0.998, s.a0 + rho + 0.6, s.a1 + rho - 0.6); ctx.fillStyle = FAMILY[s.g]; ctx.fill(); ctx.restore();
+    }
+    // The plate the photographs sit on, and the hub.
+    ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, R * GEL0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = voidC; ctx.beginPath(); ctx.arc(cx, cy, R * (BAND1 + 0.012), 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = hub ? light : steelHi; ctx.beginPath(); ctx.arc(cx, cy, R * (HUB + 0.035), 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#181a1b"; ctx.beginPath(); ctx.arc(cx, cy, R * (HUB + 0.02), 0, Math.PI * 2); ctx.fill();
+    ctx.imageSmoothingQuality = "high";
+    for (const t of tiles) {
+      const [x, y, d] = pos(t);
+      t.x = x; t.y = y; t.d = d;
+      if (t === hover) continue;
+      const dim = (any || preview) && !(t.g === BW ? !preview && hub : lit(t.g));
+      drawTile(t, x, y, d, dim, false);
+    }
+    // The gate: a window over the gel ring and an index mark outside the rim. Dark
+    // (a closed shutter) until a colour is chosen, so it never implies a choice.
+    const gs = 7, open = any || !!preview;
+    const na = (N * Math.PI) / 180, nx = Math.sin(na), ny = -Math.cos(na), px = -ny, py = nx;
+    if (!open) {
+      arc(R * (GEL0 - 0.012), R * 1.0, N - gs, N + gs);
+      ctx.fillStyle = "rgba(0,0,0,0.78)"; ctx.fill();
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = open ? light : steelHi;
+    arc(R * (GEL0 - 0.012), R * 1.0, N - gs, N + gs); ctx.stroke();
+    ctx.fillStyle = open ? light : steelHi;
+    ctx.beginPath();
+    ctx.moveTo(cx + nx * (R + 3), cy + ny * (R + 3));
+    ctx.lineTo(cx + nx * (R + 15) + px * 8, cy + ny * (R + 15) + py * 8);
+    ctx.lineTo(cx + nx * (R + 15) - px * 8, cy + ny * (R + 15) - py * 8);
+    ctx.closePath(); ctx.fill();
+    // The frame under the mouse, larger, on top: a lens. It never moves the wheel.
+    if (hover) {
+      const t = hover, d = Math.max(t.d * 2.8, R * 0.32);
+      const x = Math.max(d / 2 + 4, Math.min(W - d / 2 - 4, t.x)), y = Math.max(d / 2 + 4, Math.min(H - d / 2 - 4, t.y));
+      ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(x - d / 2 - 2, y - d / 2 + 4, d + 4, d + 4);
+      drawTile(t, x, y, d, false, true);
+      ctx.strokeStyle = light; ctx.lineWidth = 2; ctx.strokeRect(x - d / 2 - 1, y - d / 2 - 1, d + 2, d + 2);
+    }
+  }
+  function tick(now) {
+    raf = 0;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    let moving = false;
+    if (!dragging) {
+      const d = target - rho;
+      if (Math.abs(d) > 0.05) { rho += reduce.matches ? d : d * (1 - Math.exp(-dt * 9)); moving = true; } else rho = target;
+    }
+    if (coloursDirty) { coloursDirty = false; readColours(); }
+    if (artDirty && cards.length && !cardsDone && (!loading.size || now - cardPainted > 600)) { artDirty = false; cardPainted = now; paintCards(); }
+    draw();
+    if (moving && !document.hidden) raf = requestAnimationFrame(tick);
+  }
+  function kick() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
+
+  // ---------- choosing ----------
+  function choose(g, toggle) {
+    const fams = g === BW ? neutralFams : [g];
+    const same = fams.every((f) => state.sel.colour.has(f)) && state.sel.colour.size === fams.length;
+    state.sel.colour.clear();
+    if (!(toggle && same)) fams.forEach((f) => state.sel.colour.add(f));
+    railReveal = true;
+    update();
+  }
+  const stops = [...sectors.map((s) => s.g), ...(hubAll ? [BW] : [])];
+  const nameOf = (g) => (g === BW ? "black & white" : g);
+  function describe() {
+    const c = chosen();
+    const g = hubOn() && !lastGel() ? BW : lastGel();
+    const i = g ? stops.indexOf(g) : -1;
+    dial.setAttribute("aria-valuemin", "0");
+    dial.setAttribute("aria-valuemax", String(stops.length));
+    dial.setAttribute("aria-valuenow", String(i + 1));
+    dial.setAttribute("aria-valuetext", c.length ? `${c.map(nameOf).join(", ")}, ${plural(list.length)}` : `every colour, ${plural(pool.length)}`);
+  }
+  // The strip. With a colour chosen: its photographs, dark to light, each over a
+  // bar of its own grey (the lightness axis); a tap opens one. With none: a card
+  // per colour, four of its frames and how many there are; a tap chooses it.
+  let cards = [], cardUrls = [], cardsDone = false;
+  const paper = document.createElement("canvas");
+  // Painted offscreen, then each card gets a plain picture: a canvas in the page
+  // would be a compositing layer of its own (nine more on a phone).
+  function paintCards() {
+    if (!cards.length || cardsDone) return;
+    const settled = !loading.size;
+    for (const { g, art, el } of cards) {
+      const ps = tiles.filter((t) => t.g === g).map((t) => t.p);
+      const pick = ps.length <= 4 ? ps : [0, 1, 2, 3].map((i) => ps[Math.round((i * (ps.length - 1)) / 3)]);
+      const S = art.width, half = S / 2, gc = art.getContext("2d");
+      gc.fillStyle = "#0b0b0b"; gc.fillRect(0, 0, S, S);
+      // Four frames in quarters; fewer share the card (one whole, two in bands, three: a band and two quarters).
+      const boxes = { 1: [[0, 0, S, S]], 2: [[0, 0, S, half], [0, half, S, half]], 3: [[0, 0, S, half], [0, half, half, half], [half, half, half, half]] }[pick.length]
+        || [[0, 0, half, half], [half, 0, half, half], [0, half, half, half], [half, half, half, half]];
+      pick.forEach((p, i) => {
+        const c = cell.get(p.id), [x, y, w, hh] = boxes[i];
+        const k = Math.min(w, hh) / Math.max(w, hh), sw = w >= hh ? T : T * k, sh = hh >= w ? T : T * k;
+        if (c?.ok) gc.drawImage(atlas, c.x + (T - sw) / 2, c.y + (T - sh) / 2, sw, sh, x + 1, y + 1, w - 2, hh - 2);
+        else { gc.fillStyle = p.avg || "#333"; gc.fillRect(x + 1, y + 1, w - 2, hh - 2); }
+      });
+      art.toBlob((blob) => {
+        if (!blob || !el.isConnected) return;
+        const u = URL.createObjectURL(blob);
+        cardUrls.push(u);
+        const old = el.dataset.u;
+        el.onload = () => { if (old) URL.revokeObjectURL(old); };
+        el.dataset.u = u; el.src = u;
+      }, "image/webp", 0.9);
+    }
+    if (settled) cardsDone = true;
+  }
+  let cardPainted = 0;
+  function fill() {
+    const c = chosen().length > 0;
+    const gl = lastGel() || (hubOn() ? BW : null);
+    strip.style.setProperty("--gel", gl ? FAMILY[gl] : "transparent");
+    strip.classList.toggle("is-chosen", c);
+    strip.classList.toggle("is-cards", !c);
+    cards = [];
+    if (!c) {
+      const ol = h("ol", { class: "hue-tiles hue-cards", role: "group", "aria-label": "Colours" });
+      const S = Math.round(Math.min(320, 160 * DPR0));
+      for (const g of [...(hubAll ? [BW] : []), ...sectors.map((s) => s.g)]) {
+        const n = setOf.get(g).length;
+        const art = document.createElement("canvas");
+        art.width = art.height = S;
+        const el = h("img", { class: "hue-card-art", alt: "", width: S, height: S, draggable: "false" });
+        cards.push({ g, art, el });
+        ol.append(h("li", {}, h("button", { type: "button", class: "hue-card", "data-g": g, disabled: !n, "aria-label": `${cap(nameOf(g))}, ${plural(n)}`,
+          onclick: () => choose(g, false) }, el,
+          h("span", { class: "hue-card-foot" }, h("span", { class: "hue-bar", style: `background:${FAMILY[g]}` }), h("span", { class: "hue-card-n", text: String(n) })))));
+      }
+      strip.replaceChildren(ol);
+      cardsDone = false; paintCards();
+    } else {
+      const shown = list.slice().sort((a, b) => lightness(a) - lightness(b));
+      const ol = h("ol", { class: "hue-tiles", role: "group", "aria-label": `${chosen().map(nameOf).join(", ")}, dark to light` });
+      for (const p of shown) {
+        const bar = `hsl(0 0% ${Math.round(Math.min(1, lightness(p) / 0.72) * 92 + 4)}%)`;
+        ol.append(h("li", {}, h("button", { type: "button", class: "hue-tile", "data-id": p.id, "aria-label": ariaName(p),
+          onclick: () => openViewer(p.id, { set: shown }) }, img(p), h("span", { class: "hue-bar", style: `background:${bar}` }))));
+      }
+      if (!shown.length) ol.append(h("li", { class: "hue-none" }, h("p", { text: "nothing matches" })));
+      strip.replaceChildren(ol);
+    }
+    strip.scrollTo({ left: 0, top: 0 });
+    const btns = [...strip.querySelectorAll(".hue-tile, .hue-card:not(:disabled)")];
+    if (btns.length) rove(strip.firstChild, btns, (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  }
+  // On a phone the strip comes out of the gate: with a colour chosen, the view
+  // scrolls just far enough to show it whole; with none, it goes back to the wheel.
+  let shownFor = null;
+  function reveal() {
+    const key = chosen().join();
+    if (key === shownFor || N !== 180) { shownFor = key; return; }
+    shownFor = key;
+    const want = key ? Math.max(0, strip.offsetTop + strip.offsetHeight - wrap.clientHeight + 8) : 0;
+    if (Math.abs(wrap.scrollTop - want) > 2) wrap.scrollTo({ top: want, behavior: reduce.matches ? "auto" : "smooth" });
+  }
+  function refresh() {
+    const g = lastGel();
+    if (g) target = toGate(g);
+    if (reduce.matches) rho = target;
+    describe(); fitStrip(); fill(); kick(); reveal();
+  }
+
+  // ---------- touch, mouse, keys ----------
+  const angleAt = (e) => { const r = canvas.getBoundingClientRect(); return (Math.atan2(e.clientX - r.left - cx, -(e.clientY - r.top - cy)) * 180) / Math.PI; };
+  const radiusAt = (e) => { const r = canvas.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - cx, e.clientY - r.top - cy) / R; };
+  function hitTile(e, slop = 0) {
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = Infinity;
+    for (const t of tiles) {
+      const dd = Math.max(Math.abs(x - t.x), Math.abs(y - t.y));
+      if (dd <= Math.max(t.d / 2 + slop, 6) && dd < bd) { bd = dd; best = t; }
+    }
+    return best;
+  }
+  let a0 = 0, x0 = 0, y0 = 0, moved = 0, vel = 0, tPrev = 0, pid = null;
+  dial.addEventListener("pointerdown", (e) => {
+    if (e.button > 0 || pid != null) return;
+    pid = e.pointerId; dragging = true; rotating = false; moved = 0; vel = 0;
+    a0 = angleAt(e); x0 = e.clientX; y0 = e.clientY; tPrev = e.timeStamp;
+  });
+  dial.addEventListener("pointermove", (e) => {
+    if (!dragging || e.pointerId !== pid) {
+      if (e.pointerType !== "mouse" || dragging) return;
+      const t = radiusAt(e) < BAND1 + 0.02 ? hitTile(e) : null;
+      dial.classList.toggle("is-over", !!t || radiusAt(e) <= 1);
+      if (t !== hover) { hover = t; kick(); }
+      return;
+    }
+    moved = Math.max(moved, Math.hypot(e.clientX - x0, e.clientY - y0));
+    if (moved > 8 && !rotating) { rotating = true; dial.setPointerCapture(e.pointerId); dial.classList.add("is-turning"); hover = null; a0 = angleAt(e); }
+    if (!rotating) return;
+    if (radiusAt(e) < 0.12) return;
+    const a = angleAt(e), d = wrap180(a - a0), dt = Math.max(1, e.timeStamp - tPrev);
+    rho += d; target = rho; a0 = a; tPrev = e.timeStamp;
+    vel = vel * 0.6 + (d / dt) * 1000 * 0.4;
+    draw();
+  });
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null; dragging = false;
+    dial.classList.remove("is-turning");
+    if (rotating) {
+      rotating = false;
+      // Let go: the wheel coasts a little, then settles with a gel in the gate.
+      const coast = reduce.matches ? 0 : Math.max(-120, Math.min(120, vel * 0.18));
+      const s = sectorAt(N - coast) || sectorAt(N);
+      if (s) { choose(s.g, false); target = toGate(s.g, rho + coast); }
+      kick();
+      return;
+    }
+    if (e.type !== "pointerup") return;
+    // A tap: a gel or the hub chooses it (again puts it back); a photograph opens,
+    // and the wheel stays where it is under the finger.
+    const r = radiusAt(e);
+    if (r > BAND1 + 0.02 && r <= 1.1) { const s = sectorAt(angleAt(e)); if (s && s.n) choose(s.g, true); return; }
+    const t = hitTile(e, e.pointerType === "mouse" ? 0 : 4);
+    // Opened on the tap's click, not here: a viewer opened on pointerup would take
+    // the click that follows a touch, on its backdrop, and close again.
+    if (t) { hover = null; tapOpen = t; clearTimeout(tapTimer); tapTimer = setTimeout(openTapped, 450); return; }
+    if (r < HUB + 0.04 && hubAll) choose(BW, true);
+  };
+  let tapOpen = null, tapTimer = 0;
+  function openTapped() {
+    clearTimeout(tapTimer);
+    const t = tapOpen; tapOpen = null;
+    if (t) openViewer(t.p.id, { set: setOf.get(t.g) });
+  }
+  dial.addEventListener("pointerup", end);
+  dial.addEventListener("pointercancel", end);
+  dial.addEventListener("click", () => { if (tapOpen) openTapped(); });
+  dial.addEventListener("pointerleave", () => { dial.classList.remove("is-over"); if (hover) { hover = null; kick(); } });
+  dial.addEventListener("keydown", (e) => {
+    const cur = stops.indexOf(hubOn() && !lastGel() ? BW : lastGel());
+    let next = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = stops[(cur + 1) % stops.length];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = stops[(cur <= 0 ? stops.length : cur) - 1];
+    else if (e.key === "Home") next = stops[0];
+    else if (e.key === "End") next = stops.at(-1);
+    else if ((e.key === "Delete" || e.key === "Backspace" || e.key === "Escape") && chosen().length) { e.preventDefault(); e.stopPropagation(); state.sel.colour.clear(); update(); return; }
+    else if (e.key === "Enter") { e.preventDefault(); strip.querySelector("[tabindex='0']")?.focus(); return; }
+    if (next == null) return;
+    e.preventDefault();
+    choose(next, false);
+  });
+  // Where the frames are drawn (page coordinates), for tests; read-only.
+  dial._frames = () => { const r = canvas.getBoundingClientRect(); return tiles.map((t) => ({ id: t.p.id, g: t.g, x: r.left + t.x, y: r.top + t.y, d: t.d })); };
+  const ro = new ResizeObserver(() => size());
+  ro.observe(wrap); ro.observe(strip);
+  // Fired continuously while the dial is dragged: read the colours once per frame, in tick.
+  let coloursDirty = false;
+  const onKelvin = () => { coloursDirty = true; kick(); };
+  window.addEventListener("kelvin", onKelvin);
+  const onVis = () => { if (!document.hidden) kick(); };
+  document.addEventListener("visibilitychange", onVis);
+  // Arrive with the chosen gel already in the gate.
+  size();
+  { const g = lastGel(); if (g) rho = target = toGate(g); }
+  refresh();
+  return {
+    refresh,
+    teardown: () => {
+      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(tapTimer); tapOpen = null;
+      window.removeEventListener("kelvin", onKelvin);
+      document.removeEventListener("visibilitychange", onVis);
+      for (const im of loading) { im.onload = im.onerror = null; im.src = ""; }
+      for (const im of lens.values()) { im.onload = null; im.src = ""; }
+      loading.clear(); lens.clear();
+      atlas.width = atlas.height = 0;
+      for (const c of cards) c.art.width = c.art.height = 0;
+      for (const u of cardUrls) URL.revokeObjectURL(u);
+      canvas.width = canvas.height = 0;
+    },
+  };
 }
 
+let refresh = null;
 function renderView() {
-  teardown?.(); teardown = null;
-  if (!peek.hidden) { hidePeek(true); if (history.state?.layer === "peek") history.replaceState(null, "", here()); }
+  teardown?.(); teardown = null; refresh = null;
   stage.replaceChildren();
   stage.dataset.view = state.view;
   document.body.dataset.view = state.view;
-  document.body.classList.toggle("fixed-view", ["drift", "constellation", "spectrum"].includes(state.view));
+  document.body.classList.toggle("fixed-view", ["drift", "spectrum"].includes(state.view));
   document.querySelectorAll(".views [data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === state.view ? "true" : "false"));
-  fitViews();
   document.body.classList.toggle("archive-empty", !all.length);
   if (!all.length) { stage.append(h("div", { class: "nothing" }, h("p", { text: "no photographs yet" }))); return; }
-  if (!list.length) {
+  // The colour wheel never filters itself away: it shows every colour, the chosen ones lit.
+  if (!list.length && !(state.view === "spectrum" && listSkipping("colour").length)) {
     stage.append(h("div", { class: "nothing" }, h("p", { text: "nothing matches" }),
       h("button", { type: "button", class: "btn", text: "clear", onclick: () => { clearAll(); $("#q").focus(); } })));
     return;
   }
-  const fn = { drift: renderDrift, index: renderIndex, constellation: renderConstellation, spectrum: renderSpectrum, timeline: renderTimeline, departures: renderDepartures }[state.view];
-  teardown = fn() || null;
+  const fn = { drift: renderDrift, index: renderIndex, spectrum: renderSpectrum }[state.view];
+  const out = fn() || null;
+  if (typeof out === "function") teardown = out;
+  else if (out) { teardown = out.teardown; refresh = out.refresh; }
 }
 
 let lastKey = "";
 function update() {
   const hits = compute();
   const total = all.length;
-  const count = total ? (list.length === total ? `${total}` : `${list.length}/${total}`) : "";
-  $("#count").textContent = count;
-  $("#status-count").textContent = list.length === total ? "" : count;
-  $("#q").placeholder = mqNarrow.matches && total ? `search ${total}` : "search";
   $("#announce").textContent = total ? `${list.length} of ${plural(total)}` : "";
   const done = $("#filters-done");
   done.textContent = list.length ? `show ${list.length}` : "nothing matches";
   done.disabled = !list.length;
   $("#play").disabled = !list.length;
   renderFacets(hits);
-  renderChips();
+  renderRail(hits);
   renderSort();
-  const key = `${state.view}|${state.sort}|${list.map((p) => p.id).join(",")}|${state.month}|${state.day}|${[...state.sel.medium].join()}`;
+  // The colour view keeps its wheel while colours are chosen on it; only what it shows changes.
+  const ids = (state.view === "spectrum" ? listSkipping("colour") : list).map((p) => p.id).join(",");
+  const key = `${state.view}|${state.sort}|${ids}|${state.month}|${state.day}|${[...state.sel.medium].join()}|${state.view === "spectrum" ? "" : [...state.sel.colour].join()}`;
   if (key !== lastKey) { lastKey = key; renderView(); }
+  else refresh?.();
   writeURL();
 }
 
@@ -1222,13 +1540,14 @@ function viewerFilter(mutate) {
   const L = history.state?.layer;
   if (L === "details" || L === "viewer") { afterPop = () => viewerFilter(mutate); history.go(L === "details" ? -2 : -1); return; }
   quietClose = "filter";
+  railReveal = true;
   viewer.close();
   state.photo = null;
   mutate();
   history.pushState(null, "", urlFor());
   update();
   window.scrollTo(0, 0);
-  ($("#chips").querySelector(".chip") || stage).focus({ preventScroll: true });
+  ($("#rail-keys").querySelector('[aria-pressed="true"]') || $("#rail-count button") || stage).focus({ preventScroll: true });
 }
 const specLink = (text, spoken, mutate, extra) => h("button", { type: "button", class: "spec-link", "aria-label": spoken, onclick: () => viewerFilter(mutate) }, extra || null, text);
 function showPhoto(i) {
@@ -1275,7 +1594,6 @@ function showPhoto(i) {
   if (p.series) row("series", specLink(lc(p.series), `Show the series ${p.series}`, () => state.sel.series.add(lc(p.series))));
   if (p.tags?.length) row("tags", h("span", { class: "spec-tags" }, ...p.tags.map((t) => specLink(lc(t), `Show photographs tagged ${t}`, () => state.sel.tag.add(lc(t))))));
   row("lens", p.lens); row("exposure", exposure(p));
-  row("frame", p.frame);
   $("#viewer-palette").replaceChildren(...(p.palette || []).map((col) => h("span", { style: `background:${col}` })));
   const near = $("#viewer-near");
   near.replaceChildren(...(p.near || []).map((id) => byId.get(id)).filter(Boolean).map((q) =>
@@ -1292,8 +1610,10 @@ function jumpTo(id) {
 }
 // Every layer (filters, photograph, details) is a history entry: Back folds
 // away the top one, Forward brings it back.
-function openViewer(id, { push = true } = {}) {
-  viewList = list.length ? list.slice() : all.slice();
+// set: the run of photographs the viewer swipes through (the filtered list, unless
+// the photograph was opened from a run of its own, like one colour dark to light).
+function openViewer(id, { push = true, set = null } = {}) {
+  viewList = set?.length ? set.slice() : list.length ? list.slice() : all.slice();
   let i = viewList.findIndex((p) => p.id === id);
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
   if (i < 0) return;
@@ -1334,8 +1654,6 @@ window.addEventListener("popstate", (e) => {
   searchEntry = false;
   if (afterPop) { const f = afterPop; afterPop = null; f(); return; }
   const L = e.state?.layer || null;
-  // Back with the peek strip up just puts it away.
-  if (!peek.hidden && L !== "peek") { hidePeek(true); if (urlFor() === here() || urlFor() === location.search) return; }
   if (!amb.hidden && L !== "play") { ambClose(true); return; }
   const drawerOpen = document.body.classList.contains("filters-open");
   // Back from the drawer folds it away and keeps what was chosen there, as a
@@ -1357,7 +1675,7 @@ window.addEventListener("popstate", (e) => {
     return;
   }
   // Otherwise this is a move between places, or Forward into a layer.
-  readURL(); $("#q").value = state.q;
+  readURL(); $("#q").value = state.q; railReveal = true;
   const photo = state.photo;
   if (!(L === "viewer" || L === "details")) state.photo = null;
   update();
@@ -1388,7 +1706,7 @@ viewer.addEventListener("close", () => {
     el.closest("[data-rove]")?._rove?.set(el);
     el.focus({ preventScroll: true });
     if (!document.body.classList.contains("fixed-view")) el.scrollIntoView({ block: "nearest" });
-  } else stage.focus({ preventScroll: true });
+  } else (stage.querySelector(".dial") || stage).focus({ preventScroll: true });
 });
 viewer.addEventListener("keydown", (e) => {
   if (e.target.closest?.(".viewer-panel") && /^Arrow/.test(e.key) && e.target.matches("input, textarea")) return;
@@ -1626,38 +1944,11 @@ document.addEventListener("fullscreenchange", () => {
   if (!amb.hidden) ambClose(); else if (document.activeElement === document.body) $("#play").focus();
 });
 
-// ---------- search: an empty box offers a few ways in ----------
-const sugg = $("#suggest");
-function suggestions() {
-  const have = (key, v) => all.some((p) => p._values[key].includes(v));
-  const years = [...new Set(all.flatMap((p) => p._values.year))].sort();
-  const picks = [["light", "night"], ["medium", "film"], ["camera", "canon"], ["year", years[0]], ["colour", BW], ["light", "evening"]]
-    .filter(([k, v]) => v && have(k, v) && !state.sel[k].has(v)).slice(0, 6);
-  sugg.replaceChildren(...picks.map(([k, v]) => h("button", { type: "button", class: "chip", text: v, "aria-label": `Show ${v === BW ? "black & white" : v} photographs`,
-    onpointerdown: (e) => e.preventDefault(),
-    onclick: () => { hideSuggest(); go(() => state.sel[k].add(v)); } })));
-  return picks.length;
-}
-function hideSuggest() { sugg.hidden = true; }
 const q = $("#q");
-q.addEventListener("focus", () => { if (!q.value && all.length && suggestions()) sugg.hidden = false; });
-q.addEventListener("blur", () => setTimeout(() => { if (!sugg.contains(document.activeElement)) hideSuggest(); }, 0));
-sugg.addEventListener("focusout", (e) => { if (!sugg.contains(e.relatedTarget) && e.relatedTarget !== q) hideSuggest(); });
-q.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !sugg.hidden) { e.preventDefault(); e.stopPropagation(); hideSuggest(); }
-  if (e.key === "ArrowDown" && !sugg.hidden) { e.preventDefault(); sugg.querySelector("button")?.focus(); }
-});
-sugg.addEventListener("keydown", (e) => {
-  const bs = [...sugg.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
-  if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); (i <= 0 ? q : bs[i - 1]).focus(); }
-  if (e.key === "Escape") { hideSuggest(); q.focus(); }
-});
 
 // ---------- controls ----------
 let qt = 0;
 q.addEventListener("input", (e) => {
-  if (e.target.value) hideSuggest(); else if (suggestions()) sugg.hidden = false;
   clearTimeout(qt); qt = setTimeout(() => {
     const was = state.q;
     state.q = e.target.value;
@@ -1683,8 +1974,32 @@ $("#route-here").addEventListener("click", (e) => {
   go(() => { state.q = ""; q.value = ""; state.month = null; state.day = null; state.sort = "picks"; for (const f of FACETS) state.sel[f.key].clear(); state.view = "drift"; });
   window.scrollTo(0, 0);
 });
+// To the hallway ("sean duncan", "projects"): the lights go out here, and the
+// corridor backs out of the black entryway to the stop asked for. The page is
+// left on black, never cross-faded through light (no view transition either).
+document.querySelectorAll(".route a.route-stop:not([aria-current])").forEach((a) => a.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const to = new URL(a.href, location.href);
+  if (to.origin !== location.origin || to.pathname !== "/") return;
+  e.preventDefault();
+  try { sessionStorage.setItem("sd-from-photos", to.hash); } catch (err) { /* storage off: a plain walk home */ }
+  document.documentElement.classList.add("leaving");
+  setTimeout(() => location.assign(to.href), reduce.matches ? 0 : DUR[2] + 20);
+}));
+addEventListener("pageswap", (e) => {
+  const vt = e.viewTransition;
+  let handOff = document.documentElement.classList.contains("leaving");
+  try { handOff = handOff || sessionStorage.getItem("sd-from-photos") !== null; } catch (err) { /* storage off */ }
+  if (!vt || !handOff) return;
+  // Skipping rejects these promises; nobody awaits them, so quiet them first.
+  vt.ready?.catch(() => {}); vt.finished?.catch(() => {}); vt.updateCallbackDone?.catch(() => {});
+  try { vt.skipTransition(); } catch (err) { /* already over */ }
+});
+// Back to this page from the bfcache: the lights are on again.
+addEventListener("pageshow", (e) => { if (e.persisted && document.documentElement.classList.contains("leaving")) { document.documentElement.classList.remove("leaving"); try { sessionStorage.removeItem("sd-from-photos"); } catch (err) { /* */ } } });
+
 const panel = $("#filters"), veil = $("#veil"), openBtn = $("#filters-open");
-const behind = () => [$(".skip"), $(".bar"), $(".deck"), $("#status"), stage];
+const behind = () => [$(".skip"), $(".bar"), $(".deck"), $("#rail"), stage];
 function setFilters(open, fromHistory) {
   if (open === document.body.classList.contains("filters-open")) return;
   if (!fromHistory) {
@@ -1713,7 +2028,6 @@ $("#filters-done").addEventListener("click", () => setFilters(false));
 veil.addEventListener("click", () => setFilters(false));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("filters-open")) setFilters(false);
-  if (e.key === "Escape" && !peek.hidden) hidePeek();
   const typing = /input|select|textarea/i.test(document.activeElement?.tagName || "");
   if (typing || viewer.open || !amb.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.body.classList.contains("filters-open")) return;
@@ -1729,10 +2043,9 @@ document.addEventListener("keydown", (e) => {
   }
 });
 function focusView() {
-  const t = stage.querySelector(".drift, [data-rove] [tabindex='0'], .mount, .month, .board-go") || stage;
+  const t = stage.querySelector(".drift, .dial, .mount") || stage;
   t.focus({ preventScroll: true });
 }
-stage.addEventListener("click", (e) => { if (!peek.hidden && !e.target.closest("button, .drift")) hidePeek(); });
 
 // Phones: the dial lives in the filters drawer, so the stage keeps its height.
 function placeDial() {
@@ -1740,23 +2053,46 @@ function placeDial() {
   const target = mqPhone.matches ? $(".drawer-kelvin") : $(".bar-tools");
   if (dial && dial.parentElement !== target) target.append(dial);
 }
-// Phones: when every station's name can't fit, only the current one is named.
-const views = $(".views");
-function fitViews() {
-  views.classList.remove("compact");
-  if (mqPhone.matches && views.scrollWidth > views.clientWidth + 1) views.classList.add("compact");
-}
-const onLayout = () => { placeDial(); fitViews(); if (all.length) $("#q").placeholder = mqNarrow.matches ? `search ${all.length}` : "search"; };
+// The rail's order follows the layout (phones lead with light and year).
+const onLayout = () => { placeDial(); if (all.length) renderRail(all.filter(matchesText)); };
 mqPhone.addEventListener?.("change", onLayout);
-mqNarrow.addEventListener?.("change", onLayout);
-window.addEventListener("resize", fitViews);
-document.fonts?.ready.then(fitViews);
 placeDial();
+// The rail scrolls sideways; a mouse wheel scrolls it too, and its ends fade when there is more.
+{
+  const s = $("#rail-scroll");
+  s.addEventListener("scroll", railEdges, { passive: true });
+  s.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || s.scrollWidth <= s.clientWidth) return;
+    e.preventDefault(); s.scrollLeft += e.deltaY;
+  }, { passive: false });
+  window.addEventListener("resize", railEdges);
+  s.addEventListener("keydown", (e) => {
+    const keys = [...s.querySelectorAll(".key:not(:disabled)")], i = keys.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: keys.length - 1 }[e.key];
+    if (j == null || !keys[j]) return;
+    e.preventDefault();
+    keys.forEach((k) => (k.tabIndex = -1));
+    keys[j].tabIndex = 0;
+    keys[j].focus({ preventScroll: true });
+    railShow(keys[j]);
+  });
+  s.addEventListener("focusin", (e) => {
+    if (!e.target.matches?.(".key")) return;
+    s.querySelectorAll(".key").forEach((k) => (k.tabIndex = k === e.target ? 0 : -1));
+  });
+}
 
 // ---------- start ----------
 const bar = $(".bar");
-const setBar = () => document.documentElement.style.setProperty("--bar-offset", `${bar.offsetHeight}px`);
-if ("ResizeObserver" in window) new ResizeObserver(setBar).observe(bar);
+// --bar-offset: the bar's height; --ceiling: where the room's ceiling starts, under the rail.
+const setBar = () => {
+  const root = document.documentElement.style;
+  root.setProperty("--bar-offset", `${bar.offsetHeight}px`);
+  const r = $("#rail");
+  if (r) root.setProperty("--ceiling", `${Math.round(r.offsetTop + r.offsetHeight)}px`);
+};
+if ("ResizeObserver" in window) { const ro = new ResizeObserver(setBar); ro.observe(bar); ro.observe($("#rail")); }
 setBar();
 readURL();
 q.value = state.q;
@@ -1767,7 +2103,6 @@ fetch("/photos/manifest.json", { cache: "no-cache" })
     all = (data.photos || []).map(prepare);
     byId = new Map(all.map((p) => [p.id, p]));
     filmNo = new Map(all.filter(isFilm).sort((a, b) => String(a.frame || a.id).localeCompare(String(b.frame || b.id))).map((p, i) => [p.id, i + 1]));
-    $("#log-label").textContent = boardKey() === "place" ? "places" : "log";
     // A photograph in the address opens over the archive; Back returns to the archive.
     const photo = state.photo && byId.has(state.photo) ? state.photo : null;
     state.photo = null;

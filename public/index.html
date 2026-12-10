@@ -10,14 +10,16 @@
   <meta property="og:description" content="software engineer &amp; hobby photographer">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://seanduncan.dev/">
+  <link rel="canonical" href="https://seanduncan.dev/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script>document.documentElement.classList.replace("no-js", "js");</script>
+  <script>document.documentElement.classList.replace("no-js", "js");try{if(sessionStorage.getItem("sd-from-photos")!==null)document.documentElement.classList.add("from-photos")}catch(e){}</script>
   <script src="/assets/machine.js"></script>
   <link rel="stylesheet" href="/assets/machine.css">
   <link rel="stylesheet" href="/assets/home.css">
+  <link rel="stylesheet" href="/assets/portal.css">
   <meta property="og:image" content="https://seanduncan.dev/photos/cover.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -54,7 +56,7 @@
     </div>
 
     <div class="sign-group" id="projects">
-    <a class="sign sign-project" id="krisha-mapper" data-stop="1" data-z="8.5" data-w="1.25" data-y="0.2" data-x="-0.42" data-xp="-0.4" data-yp="0.3" href="https://krisha-mapper.seanduncan.dev/">
+    <a class="sign sign-project" id="krisha-mapper" data-stop="1" data-z="8.5" data-w="1.7" data-y="0.96" data-x="-0.33" data-xp="-0.28" data-yp="0.96" href="https://krisha-mapper.seanduncan.dev/">
       <span class="sign-tab" aria-hidden="true">01</span>
       <span class="sign-face">
         <span class="sign-screen" aria-hidden="true"><canvas class="art-globe" width="220" height="220"></canvas></span>
@@ -66,7 +68,7 @@
       </span>
     </a>
 
-    <a class="sign sign-project" id="spotify-explorer" data-stop="2" data-z="14.5" data-w="1.25" data-y="0.32" data-x="0.3" data-xp="0.4" data-yp="0.3" href="https://spotify-explorer.seanduncan.dev/">
+    <a class="sign sign-project" id="spotify-explorer" data-stop="2" data-z="14.5" data-w="1.7" data-y="0.96" data-x="0.33" data-xp="0.28" data-yp="0.96" href="https://spotify-explorer.seanduncan.dev/">
       <span class="sign-tab" aria-hidden="true">02</span>
       <span class="sign-face">
         <span class="sign-screen" aria-hidden="true"><canvas class="art-bars" width="220" height="220"></canvas></span>
@@ -88,5 +90,6 @@
   <div class="blowout" aria-hidden="true"></div>
 
   <script src="/assets/corridor.js" defer></script>
+  <script type="module" src="/assets/portal.js"></script>
 </body>
 </html>

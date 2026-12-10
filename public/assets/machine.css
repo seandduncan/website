@@ -12,29 +12,33 @@
               --table (index light table: opal, chroma <= 0.02, dims with exposure)
    Fixed:     --projection / --projection-ink (the slideshow room: neutral on
               purpose, never under the camera)
-   Numbers:   --exposure (0.55-1, scene brightness)
+   Numbers:   --exposure (scene brightness multiplier: the palette's own 0.85-1 times the
+              visitor's compensation, about 0.43-1.45)  --compensation (0.5-1.45, the
+              compensation alone)  --ev (-1..1, the compensation in stops)
    Controls:  --h-1 28px (chip)  --h-2 36px (btn, search, icon-btn on fine pointers)
               --h-3 44px (every control on coarse pointers, plates, segments) */
 
 :root {
-  --bg-rgb: 4 22 37;
-  --bg2-rgb: 10 39 57;
+  --bg-rgb: 10 24 34;
+  --bg2-rgb: 19 42 55;
   --ink-rgb: 216 241 251;
-  --ink2-rgb: 140 186 208;
-  --light-rgb: 128 212 248;
-  --steel-hi-rgb: 81 106 124;
-  --steel-rgb: 51 73 89;
-  --steel2-rgb: 23 43 56;
-  --steel3-rgb: 11 31 44;
-  --void-rgb: 2 18 30;
-  --screen-rgb: 3 24 38;
-  --surround-rgb: 12 16 19;
-  --sign-ink-rgb: 0 13 30;
+  --ink2-rgb: 143 186 205;
+  --light-rgb: 156 220 248;
+  --steel-hi-rgb: 70 97 116;
+  --steel-rgb: 37 60 77;
+  --steel2-rgb: 13 32 45;
+  --steel3-rgb: 6 23 35;
+  --void-rgb: 1 13 22;
+  --screen-rgb: 3 19 30;
+  --surround-rgb: 13 16 19;
+  --sign-ink-rgb: 0 14 25;
   --flap-ink-rgb: 232 240 237;
-  --table-rgb: 215 232 238;
+  --table-rgb: 218 231 235;
   --projection-rgb: 5 5 5;
   --projection-ink-rgb: 238 238 236;
   --exposure: 1;
+  --compensation: 1;
+  --ev: 0;
 
   --bg: rgb(var(--bg-rgb));
   --bg2: rgb(var(--bg2-rgb));
@@ -64,7 +68,7 @@
   --gutter: clamp(16px, 3vw, 36px);
   --r-1: 2px;
 
-  /* Control heights. The dial keeps its own 48px minimum. */
+  /* Control heights. The dial keeps its own 50px minimum. */
   --h-1: 28px;
   --h-2: 36px;
   --h-3: 44px;
@@ -97,12 +101,13 @@ body {
 }
 
 /* Film grain. On fine pointers it runs at 12fps (four offsets of one tile,
-   moved on the compositor) and rests after 15s without input (machine.js sets
-   html[data-idle]); on touch it holds still to save battery. */
+   moved on the compositor, within a 24px overhang) and rests after 15s without
+   input (machine.js sets html[data-idle]); on touch it holds still, exactly
+   the size of the screen, to save battery and layer memory. */
 body::after {
   content: "";
   position: fixed;
-  inset: -64px;
+  inset: 0;
   pointer-events: none;
   z-index: 1000;
   opacity: 0.18;
@@ -110,15 +115,18 @@ body::after {
   background-size: 180px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+/* Touch: plain blending, so the grain is one screen-sized layer, not two
+   (about 10 MB less at 3x on a phone; the overhang's 5 MB is gone too). */
+@media (pointer: coarse) { body::after { mix-blend-mode: normal; opacity: 0.045; } }
 @media (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  body::after { animation: grain 333ms steps(1, end) infinite; }
+  body::after { inset: -24px; animation: grain 333ms steps(1, end) infinite; }
   html[data-idle] body::after { animation-play-state: paused; }
 }
 @keyframes grain {
   0% { transform: translate(0, 0); }
-  25% { transform: translate(-37px, 23px); }
-  50% { transform: translate(29px, -41px); }
-  75% { transform: translate(-13px, -19px); }
+  25% { transform: translate(-23px, 17px); }
+  50% { transform: translate(19px, -24px); }
+  75% { transform: translate(-11px, -13px); }
 }
 
 img { display: block; max-width: 100%; }
@@ -192,6 +200,9 @@ button, input, select { font: inherit; color: inherit; }
   transition: background-color var(--dur-1), box-shadow var(--dur-1), border-color var(--dur-1);
 }
 .route-stop:hover { color: var(--ink); }
+/* No grey tap box on touch; a press lights the stop's dot (a palette swap). */
+.route-stop { -webkit-tap-highlight-color: transparent; }
+.route-stop:active .dot { background: var(--light); border-color: var(--light); }
 .route-stop[aria-current] { color: var(--ink); }
 .route-stop[aria-current] .dot {
   background: var(--light);
@@ -234,34 +245,46 @@ button, input, select { font: inherit; color: inherit; }
   .route-count { display: none; }
 }
 
-/* ---------- White balance dial: a camera's WB ruler ---------- */
-/* The whole box is the handle (machine.js reads the value from x), so it is
-   at least 48px tall and never scrolls or selects under a finger. */
+/* ---------- The dial: white balance ruler + exposure level ---------- */
+/* One box, two sliders (machine.js). Sideways anywhere in the box sets the
+   white balance; up/down sets the exposure. The ruler is a quarter per
+   preset; each glyph is a button that snaps to its K (44px wide; on touch the
+   full box height). The native inputs stay for keyboards and assistive tech
+   but are invisible: the ruler, thumb and level are drawn here. The focus ring
+   is the keyboard's alone: a pointer press never draws one (.is-pointer). */
 .kelvin {
+  position: relative;
   display: inline-grid;
-  grid-template-columns: 180px auto;
-  grid-template-rows: 22px 14px;
+  grid-template-columns: 192px 9px auto;
   align-items: center;
   column-gap: 10px;
-  min-height: 48px;
+  min-height: 50px;
   padding: 6px 10px 6px 12px;
   border-radius: var(--r-1);
   background: rgb(var(--bg-rgb) / 0.72);
   border: 1px solid var(--line);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  cursor: ew-resize;
-  touch-action: pan-y; /* vertical swipes stay with the page; machine.js decides after 8px */
+  cursor: move;
+  touch-action: none; /* every drag on the dial is the dial's */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  outline: none;
 }
-.kelvin.is-dragging .kelvin-scale { stroke: var(--ink); }
+.kelvin * { -webkit-tap-highlight-color: transparent; }
+.kelvin > input[type="range"]:not(.kelvin-in) { opacity: 0; } /* before machine.js builds it */
+.kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) {
+  outline: 2px solid var(--light);
+  outline-offset: 3px;
+}
+.kelvin-ruler { position: relative; width: 192px; height: 36px; }
 .kelvin-scale {
-  grid-column: 1;
-  grid-row: 1;
-  width: 180px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 192px;
   height: 22px;
   fill: none;
   stroke: var(--ink2);
@@ -270,49 +293,141 @@ button, input, select { font: inherit; color: inherit; }
   overflow: visible;
   transition: stroke var(--dur-1);
 }
-.kelvin input {
-  grid-column: 1;
-  grid-row: 2;
+.kelvin-track {
+  position: absolute;
+  left: 8px;
+  width: 176px;
+  top: 27px;
+  height: 3px;
+  background: var(--track, linear-gradient(90deg, #7ab4ff, #8bd1ff, #c5e8ff, #ffc57c, #ffc14d));
+}
+.kelvin-thumb {
+  position: absolute;
+  top: 21.5px;
+  left: calc(8px + var(--kx, 0.25) * 176px - 1.5px);
+  width: 3px;
+  height: 14px;
+  background: var(--light);
+  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
+}
+.kelvin.is-gliding .kelvin-thumb { transition: left var(--dur-3) var(--ease); }
+
+/* Preset glyphs: 44px wide buttons, centred on their tick. */
+.kelvin-preset {
+  appearance: none;
+  position: absolute;
+  top: -7px;
+  left: calc(8px + var(--p) * 176px - 22px);
+  width: 44px;
+  height: 25px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink2);
+  cursor: pointer;
+  outline: none;
+  transition: color var(--dur-1);
+}
+.kelvin-preset svg {
+  position: absolute;
+  left: 16px;
+  top: 7px;
+  width: 12px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: square;
+  overflow: visible;
+}
+.kelvin-preset.is-at { color: var(--light); }
+@media (hover: hover) { .kelvin-preset:hover { color: var(--ink); } }
+/* Touch: the glyph's column is the whole box tall, so the ruler is five
+   44x50 targets; a drag that starts on one still drags. */
+@media (pointer: coarse) { .kelvin-preset { height: auto; bottom: -7px; } }
+
+/* Exposure level: a dark-to-light bar, the vertical twin of the white
+   balance track (top is brighter). A tap on it, or on the readout, glides the
+   exposure back to 0; both are pointer cursors to say so. */
+.kelvin-level { position: relative; width: 9px; height: 36px; cursor: pointer; }
+.kelvin-level::before, .kelvin output::before {
+  content: "";
+  position: absolute;
+  inset: -7px -5px; /* the box's padding and half of each gap */
+}
+.kelvin-level-bar {
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  width: 3px;
+  height: 34px;
+  background: linear-gradient(to top, #000, #fff);
+  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16);
+}
+.kelvin-level svg {
+  position: relative;
+  display: block;
+  width: 9px;
+  height: 36px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-width: 1;
+  transition: stroke var(--dur-1);
+}
+.kelvin-level-mark {
+  position: absolute;
+  left: -2px;
+  width: 13px;
+  height: 2px;
+  top: calc(0.5px + (1 - (var(--ev, 0) + 1) / 2) * 34px);
+  background: var(--light);
+  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 8px 1px rgb(var(--light-rgb) / calc(0.35 + 0.35 * (var(--ev, 0) + 1)));
+}
+/* Once, after the first white balance change: the marker bobs (machine.js). */
+.kelvin.is-hint .kelvin-level-mark { animation: ev-bob 1100ms var(--ease) 200ms both; }
+@keyframes ev-bob {
+  0%, 100% { transform: none; }
+  30% { transform: translateY(-9px); }
+  65% { transform: translateY(7px); }
+}
+@media (hover: hover) {
+  .kelvin-level:hover svg { stroke: var(--ink); }
+  .kelvin output:hover .kelvin-read-ev { color: var(--ink); }
+}
+/* The axis in hand (or in keyboard focus) lights its scale. */
+.kelvin.is-x .kelvin-scale,
+.kelvin:has(.kelvin-k:focus-visible) .kelvin-scale { stroke: var(--ink); }
+.kelvin.is-y .kelvin-level svg,
+.kelvin:has(.kelvin-ev:focus-visible) .kelvin-level svg { stroke: var(--ink); }
+
+/* The native sliders: over their own scale, invisible, never hit by pointers.
+   (Specific enough to win over page rules that size .kelvin input.) */
+.kelvin .kelvin-in[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
   -webkit-appearance: none;
   appearance: none;
-  width: 180px;
-  height: 14px;
-  margin: 0;
-  background: transparent;
-  cursor: ew-resize;
+  background: none;
 }
-.kelvin input::-webkit-slider-runnable-track { height: 3px; background: var(--track, linear-gradient(90deg, #7b98ff, #80d4f8, #dcf5e4, #ffdcaa, #ffad55)); }
-.kelvin input::-moz-range-track { height: 3px; background: var(--track, linear-gradient(90deg, #7b98ff, #80d4f8, #dcf5e4, #ffdcaa, #ffad55)); }
-.kelvin input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 3px;
-  height: 14px;
-  margin-top: -5.5px;
-  border-radius: 0;
-  background: var(--light);
-  border: 0;
-  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
-}
-.kelvin input::-moz-range-thumb {
-  width: 3px;
-  height: 14px;
-  border-radius: 0;
-  background: var(--light);
-  border: 0;
-  box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
-}
-.kelvin input:focus-visible { outline-offset: 4px; }
-/* Touch: a tall input too, for assistive tech that hit-tests the control.
-   Fingers land on the box, never on the input, so iOS can't start its own
-   thumb-only drag and a vertical swipe can still scroll. */
-@media (pointer: coarse) {
-  .kelvin { min-height: 50px; }
-  .kelvin input { height: 44px; margin: -15px 0; pointer-events: none; }
-}
+.kelvin .kelvin-in[type="range"]:focus-visible { outline: none; }
+
 .kelvin output {
-  grid-column: 2;
-  grid-row: 1 / 3;
+  position: relative;
+  cursor: pointer;
+  grid-column: 3;
+  display: grid;
+  justify-items: end;
+  row-gap: 2px;
   font-size: var(--t-2xs);
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   font-variation-settings: var(--narrow);
   letter-spacing: 0.06em;
@@ -320,6 +435,7 @@ button, input, select { font: inherit; color: inherit; }
   min-width: 3.8em;
   text-align: right;
 }
+.kelvin-read-ev { color: var(--ink2); }
 
 /* ---------- Buttons: an industrial kit. Glow only on things that emit light. ---------- */
 .btn {
@@ -435,11 +551,14 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* ---------- Page transitions (where supported) ---------- */
+/* Through black only: the old page walks out into the dark, then the new one
+   comes up out of it. No filters, no cross-fade of two pages, no flash. */
 @view-transition { navigation: auto; }
+::view-transition { background: #000; }
 ::view-transition-old(root) { animation: var(--dur-2) var(--ease-in) both walk-out; }
-::view-transition-new(root) { animation: var(--dur-3) var(--ease) both walk-in; }
-@keyframes walk-out { to { opacity: 0; transform: scale(1.06); filter: blur(6px) brightness(1.4); } }
-@keyframes walk-in { from { opacity: 0; transform: scale(0.97); filter: brightness(1.6); } }
+::view-transition-new(root) { animation: var(--dur-2) var(--ease) var(--dur-2) both walk-in; }
+@keyframes walk-out { to { opacity: 0; transform: scale(1.03); } }
+@keyframes walk-in { from { opacity: 0; transform: scale(0.99); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

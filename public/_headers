@@ -11,3 +11,16 @@
 
 /assets/*
   Cache-Control: public, max-age=3600
+
+# The projects' routes serve the home page (see _redirects): one canonical address for search engines.
+/krisha-mapper
+  Link: <https://seanduncan.dev/>; rel="canonical"
+
+/krisha-mapper/
+  Link: <https://seanduncan.dev/>; rel="canonical"
+
+/spotify-explorer
+  Link: <https://seanduncan.dev/>; rel="canonical"
+
+/spotify-explorer/
+  Link: <https://seanduncan.dev/>; rel="canonical"

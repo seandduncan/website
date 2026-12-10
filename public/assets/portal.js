@@ -1,0 +1,561 @@
+// Portal: the projects open inside the corridor.
+//
+// /krisha-mapper and /spotify-explorer are routes of the home page. Activating a
+// project sign (corridor:select) pushes the route, the corridor swings round and
+// flies into the black opening by the sign (corridor.enter), and the app comes
+// forward out of the black: an <iframe> of its own subdomain. Subdomains are the
+// same site as seanduncan.dev, so the app keeps exactly the same storage (local
+// storage, IndexedDB, cookies, service worker) as when it is visited directly.
+// The frame exists only while the app is open (iOS memory); the corridor is
+// paused and hidden meanwhile.
+//
+// Loading: on select the app's address is probed (a no-cors HEAD: it rejects
+// only on a real network failure). The frame is made, unseen, once the flight
+// has turned to the dark, so the app starts while you fly in, and it comes
+// forward as soon as it is ready and the screen is black. Offline, unreachable
+// or silent apps get the fail state instead; the browser's own error page is
+// never shown.
+//
+// Leaving (the exit sign, Escape, browser Back, or {sd:"exit"} from the app):
+// the app turns away about the edge of its opening and falls back into the
+// black, then the corridor turns from the opening back to the hallway and
+// settles at the sign (corridor.leave).
+//
+// History: an open app is always one entry ahead of a hallway entry (a direct
+// load of /krisha-mapper makes the hallway entry first), so Back from an app
+// always lands in the hallway, and Forward opens it again. The app's own
+// entries (its hash views) sit between them; the exit sign skips past them.
+// When the browser animates Back/Forward itself (iOS edge swipe), the portal
+// doesn't animate on top of it.
+//
+// Messages an app may send (optional; the portal works without them):
+//   parent.postMessage({ sd: "ready" }, "https://seanduncan.dev")  at first paint
+//   parent.postMessage({ sd: "exit" }, "https://seanduncan.dev")   Escape at its root view
+//
+// Local testing only (localhost): localStorage "sd-portal-dev" may map project
+// ids to stand-in origins, e.g. {"krisha-mapper": "http://localhost:8791/"},
+// and list apps that say ready in "@speaks".
+
+const M = window.machine || {};
+const DUR = M.DUR || { 1: 120, 2: 240, 3: 700, 4: 1600 };
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.2, 0.7, 0.1, 1)";
+const EASE_IN = "cubic-bezier(0.5, 0, 0.9, 0.4)";
+const WAIT_MS = 450;     // show the scan line if the app takes longer than this (from black)
+const FAIL_MS = 12000;   // then say it didn't load
+const PROBE_MS = 8000;   // a probe that hasn't answered by then is "slow", not "down"
+const GRACE_MS = 1500;   // after load, how long an app that must say ready has to say it
+const VEIL_MS = 800;     // the frame is made by then into the flight, if the veil can't be seen
+const RECEDE = 600;      // the app turning away into the black
+const corridor = () => (window.corridor && typeof window.corridor.enter === "function" ? window.corridor : null);
+const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+const nav = window.navigation && typeof window.navigation.traverseTo === "function" ? window.navigation : null;
+const store = (fn) => { try { return fn(window.sessionStorage); } catch (e) { return null; } };
+
+// Apps that post {sd:"ready"} at first paint. Add an app's id here once its
+// subdomain ships that line: its frame is then shown only after the message, so
+// a page the browser refused to show (blocked framing, an error page) never is.
+// Every app's message is used anyway, to show it before its load event.
+const SPEAKS = new Set([]);
+
+// ---------- projects ----------
+const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+function devCfg() {
+  if (!DEV) return {};
+  try { return JSON.parse(localStorage.getItem("sd-portal-dev") || "null") || {}; } catch (e) { return {}; }
+}
+function project(id) {
+  const sign = document.getElementById(id);
+  if (!sign || !sign.matches("a.sign-project")) return null;
+  const c = corridor()?.projects?.find?.((p) => p.id === id) || {};
+  const title = c.title || sign.querySelector(".sign-title")?.textContent.trim() || id;
+  const home = c.url || sign.href; // the real subdomain (production)
+  const dev = devCfg();
+  const speaks = SPEAKS.has(id) || (Array.isArray(dev["@speaks"]) && dev["@speaks"].includes(id));
+  return { id, title, home, url: dev[id] || home, speaks, side: c.side || (Number(sign.dataset.x) < 0 ? "left" : "right"), sign };
+}
+const routeOf = (path) => {
+  const m = /^\/([a-z0-9-]+)\/?$/.exec(path);
+  return m && project(m[1]) ? m[1] : null;
+};
+const originOf = (url) => { try { return new URL(url, location.href).origin; } catch (e) { return ""; } };
+function withHash(url, hash) {
+  if (!hash || hash === "#") return url;
+  try { const u = new URL(url, location.href); u.hash = hash; return u.href; } catch (e) { return url; }
+}
+
+// Warm the connection while the corridor is still moving.
+const warmed = new Set();
+function warm(p, rel = "preconnect") {
+  const origin = originOf(p.url);
+  if (!origin || warmed.has(rel + origin)) return;
+  warmed.add(rel + origin);
+  const l = document.createElement("link");
+  l.rel = rel;
+  l.href = origin;
+  document.head.append(l);
+}
+
+// Is the app's address answering? A no-cors request resolves with an opaque
+// (or, for an HTML page, filtered/empty) response whenever the server answers,
+// and rejects only when the network fails: offline, DNS, refused, TLS. It also
+// opens the connection the frame will use (same site, with credentials).
+function probe(url) {
+  if (navigator.onLine === false) return Promise.resolve("down");
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => ctl?.abort(), PROBE_MS);
+  let req;
+  try {
+    req = fetch(url, { method: "HEAD", mode: "no-cors", cache: "no-store", credentials: "include", signal: ctl?.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    return Promise.resolve("slow"); // can't tell
+  }
+  return req.then(() => "ok", (e) => (e && e.name === "AbortError" ? "slow" : "down")).finally(() => clearTimeout(timer));
+}
+
+// ---------- the view ----------
+const ARROW_BACK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8H3M7.5 3.5 3 8l4.5 4.5"/></svg>';
+const ARROW_OUT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>';
+function build(p) {
+  const view = document.createElement("section");
+  view.className = "app-view";
+  view.setAttribute("aria-label", p.title);
+  const host = (() => { try { return new URL(p.home).host; } catch (e) { return p.home; } })();
+  view.innerHTML = `
+    <div class="app-rail">
+      <button class="app-exit" type="button"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
+      <a class="app-name" href=""><span></span>${ARROW_OUT}</a>
+    </div>
+    <div class="app-wait" aria-hidden="true"></div>
+    <div class="app-fail" role="alert">
+      <p></p>
+      <a class="btn" href="">${ARROW_OUT}<span></span></a>
+    </div>
+    <div class="app-stage"></div>`;
+  const name = view.querySelector(".app-name");
+  name.href = p.home;
+  name.querySelector("span").textContent = p.title;
+  name.setAttribute("aria-label", `${p.title}, open at ${host}`);
+  const alt = view.querySelector(".app-fail .btn");
+  alt.href = p.home;
+  alt.querySelector("span").textContent = `open ${host}`;
+  view.querySelector(".app-exit").addEventListener("click", () => close("ui"));
+  document.body.append(view);
+  return view;
+}
+
+// While an app is open the rest of the page is inert and not drawn at all (the
+// corridor's canvas, signs and grain give their layers back), the browser bar
+// is black and the title names the app.
+let inerted = [], oldTheme = null, oldTitle = "";
+function shut(on, p) {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (on) {
+    inerted = [...document.body.children].filter((el) => !el.classList.contains("app-view") && !el.inert && el.tagName !== "SCRIPT");
+    inerted.forEach((el) => (el.inert = true));
+    document.body.classList.add("app-open");
+    if (meta && oldTheme === null) { oldTheme = meta.content; meta.content = "#000000"; }
+    if (!oldTitle) oldTitle = document.title;
+    document.title = `${p.title} | sean duncan`;
+  } else {
+    document.body.classList.remove("app-open");
+    inerted.forEach((el) => (el.inert = false));
+    inerted = [];
+    if (meta && oldTheme !== null) meta.content = oldTheme;
+    oldTheme = null;
+    if (oldTitle) document.title = oldTitle;
+    oldTitle = "";
+  }
+}
+
+// ---------- open ----------
+// state: closed -> entering -> open -> leaving -> closed
+// cur: the open app and how its loading stands:
+//   net     "pending" | "ok" | "slow" | "down"   (the probe)
+//   frame   the iframe, once made;  loaded: its load event;  ready: its {sd:"ready"}
+//   dark    the corridor has flown into the black;  live: the app is shown
+let state = "closed", cur = null, gen = 0, hallKey = null, pushedLen = 0;
+let lastInput = "pointer";
+let routeHash = ""; // a hash on a deep link, passed through to the app
+
+async function open(id, { push = true, instant = false, ua = false } = {}) {
+  if (state !== "closed") return;
+  const p = project(id);
+  if (!p) return;
+  const my = ++gen;
+  state = "entering";
+  warm(p);
+  if (push) pushRoute(id);
+  const view = build(p);
+  const o = (cur = { p, view, my, frame: null, net: "pending", loaded: false, loadedAt: 0, ready: false, dark: false, live: false, failed: false, graceOver: false, timers: [], calm: ua });
+  instant = instant || ua || reduce.matches;
+  const hash = routeHash;
+  routeHash = "";
+  o.src = withHash(p.url, hash);
+  probe(p.url).then((net) => { o.net = net; check(o); });
+  // A direct load (or reduced motion) is black from the first frame.
+  if (instant) view.classList.add("is-dark");
+  const c = corridor();
+  // The frame is made unseen once the flight has turned into the dark (the rest
+  // of the flight is only the veil closing, so its start-up can't stutter it).
+  if (instant || !c) frameFor(o);
+  else atVeil(() => { if (o === cur && state === "entering") frameFor(o); });
+  try {
+    if (c) await c.enter(id, { instant });
+    else if (!instant) await fade(view, true);
+  } catch (e) { /* the corridor failed to move: carry on from black */ }
+  if (my !== gen) return; // closed while flying in
+  view.classList.add("is-dark");
+  c?.pause?.();
+  // The corridor writes its stop into the hash on arrival; the app route has none.
+  if (location.hash && routeOf(location.pathname)) history.replaceState(history.state, "", location.pathname + location.search);
+  shut(true, p);
+  state = "open";
+  o.dark = true;
+  frameFor(o);
+  o.timers.push(setTimeout(() => { if (!o.live && !o.failed) view.classList.add("is-waiting"); }, WAIT_MS));
+  o.timers.push(setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS));
+  check(o);
+}
+
+// The corridor's veil (.blowout) starts to close about 60% into the flight.
+function atVeil(fn) {
+  const veil = document.querySelector(".blowout");
+  const t0 = performance.now();
+  const tick = () => {
+    const v = veil ? parseFloat(veil.style.opacity) || 0 : 0;
+    if (v > 0.02 || performance.now() - t0 > VEIL_MS) fn();
+    else requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function frameFor(o) {
+  if (o.frame || o !== cur || state === "leaving") return;
+  // Known to be unreachable: only an app that can say it's ready (it may run
+  // offline from its own service worker) is tried; the others fail at once.
+  if (o.net === "down" && !o.p.speaks) return;
+  const frame = document.createElement("iframe");
+  frame.className = "app-frame";
+  frame.title = o.p.title;
+  frame.allow = "fullscreen; clipboard-write; web-share";
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.tabIndex = -1; // not reachable until it's shown
+  frame.addEventListener("load", () => {
+    if (o.loaded || o !== cur) return;
+    o.loaded = true;
+    o.loadedAt = performance.now();
+    // An app that must say it's ready has a moment to say it; a probe that
+    // still hasn't answered is stopped being waited for.
+    o.timers.push(setTimeout(() => {
+      o.graceOver = true;
+      if (o.net === "pending") o.net = "slow";
+      check(o);
+    }, GRACE_MS));
+    check(o);
+  });
+  frame.src = o.src;
+  o.view.querySelector(".app-stage").append(frame);
+  o.frame = frame;
+}
+
+// Messages from the open app: ready (show it now) and exit (Escape at its root).
+addEventListener("message", (e) => {
+  const o = cur;
+  if (!o || !o.frame || e.source !== o.frame.contentWindow || e.origin !== originOf(o.p.url)) return;
+  const what = e.data && typeof e.data === "object" ? e.data.sd : null;
+  if (what === "ready" && !o.ready) { o.ready = true; check(o); }
+  else if (what === "exit" && o.live && state === "open") { lastInput = "key"; close("ui"); }
+});
+
+// Decide, whenever something changes, whether the app can be shown or has failed.
+function check(o) {
+  if (o !== cur || o.live || state === "leaving") return;
+  const proof = o.p.speaks || o.net === "down"; // only its own message shows it
+  const good = o.ready || (o.loaded && !proof && o.net !== "pending");
+  if (good) {
+    if (o.dark) reveal(o);
+    return;
+  }
+  if (!o.dark || o.failed) return;
+  if (o.net === "down" && !o.frame) return fail(o);
+  if (o.net === "down" && !o.p.speaks) return fail(o);
+  if (o.loaded && proof && o.graceOver) fail(o);
+}
+
+function fail(o) {
+  if (o !== cur || o.live || o.failed || state !== "open") return;
+  o.failed = true;
+  // A frame that can't be shown goes (it may be the browser's error page);
+  // one still loading stays, and comes forward if it gets there.
+  if (o.frame && (o.loaded || o.net === "down") && !o.ready) { o.frame.remove(); o.frame = null; o.loaded = false; }
+  o.view.querySelector(".app-fail p").textContent = navigator.onLine === false ? "no connection" : `${o.p.title} didn't load`;
+  o.view.classList.remove("is-waiting");
+  o.view.classList.add("is-failed");
+}
+
+// Back online while it says it didn't load: try again.
+addEventListener("online", () => {
+  const o = cur;
+  if (!o || !o.failed || o.frame || state !== "open") return;
+  o.failed = false;
+  o.graceOver = false;
+  o.net = "pending";
+  o.view.classList.remove("is-failed");
+  o.view.classList.add("is-waiting");
+  probe(o.p.url).then((net) => { o.net = net; check(o); });
+  frameFor(o);
+});
+
+// The app comes forward out of the black.
+async function reveal(o) {
+  if (o.live) return;
+  o.live = true;
+  o.timers.forEach(clearTimeout);
+  // Just loaded: let it put its first frame up.
+  if (!o.ready && performance.now() - o.loadedAt < 50) await frames(2);
+  if (o !== cur || state !== "open") return;
+  const { view, frame } = o;
+  const stage = view.querySelector(".app-stage");
+  const hadFail = view.classList.contains("is-failed");
+  view.classList.remove("is-waiting", "is-failed");
+  view.classList.add("is-live");
+  frame?.removeAttribute("tabindex");
+  if (!reduce.matches && !o.calm) {
+    // 3D only while it moves: the live app is flat and untransformed.
+    view.classList.add("is-moving");
+    const a = stage.animate(
+      [{ opacity: 0, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
+      { duration: DUR[3], easing: EASE },
+    );
+    a.finished.catch(() => {}).then(() => { if (o.live && state === "open") view.classList.remove("is-moving"); });
+  }
+  // Focus goes into the app (keys work at once), unless you've gone to the rail.
+  const a = document.activeElement;
+  const onRail = a && view.contains(a) && a !== frame;
+  if (!onRail || hadFail) frame?.focus({ preventScroll: true });
+}
+
+// ---------- close ----------
+// kind: "ui" (exit sign, Escape, fail, the app's exit) or "pop" (the URL has already gone back).
+// instant: the browser has animated the step itself (iOS edge swipe).
+async function close(kind, { instant: uaInstant = false } = {}) {
+  if (!cur || state === "closed" || state === "leaving") return;
+  const o = cur;
+  const { p, view, live } = o;
+  const wasEntering = state === "entering";
+  const my = ++gen;
+  state = "leaving";
+  o.timers.forEach(clearTimeout);
+  const keyboard = lastInput === "key";
+  const instant = reduce.matches || uaInstant;
+  view.classList.add("is-leaving");
+  const c = corridor();
+  const stage = view.querySelector(".app-stage");
+
+  // 1. The app turns away about the edge of its opening (the sign's side) and
+  //    falls back into the black: for a moment it is the passage's wall, seen
+  //    as the camera turns from the opening back down the hall.
+  const dir = p.side === "left" ? -1 : 1;
+  let recede = Promise.resolve();
+  if (live && !instant) {
+    view.classList.add("is-moving");
+    stage.style.transformOrigin = dir < 0 ? "0% 50%" : "100% 50%";
+    const a = stage.animate(
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 1, transform: `translateX(${dir * 3}vw) translateZ(-40px) rotateY(${-dir * 12}deg)`, offset: 0.35 },
+        { opacity: 0.75, transform: `translateX(${dir * 10}vw) translateZ(-120px) rotateY(${-dir * 28}deg)`, offset: 0.7 },
+        { opacity: 0, transform: `translateX(${dir * 20}vw) translateZ(-220px) rotateY(${-dir * 40}deg)` },
+      ],
+      // Moves at once (it answers the press); it turns and slides toward its
+      // side the way a frontal plane does when the camera yaws away from it.
+      { duration: RECEDE, easing: "cubic-bezier(0.33, 0.12, 0.6, 0.9)", fill: "forwards" },
+    );
+    recede = a.finished.catch(() => {});
+  }
+
+  // 2. The corridor turns back to the hallway. It starts black (facing the
+  //    opening) as the app is going, so the two read as one turn of the camera.
+  const turn = (async () => {
+    if (live && !instant) await later(RECEDE * 0.4);
+    if (wasEntering) await settleEnter();
+    shut(false);
+    c?.resume?.();
+    if (c) {
+      const leaving = Promise.resolve(c.leave(p.id, { instant })).catch(() => {});
+      await frames(2); // the corridor's first frame (black, facing the opening) is up
+      view.style.transition = instant ? "none" : `background-color ${DUR[2]}ms linear`;
+      view.classList.remove("is-dark");
+      await leaving;
+    } else {
+      await fade(view, false, instant);
+    }
+  })();
+
+  await recede;
+  // The app goes before history moves, so stepping back over its own entries
+  // can't show it changing view.
+  o.frame?.remove();
+  o.frame = null;
+  if (kind !== "pop") await unwind();
+  await turn;
+  if (my !== gen) return;
+  view.remove();
+  cur = null;
+  state = "closed";
+  if (keyboard) p.sign.focus({ preventScroll: true });
+}
+
+// Opening was interrupted (Back during the flight): let the flight finish, so the
+// corridor's leave starts from a known state.
+let entering = null;
+function settleEnter() { return entering || Promise.resolve(); }
+
+function fade(view, toBlack, instant) {
+  if (instant) { view.style.background = toBlack ? "#000" : "transparent"; return Promise.resolve(); }
+  const a = view.animate(
+    [{ backgroundColor: toBlack ? "rgba(0,0,0,0)" : "#000" }, { backgroundColor: toBlack ? "#000" : "rgba(0,0,0,0)" }],
+    { duration: DUR[3], easing: toBlack ? EASE_IN : EASE, fill: "forwards" },
+  );
+  return a.finished.catch(() => {});
+}
+
+// ---------- history ----------
+function pushRoute(id) {
+  hallKey = nav?.currentEntry?.key || null;
+  history.pushState({ sd: "app", id }, "", `/${id}${location.search}`);
+  pushedLen = history.length;
+}
+// Back to the hallway entry, past any entries the app made for itself.
+let unwinding = null;
+async function unwind() {
+  if (!routeOf(location.pathname)) return;
+  if (nav && hallKey && nav.entries().some((e) => e.key === hallKey)) {
+    try {
+      await nav.traverseTo(hallKey).committed;
+      return;
+    } catch (e) { /* fall through to stepping */ }
+  }
+  // Without the Navigation API: step back until this page sees its own popstate.
+  // Never more steps than entries made since the app opened, and stop at once
+  // when the hallway is reached.
+  const most = Math.max(1, history.length - pushedLen + 1);
+  for (let i = 0; i < most && routeOf(location.pathname); i++) {
+    const popped = new Promise((r) => { unwinding = r; setTimeout(r, 160); });
+    history.back();
+    await popped;
+    unwinding = null;
+  }
+}
+
+addEventListener("popstate", (e) => {
+  if (unwinding) { unwinding(); return; }
+  const id = routeOf(location.pathname);
+  if (state === "leaving") return;
+  // The browser already animated this step (iOS edge swipe): don't play ours on top.
+  const instant = !!e.hasUAVisualTransition;
+  if (!id && state !== "closed") close("pop", { instant });
+  else if (id && state === "closed") start(id, { push: false, ua: instant });
+  else if (id && cur && cur.p.id !== id) close("pop", { instant }).then(() => open(id, { push: false, ua: instant }));
+});
+
+// The corridor walks to a stop on hashchange; on an app route (or while one is
+// closing) the hash is ours to manage, so it doesn't see those.
+addEventListener("hashchange", (e) => {
+  if (routeOf(location.pathname) || state === "leaving" || state === "entering") e.stopImmediatePropagation();
+}, true);
+
+// ---------- input while an app is open ----------
+addEventListener("keydown", (e) => {
+  lastInput = "key";
+  if (state === "closed") return;
+  if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close("ui"); }
+  // Nothing behind the app moves (the corridor walks on arrows, space, the wheel).
+  e.stopPropagation();
+}, true);
+["wheel", "touchstart", "touchmove", "touchend", "pointermove"].forEach((t) => addEventListener(t, (e) => {
+  if (state !== "closed") e.stopPropagation();
+}, { capture: true, passive: true }));
+addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+
+// ---------- entry points ----------
+// Plain activation of a project sign opens it here; modified clicks (new tab,
+// new window) keep the sign's real link to the subdomain.
+addEventListener("corridor:select", (e) => {
+  const id = e.detail?.id;
+  if (!id || !project(id)) return;
+  e.preventDefault(); // taken: the corridor keeps the page
+  if (state === "closed") start(id);
+});
+function start(id, how = { push: true }) {
+  const run = open(id, how);
+  entering = run;
+  run.finally(() => { if (entering === run) entering = null; });
+}
+// Before corridor.js has the API, the portal takes the sign clicks itself.
+document.addEventListener("click", (e) => {
+  if (corridor() || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.("a.sign-project");
+  if (!a || !project(a.id)) return;
+  e.preventDefault();
+  if (state === "closed") start(a.id);
+});
+// Warm up as soon as a sign is pointed at or focused; look the apps up early.
+["pointerover", "focusin"].forEach((t) => document.addEventListener(t, (e) => {
+  const a = e.target.closest?.("a.sign-project");
+  const p = a && project(a.id);
+  if (p) warm(p);
+}, { passive: true }));
+(window.requestIdleCallback || ((fn) => setTimeout(fn, 2000)))(() => {
+  document.querySelectorAll("a.sign-project").forEach((a) => { const p = project(a.id); if (p) warm(p, "dns-prefetch"); });
+}, { timeout: 4000 });
+
+// A direct load of /krisha-mapper: a hallway entry first, then the app, opened from black.
+// A query stays on both entries; a hash goes through to the app.
+const first = routeOf(location.pathname);
+if (first) {
+  routeHash = location.hash;
+  history.replaceState({ sd: "hall" }, "", `/${location.search}#${first}`);
+  pushRoute(first);
+  start(first, { push: false, instant: true });
+}
+
+// ---------- hand-offs with the photographs ----------
+// Skipping a view transition rejects its promises ("Transition was aborted"):
+// handled here so it isn't reported as an error.
+function skipVT(vt) {
+  if (!vt) return;
+  for (const k of ["ready", "finished", "updateCallbackDone"]) vt[k]?.catch?.(() => {});
+  try { vt.skipTransition(); } catch (e) { /* already done */ }
+}
+// Through the black entryway: the corridor ends that walk on black; keep it
+// black until the archive's first frame (it arrives out of the same black)
+// rather than cross-fading snapshots.
+addEventListener("pageswap", (e) => {
+  try {
+    const to = e.activation?.entry?.url && new URL(e.activation.entry.url);
+    if (to && to.origin === location.origin && to.pathname.startsWith("/photos") && store((s) => s.getItem("sd-door"))) {
+      skipVT(e.viewTransition);
+    }
+  } catch (err) { /* no hand-off info: leave the default */ }
+});
+// Back from the photographs (their home links set "sd-from-photos" to the hash
+// they're going to): the corridor comes back out of the entryway from black, so
+// no cross-fade here either. The corridor reads the key when it starts; it's
+// dropped once the corridor is up.
+const fromPhotos = store((s) => s.getItem("sd-from-photos"));
+if (fromPhotos !== null) {
+  // This module usually runs just after the page was revealed; a transition
+  // already under way is cut short (both sides are black there, so the cut
+  // can't be seen). The archive skips it at its end too (pageswap).
+  skipVT(document.activeViewTransition);
+  addEventListener("pagereveal", (e) => skipVT(e.viewTransition), { once: true });
+  const drop = () => store((s) => s.removeItem("sd-from-photos"));
+  const c = window.corridor;
+  if (c?.ready?.then) c.ready.then(() => frames(2)).then(drop);
+  else addEventListener("corridor:ready", () => frames(2).then(drop), { once: true });
+  addEventListener("pagehide", drop, { once: true });
+}
