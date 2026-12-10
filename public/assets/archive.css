@@ -13,8 +13,6 @@
      Every glow in the archive's chrome follows it, so the room brightens and
      dims with the dial as visibly as the hallway does. Photographs never do. */
   --lit: calc(var(--exposure, 1) * var(--lamp));
-  /* Text at 12px or less is never narrower than wdth 85 (70 is too tight to read that small). */
-  --narrow-s: "wdth" 85;
   /* A ceiling of fluorescent tubes receding toward the far wall, then fog: thin
      lit lines (filled bars read as loading placeholders), painted on the page
      itself so they never need a layer of their own. */
@@ -32,7 +30,9 @@
 .archive.fixed-view { height: 100vh; height: 100svh; overflow: hidden; overflow: clip; }
 /* Grain sits behind the photographs, never on them. It scrolls with the page
    (a fixed overlay under the stage would force the stage onto its own layer). */
-.archive::after { position: absolute; z-index: 1; mix-blend-mode: normal; opacity: 0.035; }
+/* (Its strength is machine.css's: 0.09 on fine pointers, 0.045 on touch; here it only
+   moves behind the stage, so it lies on the room and never on a photograph.) */
+body.archive::after { position: absolute; z-index: 1; mix-blend-mode: normal; }
 
 /* ---------- arrival: from the hallway's black, the room lights up ---------- */
 /* Through the black entryway the archive starts black, not navy, grey or white.
@@ -136,7 +136,7 @@ html.leaving::view-transition-old(root), html.leaving::view-transition-new(root)
 }
 .search input::placeholder { color: var(--ink2); opacity: 1; }
 /* Focus lights the box: a lit border and a lit hairline inside it, like every control. */
-.search input:focus { outline: none; border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light), inset 0 1px 2px rgb(0 0 0 / 0.35); }
+.search input:focus { outline: none; border-radius: 0; border-color: var(--light); box-shadow: var(--focus-lit); }
 .search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
 .badge {
   display: inline-grid;
@@ -559,8 +559,6 @@ img.is-broken { visibility: hidden; }
 .facet-list .key-text { padding: 0 12px; font-size: var(--t-s); }
 .facet-list input:checked + .key { border-color: var(--light); background: var(--light); color: var(--sign-ink); box-shadow: 0 0 12px rgb(var(--light-rgb) / 0.45), inset 0 1px rgb(255 255 255 / 0.4); }
 .facet-list input:checked + .key-swatch .key-gel { box-shadow: 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.55); }
-.facet-list input:focus-visible + .key { border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light); outline: none; }
-.facet-list input:checked:focus-visible + .key { box-shadow: inset 0 0 0 2px var(--sign-ink), 0 0 12px rgb(var(--light-rgb) / 0.45); }
 @media (hover: hover) { .facet-list input:not(:disabled):hover + .key { color: var(--ink); border-color: rgb(var(--light-rgb) / 0.7); } .facet-list input:checked:hover + .key { color: var(--sign-ink); } }
 .facet-list .is-empty { opacity: 0.38; }
 .facet-count { color: var(--ink2); font-size: var(--t-2xs); line-height: 1; font-variant-numeric: tabular-nums; font-variation-settings: var(--narrow-s); letter-spacing: 0.04em; }
@@ -941,20 +939,25 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
 }
 
 
-/* ---------- the shared language for states: focus lights the thing; a press darkens it a step ---------- */
-.archive :is(.key, .views button, button.counter, .seg button, .plate, .spec-link, .link-btn, .dial-btn, .filters-btn):focus-visible { outline: none; }
-.key:focus-visible, button.counter:focus-visible, .seg button:focus-visible { border-color: var(--light); box-shadow: inset 0 0 0 1px var(--light); color: var(--ink); border-radius: 0; }
-.key[aria-pressed="true"]:focus-visible, .key-chip:focus-visible { box-shadow: inset 0 0 0 2px var(--sign-ink), 0 0 12px rgb(var(--light-rgb) / 0.45); color: var(--sign-ink); }
-.views button:focus-visible { color: var(--ink); box-shadow: inset 0 0 0 1px var(--light); }
-.views button:focus-visible .dot { border-color: var(--light); }
-.spec-link:focus-visible, .link-btn:focus-visible { text-decoration-color: var(--light); text-decoration-thickness: 2px; color: var(--ink); background: rgb(var(--light-rgb) / 0.12); }
-.plate:focus-visible { box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 0 2px var(--sign-ink), 0 0 18px rgb(var(--light-rgb) / 0.3); }
-@media (hover: hover) { .plate:not(:disabled):hover { background: linear-gradient(color-mix(in srgb, white 88%, var(--light)), color-mix(in srgb, white 70%, var(--light))); } }
-.plate:not(:disabled):active { background: linear-gradient(color-mix(in srgb, white 70%, var(--light)), color-mix(in srgb, white 52%, var(--light))); }
-.key:not(:disabled):active, button.counter:active, .seg button:active { background: rgb(var(--steel3-rgb)); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45); }
-.key[aria-pressed="true"]:not(:disabled):active, .key-chip:active { background: color-mix(in srgb, var(--light) 82%, black); }
-.facet-list input:active + .key { background: rgb(var(--steel3-rgb)); }
-.facet-list input:checked:active + .key { background: color-mix(in srgb, var(--light) 82%, black); }
+/* ---------- the shared language for states (machine.css header): focus lights the thing,
+   a press sinks it a step, on is a lit face; all square, all palette swaps ---------- */
+.archive :is(.key, .views button, button.counter, .seg button, .plate, .spec-link, .link-btn, .dial-btn, .filters-btn, #viewer-info):focus-visible { outline: none; border-radius: 0; }
+.key:focus-visible, button.counter:focus-visible, .seg button:focus-visible { border-color: var(--light); box-shadow: var(--focus-lit); color: var(--ink); }
+.key[aria-pressed="true"]:focus-visible, .key-chip:focus-visible { box-shadow: var(--focus-on), var(--on-glow); color: var(--sign-ink); }
+.facet-list input:focus-visible + .key { border-color: var(--light); box-shadow: var(--focus-lit); color: var(--ink); }
+.facet-list input:checked:focus-visible + .key { box-shadow: var(--focus-on), var(--on-glow); color: var(--sign-ink); }
+/* Stations: the dot lights and the name sits on a lit plate. */
+.views button:focus-visible .dot { border-color: var(--light); background: var(--light); }
+.views button:focus-visible .v-label { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
+.spec-link:focus-visible, .link-btn:focus-visible { text-decoration-color: var(--light); text-decoration-thickness: 2px; color: var(--ink); background: rgb(var(--light-rgb) / 0.12); box-shadow: 0 0 0 2px rgb(var(--light-rgb) / 0.12); }
+.plate:focus-visible { box-shadow: 0 0 0 1px rgb(var(--steel-hi-rgb) / 0.6), inset 0 0 0 2px var(--sign-ink), var(--focus-plate); }
+@media (hover: hover) { .plate:not(:disabled):hover { background: linear-gradient(color-mix(in srgb, white 88%, var(--light)), color-mix(in srgb, white 72%, var(--light))); } }
+.plate:not(:disabled):active { transition: none; background: var(--press-lit); }
+.key:not(:disabled):active, button.counter:active, .seg button:active, .facet-list input:not(:checked):active + .key { transition: none; background: var(--press-face); box-shadow: var(--press-shadow); }
+.key[aria-pressed="true"]:not(:disabled):active, .key-chip:active, .facet-list input:checked:active + .key { transition: none; background: var(--press-lit); }
+.key[aria-pressed="true"], .facet-list input:checked + .key { box-shadow: var(--on-glow), inset 0 1px rgb(255 255 255 / 0.4); }
+/* The filters button is lit while its drawer is open; its count inverts on the lit face. */
+.filters-btn[aria-expanded="true"] .badge { background: var(--sign-ink); color: var(--light); box-shadow: 0 0 0 2px var(--light); }
 
 /* ---------- empty: "nothing matches" on a lit plate, and the ways on ---------- */
 .nothing { padding: 24px var(--gutter); text-align: center; }
