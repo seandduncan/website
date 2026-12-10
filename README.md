@@ -9,22 +9,36 @@ Every photograph on this site is my own. Nothing is taken from other photographe
 ## Adding photographs
 
 1. Put full-size originals in `photos/originals/` (folders are fine). This folder is not committed.
-2. Optionally describe them in `photos/details.csv`, one row per file:
-   `file, title, alt, caption, place, country, series, tags, medium, date, camera, lens, featured`.
-   Tags are separated by semicolons. `medium` is `Film` or `Digital`. A `date` here overrides the camera's date, which helps with film scans. `featured` = `yes` puts a photo first on the home page.
-3. Run `python3 tools/ingest.py` (needs Pillow and NumPy).
+   `tools/lightroom_import.py` fills it from a Lightroom album and records each file's capture date, camera and
+   original file name in `photos/details.csv`.
+2. Run `python3 tools/ingest.py` (needs Pillow and NumPy). Its docstring lists every field it writes and where each
+   one comes from.
+3. Run `python3 tools/version_assets.py` if anything under `public/assets/` changed.
 4. Commit `public/photos/`.
 
-The script makes three WebP sizes of each photo, reads date, camera, lens, focal length, aperture, shutter and ISO, works out its colours, and writes `public/photos/manifest.json`. GPS location and every other piece of embedded metadata are dropped: the published files carry no EXIF at all.
+The script makes three WebP sizes of each photo and writes `public/photos/manifest.json`. Every filter, sort and
+search on the archive uses only values measured from the photo itself (colour, black and white, brightness, shape,
+likeness) or its capture record (date, camera, film or digital). Nothing is hand-labelled. GPS location and every
+other piece of embedded metadata are dropped: the published files carry no EXIF at all.
 
-## Archive features
+## Archive
 
-- **Light table**: a contact sheet of every frame.
-- **Spectrum**: photos placed on a colour wheel by hue and saturation.
-- **Timeline**: a month-by-month calendar tinted with each month's average colour.
-- **Play**: a full-screen slideshow of whatever is currently filtered.
-- Search plus filters for year, place, country, series, tags, colour, tone, shape, medium, camera, lens, focal length, aperture, shutter and ISO. Every view is a shareable URL.
-- Optional treatments (fluorescent, cross-processed, bleach bypass) for viewing only. The files are never changed.
+- **Drift**: every photograph floating in one room, arranged by likeness.
+- **Index**: a contact sheet of every frame.
+- **Colour**: a colour wheel; choose a colour to see its photographs from dark to light.
+- Filters for colour, brightness, year, shape, camera and film, plus search over the same values. Every view is a
+  shareable URL. The white-balance dial changes the room, never the photographs.
+
+## Projects
+
+`/krisha-mapper` and `/spotify-explorer` open each app inside the site (from `public/_redirects`). The app runs in
+a frame from its own subdomain, so it keeps the same saved data as when you visit the subdomain directly. Each app
+tells the site when its first screen is up (`{sd: "ready"}`), which is when the site shows it.
+
+## Caching
+
+`/assets/*` is cached for a year, so links to it carry a content hash. After changing any file in
+`public/assets/`, run `python3 tools/version_assets.py` (`--check` verifies).
 
 ## Deploying
 

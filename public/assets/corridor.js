@@ -294,6 +294,9 @@
   // long-exposure streaks at quarter size (soft); bloom*: the light at quarter size;
   // add: bloom, halation and the floor's mirror summed small, so the frame takes
   // one full-size additive draw.
+  // fore: the people nearer than a sign or the slide that cross it on screen,
+  // on a canvas laid over them (see drawCrowd).
+  const foreC = document.querySelector("canvas.crowd-fore"), foreCtx = foreC?.getContext("2d") || null, foreBox = [0, 0, 0, 0];
   let coreLayer, cctx, coreFade, streakLayer, sctx, bloomSrc, bctx, bloomA, baCtx, bloomB, bbCtx, bloomH, bhCtx, reflA, raCtx, reflB, rbCtx, addL, adCtx, bloomKey = "";
   const BS = 0.25;
   const mk = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
@@ -311,6 +314,7 @@
     W = Math.max(1, Math.round(cw * dpr));
     H = Math.max(1, Math.round(ch * dpr));
     canvas.width = W; canvas.height = H;
+    if (foreC) { foreC.width = W; foreC.height = H; foreBox.fill(0); }
     if (keep) {
       f = keep.f * dpr; cx = keep.cx * dpr; cy = Math.min(H * 0.62, Math.max(H * 0.3, keep.cy * dpr));
     } else {
@@ -341,7 +345,7 @@
   function freeBuffers() {
     if (buffersFreed) return;
     buffersFreed = true;
-    for (const c of [canvas, coreLayer, streakLayer, bloomSrc, bloomA, bloomB, bloomH, reflA, reflB, addL, ...halves, ...mips.map((m) => m.c)]) if (c) { c.width = 1; c.height = 1; }
+    for (const c of [canvas, foreC, coreLayer, streakLayer, bloomSrc, bloomA, bloomB, bloomH, reflA, reflB, addL, ...halves, ...mips.map((m) => m.c)]) if (c) { c.width = 1; c.height = 1; }
     halves.length = 0;
     mips = []; mipSet = "";
   }
@@ -1196,12 +1200,7 @@
       if ((p.vis < 0.01 && p.svis < 0.01) || v[2] < 0.3 || v[2] > 30) continue;
       items.push([v[2], p, v]);
     }
-    const cb = box.c, sb = box.s;
-    // Clear what was drawn last time.
-    if (cb[2] > cb[0]) cctx.clearRect(cb[0] - 2, cb[1] - 2, cb[2] - cb[0] + 4, cb[3] - cb[1] + 4);
-    if (sb[2] > sb[0]) sctx.clearRect(sb[0] - 2, sb[1] - 2, sb[2] - sb[0] + 4, sb[3] - sb[1] + 4);
-    cb[0] = cb[1] = sb[0] = sb[1] = Infinity; cb[2] = cb[3] = sb[2] = sb[3] = -Infinity;
-    if (!items.length) { crowdMs += performance.now() - t0; return; }
+    if (!items.length) { crowdPass([], ctx, null); if (foreCtx) crowdPass([], foreCtx, foreBox); crowdMs += performance.now() - t0; return; }
     items.sort((a, b) => b[0] - a[0]);
     const k103 = 1 / 103;
     // Contact shadows on the floor, under everything.
@@ -1213,8 +1212,63 @@
       ctx.drawImage(contact, sx - w / 2, sy - w * 0.09, w, w * 0.18);
     }
     ctx.globalAlpha = 1;
-    const SF = 0.25;
-    for (const [cz, p, v] of items) {
+    // Occlusion: the signs and the slide are page elements over the hall's
+    // canvas. Anyone nearer than one of them and crossing it on screen is drawn
+    // on a second canvas above them (the fore layer); everyone else stays in the
+    // hall, behind them. Each person gets one depth: their feet's.
+    const occ = occluders();
+    const back = [], front = [];
+    for (const it of items) {
+      const [cz, p, v] = it;
+      const u = (f * p.h * k103) / cz, sx = cx + (f * v[0]) / cz, sy = cy - (f * YF) / cz;
+      // The figure with room for its streak.
+      const r = [sx - CELL_W * u * 0.9, sy - 106 * u, sx + CELL_W * u * 0.9, sy + 4 * u];
+      let near = false, far = false;
+      for (const o of occ) {
+        if (r[2] < o[0] || r[0] > o[2] || r[3] < o[1] || r[1] > o[3]) continue;
+        if (cz < o[4]) near = true; else far = true;
+      }
+      (near && !far ? front : back).push(it);
+    }
+    crowdPass(back, ctx, null);
+    if (foreCtx) crowdPass(front, foreCtx, foreBox);
+    crowdMs += performance.now() - t0;
+  }
+  // Screen boxes (device px) and depths of the page elements laid over the hall.
+  function occluders() {
+    const L = [], k = dpr;
+    for (const el of signs) {
+      if (!el._q || (el._o || 0) < 0.01) continue;
+      const xs = el._q.map((q) => q[0] * k), ys = el._q.map((q) => q[1] * k);
+      // A sign tilts: its nearest edge is a little nearer than its centre.
+      L.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), el._zr - 0.15]);
+    }
+    if (portal && portal._op !== "0") {
+      const wz = DOOR_Z + WIN_Z - zc, dz = DOOR_Z - zc;
+      // The slide (with its halo), and the plate on the entryway's lintel.
+      for (const [pts, d] of [[[[-WIN_W / 2 - 0.08, WIN_Y0 - 0.08, wz], [WIN_W / 2 + 0.08, WIN_Y0 + WIN_H + 0.08, wz]], wz], [[[-0.62, DOOR_TOP + LINTEL, dz], [0.62, DOOR_TOP + LINTEL + 0.3, dz]], dz]]) {
+        const a = camv(...pts[0]), b = camv(...pts[1]);
+        if (a[2] < NEAR || b[2] < NEAR) continue;
+        const [ax, ay] = scr(a), [bx, by] = scr(b);
+        L.push([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), d]);
+      }
+    }
+    return L;
+  }
+  // One set of people onto one canvas: their streaks (quarter size, soft), then
+  // their cores as one mass. out: the hall's canvas, or the fore layer.
+  function crowdPass(list, out, outBox) {
+    const cb = box.c, sb = box.s, SF = 0.25, k103 = 1 / 103;
+    // Clear what the offscreen layers (and this target, if it is the fore layer) held last time.
+    if (cb[2] > cb[0]) cctx.clearRect(cb[0] - 2, cb[1] - 2, cb[2] - cb[0] + 4, cb[3] - cb[1] + 4);
+    if (sb[2] > sb[0]) sctx.clearRect(sb[0] - 2, sb[1] - 2, sb[2] - sb[0] + 4, sb[3] - sb[1] + 4);
+    cb[0] = cb[1] = sb[0] = sb[1] = Infinity; cb[2] = cb[3] = sb[2] = sb[3] = -Infinity;
+    if (outBox) {
+      if (outBox[2] > outBox[0]) out.clearRect(outBox[0] - 2, outBox[1] - 2, outBox[2] - outBox[0] + 4, outBox[3] - outBox[1] + 4);
+      outBox[0] = outBox[1] = Infinity; outBox[2] = outBox[3] = -Infinity;
+    }
+    if (!list.length) return;
+    for (const [cz, p, v] of list) {
       // Side view when the walk crosses the line of sight.
       const vx = p.hx * cyw - p.hz * syw, vz = p.hx * syw + p.hz * cyw;
       const side = Math.abs(vx) > 0.6 * Math.abs(vz), flip = side && vx < 0, row = side ? 1 : 0;
@@ -1270,19 +1324,19 @@
         grow(cb, x0, y0, x0 + w, y0 + h);
       }
     }
-    // Lay both layers in the hall: streaks first, then the cores as one mass.
+    // Lay both layers on the target: streaks first, then the cores as one mass.
     for (const [g, b, L, s] of [[sctx, sb, streakLayer, 1 / SF], [cctx, cb, coreLayer, 1]]) {
       if (!(b[2] > b[0])) continue;
       b[0] = Math.max(0, Math.floor(b[0])); b[1] = Math.max(0, Math.floor(b[1]));
       b[2] = Math.min(L.width, Math.ceil(b[2])); b[3] = Math.min(L.height, Math.ceil(b[3]));
       if (!(b[2] > b[0] && b[3] > b[1])) continue;
       g.globalAlpha = 1;
-      ctx.globalAlpha = L === coreLayer ? CORE_A : 1;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(L, b[0], b[1], b[2] - b[0], b[3] - b[1], b[0] * s, b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+      out.globalAlpha = L === coreLayer ? CORE_A : 1;
+      out.imageSmoothingEnabled = true;
+      out.drawImage(L, b[0], b[1], b[2] - b[0], b[3] - b[1], b[0] * s, b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
+      if (outBox) grow(outBox, b[0] * s, b[1] * s, b[2] * s, b[3] * s);
     }
-    ctx.globalAlpha = 1;
-    crowdMs += performance.now() - t0;
+    out.globalAlpha = 1;
   }
   // Frame budget: when frames run long and the crowd is a real part of their cost,
   // it sheds people (out-of-sight ones leave and aren't replaced); with headroom it
@@ -2019,6 +2073,28 @@
 
   // stats(): the crowd and its budget, for tests.
   const stats = () => ({ signs: signs.map((el) => ({ id: el.id, bottom: +(el._y - (el._hw / 2) * Math.cos(el._tilt)).toFixed(3), eye: EYE, readPx: Math.round(el._base * el._sRead) })), crowd: crowd.length, queued: later.length, max: crowdMax, cap: crowdCap, floor: crowdFloor, visible: crowd.filter((p) => { const v = camv(p.x, YF, p.z - zc); return v[2] > 0.9 && v[2] < 30 && Math.abs(v[0] / v[2]) < (W / 2) / f && presence(p.x, p.z, v[2], Math.abs(v[0] / v[2])) > 0.3; }).length });
+  // Tests only: a page that defines window.__corridorTest (an object) before this
+  // script runs can stage people (occlusion checks). Nothing else reads it.
+  if (window.__corridorTest && typeof window.__corridorTest === "object") {
+    Object.assign(window.__corridorTest, {
+      stage(list) {
+        crowd.length = 0; later.length = 0; crowdMax = crowdCap = crowdFloor = list.length; streams.clear(); nextSpawn = Infinity;
+        for (const q of list) {
+          const z = q.rel != null ? zc + q.rel : q.z;
+          const pp = person([[q.x, z], [q.x + (q.dx || 0.001), z + (q.dz || 0)]], 9);
+          Object.assign(pp, { v: q.v ?? 0.0005, h: q.h ?? 1.8, wf: 1, ph: 0, vis: 1, svis: 1, hx: q.hx ?? 0, hz: q.hz ?? -1 });
+          seedTrail(pp); crowd.push(pp);
+        }
+        dirty = true; kick();
+      },
+      // A staged person's core on screen (CSS px): [x0, y0, x1, y1], and their depth.
+      rect(i) {
+        const pp = crowd[i]; if (!pp) return null;
+        const v = camv(pp.x, YF, pp.z - zc), u = (f * pp.h) / 103 / v[2], sx = cx + (f * v[0]) / v[2], sy = cy - (f * YF) / v[2];
+        return { r: [(sx - 22 * u) / dpr, (sy - 104 * u) / dpr, (sx + 22 * u) / dpr, sy / dpr], z: v[2], zc };
+      },
+    });
+  }
   window.corridor = Object.freeze({ projects: Object.freeze(projects), enter, leave, pause, resume, ready: readyP, stats });
 
   // ---------- into the photographs ----------
@@ -2527,6 +2603,7 @@
     if (target !== null && !reduce.matches) backOut(target);
     else { document.documentElement.classList.remove("from-photos"); atStop(Math.round(t)); }
     canvas.classList.add("is-ready");
+    foreC?.classList.add("is-ready");
     document.body.classList.add("is-placed");
     readyResolve();
     window.dispatchEvent(new Event("corridor:ready"));
