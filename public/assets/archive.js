@@ -18,7 +18,9 @@ const h = (tag, attrs = {}, ...kids) => {
 const icon = (d) => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = d; return s; };
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarse = window.matchMedia("(pointer: coarse)");
-const mqPhone = window.matchMedia("(max-width: 900px)");
+// The compact layout (the deck at the thumb, the dial behind a lamp): narrow screens,
+// and any touch screen too short for the desktop chrome (large phones on their side).
+const mqPhone = window.matchMedia("(max-width: 900px), (max-height: 500px) and (pointer: coarse)");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const lc = (s) => String(s ?? "").toLowerCase();
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -59,10 +61,9 @@ const isFilm = (p) => !!p.scanned || lc(p.medium) === "film";
 // is "muted" and belongs to none; a black-and-white frame is "b&w".
 const famsOf = (p) => {
   const one = (f) => { f = lc(f); return f === "black and white" || f === "bw" ? BW : f; };
-  if (lc(p.tone) === BW || one(p.family) === BW) return [BW];
+  if (lc(p.tone) === BW) return [BW];
   if (p.muted) return [];
-  if (Array.isArray(p.families)) return p.families.map(one).filter(Boolean);
-  return p.family ? [one(p.family)] : [];
+  return Array.isArray(p.families) ? p.families.map(one).filter(Boolean) : [];
 };
 const family = (p) => (p._fams ? p._fams[0] : famsOf(p)[0]) || "";
 const neutral = (p) => [BW, "grey", "black", "white"].includes(family(p));
@@ -177,13 +178,15 @@ const CAMERA_FILE = /^(dsc|dscf|dscn|img|_dsc|_mg|pxl|p)_?\d{3,}$|^\d{9,}$/i;
 const queryWords = (q) => norm(q).split(/[\s,;]+/).map((w) => w.replace(/^[^a-z0-9&]+|[^a-z0-9&-]+$/g, "")).filter((w) => w && !STOP.has(w));
 function prepare(p) {
   p._fams = famsOf(p);
+  // How much of the frame each of its families covers with vivid pixels (measured; ingest.py).
+  p._vivid = Object.fromEntries((Array.isArray(p.families) ? p.families : []).map((f, i) => [lc(f), Array.isArray(p.vivid) ? +p.vivid[i] || 0 : 0]));
   p._values = Object.fromEntries(FACETS.map((f) => [f.key, f.get(p)]));
   p._month = !isFilm(p) && p.year && p.month ? `${p.year}-${String(p.month).padStart(2, "0")}` : null;
   p._day = !isFilm(p) && p.date ? p.date.slice(0, 10) : null;
   const bw = p._fams[0] === BW;
   const scanYear = isFilm(p) ? p.scan_year || (p.scanned && p.date ? p.date.slice(0, 4) : "") : "";
   p._toks = norm([p.camera, CAMERA_FILE.test(String(p.frame || "")) ? p.frame : "", isFilm(p) ? scanYear : p.year, !isFilm(p) && p.month ? MONTHS[p.month - 1] : "",
-    ...p._fams, bw ? SYNONYMS[BW] : SYNONYMS.colour,
+    ...p._fams, bw ? SYNONYMS[BW] : SYNONYMS.colour, p.muted && !bw ? "muted" : "",
     isFilm(p) ? SYNONYMS.film : lc(p.medium) === "digital" ? SYNONYMS.digital : "", SHAPE_SEARCH[lc(p.orientation)], SYNONYMS[p.key]].filter(Boolean).join(" ")).split(/[\s,]+/).filter(Boolean);
   let hash = 2166136261;
   for (const c of p.id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -194,7 +197,13 @@ const rnd = (p, salt) => (((p._hash ^ Math.imul(salt, 2654435761)) >>> 0) % 1000
 // How light a frame is, 0-1: its measured key (log-average L*), else its mean lightness.
 const lightness = (p) => (p.lum != null ? p.lum / 100 : p.light ?? 0.3);
 // By colour: the hues round the wheel, then the muted frames, then black and white, each dark to light where it has no hue.
-const colourKey = (p) => (neutral(p) ? 1000 + (1 - lightness(p)) * 100 : p.muted || !p._fams.length ? 600 + (1 - lightness(p)) * 100 : ((p.hue || 0) + 345) % 360);
+// Black and white first (as on the rail, the wheel and the drawer), then each gel in
+// the wheel's order (red ... pink), then the muted frames; within each, dark to light.
+const colourKey = (p) => {
+  if (neutral(p)) return lightness(p);
+  const g = GELS.indexOf(p._fams[0]);
+  return g >= 0 ? 10 + g * 10 + lightness(p) : 200 + lightness(p);
+};
 const dist = (a, b) => (a.xy && b.xy ? Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]) : 0.5);
 
 // The frame the others gather round: nearest the middle of the likeness map.
@@ -240,6 +249,8 @@ function spaceBursts(arr) {
 }
 
 const matchesText = (p) => matchesQuery(p, state.q);
+// A search of only stop words ("an", "the") measures nothing: it is not a filter.
+const hasQuery = () => queryWords(state.q).length > 0;
 function matchesQuery(p, q) {
   const words = queryWords(q);
   if (!words.length) return true;
@@ -333,7 +344,7 @@ function renderFacets(hits) {
     const shown = more || f.swatch ? values : values.slice(0, 8).concat(values.slice(8).filter((v) => sel.has(v)));
     const open = facetOpen[f.key] ?? (OPEN.has(f.key) || sel.size > 0);
     const det = h("details", { class: "facet", open, ontoggle: (e) => (facetOpen[f.key] = e.target.open) },
-      h("summary", {}, h("span", { id: `fh-${f.key}`, text: f.label }), sel.size ? h("span", { class: "badge", "aria-hidden": "true", text: String(sel.size) }) : null));
+      h("summary", {}, h("span", { id: `fh-${f.key}`, text: f.label }), sel.size ? h("span", { class: "num-cell", "aria-hidden": "true", text: String(sel.size) }) : null));
     const kind = f.swatch ? "swatch" : f.tone ? "tone" : f.glyph ? "glyph" : "text";
     const ul = h("ul", { class: `facet-list facet-${kind}`, style: f.swatch ? `--n:${shown.length}` : null });
     for (const v of shown) {
@@ -343,9 +354,9 @@ function renderFacets(hits) {
       const input = h("input", { type: "checkbox", id, checked: sel.has(v), disabled: !n && !sel.has(v), "aria-label": `${cap(words)}, ${plural(n)}`,
         onchange: (e) => { e.target.checked ? sel.add(v) : sel.delete(v); update(); } });
       const face = kind === "swatch" ? h("span", { class: "key-gel", style: `background:${FAMILY[v]}` })
-        : kind === "tone" ? toneIcon(v) : kind === "glyph" ? icon(SHAPES[v]) : h("span", { text: words });
+        : kind === "tone" ? [toneIcon(v), h("span", { text: words })] : kind === "glyph" ? icon(SHAPES[v]) : h("span", { text: words });
       ul.append(h("li", { class: n || sel.has(v) ? "" : "is-empty" }, input,
-        h("label", { for: id, class: `key key-${kind}`, title: `${words}, ${n}`, "aria-hidden": "true" }, face),
+        h("label", { for: id, class: `key key-${kind}`, title: `${words}, ${n}`, "aria-hidden": "true" }, ...[face].flat()),
         h("span", { class: "facet-count", "aria-hidden": "true", text: String(n) })));
     }
     det.append(ul);
@@ -366,7 +377,8 @@ const activeCount = () => FACETS.reduce((n, f) => n + state.sel[f.key].size, (st
 // of its own (a camera, a month, a day) gets a chip.
 const GLYPH = {
   close: '<path d="M7 7l10 10M17 7 7 17"/>',
-  more: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/>',
+  // "every filter": a bank of three lamp keys, the middle one lit (the bar's filters button wears it too).
+  more: '<rect x="2.5" y="8.5" width="5" height="7"/><rect class="lit" x="9.5" y="8.5" width="5" height="7"/><rect x="16.5" y="8.5" width="5" height="7"/>',
 };
 const RAIL = {
   colour: { values: () => [BW, "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "grey", "black", "white"], kind: "swatch" },
@@ -374,9 +386,9 @@ const RAIL = {
   year: { values: (every) => [...every].sort((a, b) => b - a), kind: "text", then: ["medium", "film"] },
   shape: { values: () => ["landscape", "portrait", "square"], kind: "glyph" },
 };
-// Phones see light and year first (the colour view has its own wheel); the
-// colour swatches step aside in the colour view, where the wheel is the control.
-const railOrder = () => (mqPhone.matches ? ["light", "year", "colour", "shape"] : ["colour", "light", "year", "shape"])
+// The colour swatches step aside in the colour view, where the wheel is the control.
+// Colour leads everywhere: it is the archive's signature measure.
+const railOrder = () => ["colour", "light", "year", "shape"]
   .filter((k) => !(k === "colour" && state.view === "spectrum"));
 const GROUP_NAME = { colour: "Colour", light: "Light", year: "Year", shape: "Shape" };
 // Chips keep one order in every view.
@@ -407,7 +419,8 @@ function renderRail(hits) {
   };
   const face = (fkey, v, kind) => {
     if (kind === "swatch") return [h("span", { class: "key-gel", style: `background:${FAMILY[v]}` })];
-    if (kind === "tone") return [toneIcon(v)];
+    // The light keys say what they are: the tone patch and its word ("dark", "dim", "bright").
+    if (kind === "tone") return [toneIcon(v), h("span", { text: v })];
     if (kind === "glyph" && SHAPES[v]) return [icon(SHAPES[v])];
     return [h("span", { text: fkey === "shape" ? SHAPE_WORDS[v] || v : v })];
   };
@@ -455,7 +468,7 @@ function renderRail(hits) {
     "aria-controls": "filters", onclick: () => setFilters(true) }, icon(GLYPH.more))));
   // The counter: how many are showing, and the one way to put everything back.
   // Its width never changes, so nothing after it moves when it lights.
-  const n = activeCount(), total = all.length, filtered = n > 0 || !!state.q;
+  const n = activeCount(), total = all.length, filtered = n > 0 || hasQuery();
   const box = $("#rail-count");
   box.replaceChildren(filtered
     ? h("button", { type: "button", class: "counter is-on", id: "rail-clear", "aria-label": `Clear all, ${list.length} of ${plural(total)} showing`, title: "clear all",
@@ -465,9 +478,10 @@ function renderRail(hits) {
   $("#clear-all").hidden = !filtered;
   // The drawer button's badge counts everything that is on, the search included.
   const badge = $("#filter-count");
-  const on = n + (state.q ? 1 : 0);
+  const on = n + (hasQuery() ? 1 : 0);
   badge.hidden = !on;
   badge.textContent = String(on);
+  $("#filters-open").setAttribute("aria-label", on ? `Filters, ${on} on` : "Filters");
   // One tab stop for the whole rail; arrow keys move along it.
   const keys = [...ul.querySelectorAll(".key:not(:disabled)")];
   const stop = keys.find((k) => k.dataset.k === had) || keys[0];
@@ -494,7 +508,9 @@ function railEdges() {
 }
 const SORT_SPOKEN = { likeness: "by likeness", newest: "newest first", oldest: "oldest first", colour: "by colour" };
 function renderSort() {
-  $("#sort-label").textContent = state.sort;
+  // A split-flap readout: it turns once when the order changes.
+  const flap = $("#sort-label");
+  if (flap.textContent !== state.sort) { if (window.machine?.flip && document.body.classList.contains("is-ready")) window.machine.flip(flap, state.sort); else flap.textContent = state.sort; }
   $("#sort").setAttribute("aria-label", `Sort: ${SORT_SPOKEN[state.sort]}`);
   const seg = $("#sort-seg");
   if (!seg.childElementCount) {
@@ -545,8 +561,83 @@ let teardown = null;
 const stage = $("#stage");
 // Through the door: the photograph that was on the door's slide, if any. Read once, then cleared.
 const fromDoor = document.documentElement.classList.contains("from-door");
-let doorPhoto = null;
-try { doorPhoto = fromDoor ? sessionStorage.getItem("sd-door-photo") : null; sessionStorage.removeItem("sd-door-photo"); } catch (e) { /* storage off */ }
+let doorPhoto = null, doorFrame = null;
+try {
+  doorPhoto = fromDoor ? sessionStorage.getItem("sd-door-photo") : null;
+  doorFrame = fromDoor ? JSON.parse(sessionStorage.getItem("sd-door-frame") || "null") : null;
+  sessionStorage.removeItem("sd-door-photo"); sessionStorage.removeItem("sd-door-frame");
+} catch (e) { /* storage off */ }
+if (doorPhoto && !/^[0-9a-f]{6,16}$/.test(doorPhoto)) doorPhoto = null;
+// ---------- the door's match cut ----------
+// The hallway's push-in ends with part of the door's photograph filling the screen
+// (sd-door-frame: which part, as fractions of the image). The archive opens on
+// exactly that: a layer over the black holding the same crop, at the same size.
+// When the room is hung, it flies into the photograph's own place there (one FLIP,
+// the crop opening to the whole frame) while the lights come up round it. The
+// lights wait for it (html.hero-up), at most 600 ms after the page began.
+const SINE = "cubic-bezier(0.37, 0, 0.63, 1)";
+const doorCut = (() => {
+  if (!fromDoor || !doorPhoto || reduce.matches) { document.documentElement.classList.add("hero-up"); return null; }
+  const id = doorPhoto, fr = doorFrame && doorFrame.id === id && Array.isArray(doorFrame.crop) && doorFrame.crop.length === 4 ? doorFrame : null;
+  const lay = h("div", { class: "door-cut", "aria-hidden": "true" });
+  document.body.append(lay);
+  const cut = { el: lay, up: false, dead: false, flying: false, claimed: false };
+  let done;
+  cut.ready = new Promise((r) => (done = r));
+  const lightsUp = () => document.documentElement.classList.add("hero-up");
+  // Where the image sits so that the crop fills the screen (one scale, never stretched).
+  const place = (im) => {
+    const r = im.naturalWidth / Math.max(1, im.naturalHeight), vw = innerWidth, vh = innerHeight;
+    let left, top, w;
+    if (fr) {
+      const [x0, y0, x1, y1] = fr.crop;
+      w = Math.max(vw / Math.max(0.01, x1 - x0), (vh * r) / Math.max(0.01, y1 - y0));
+      left = vw / 2 - ((x0 + x1) / 2) * w; top = vh / 2 - ((y0 + y1) / 2) * (w / r);
+    } else {
+      // No framing handed over: the photograph covers the screen at its focus, as the slide did.
+      const [fx, fy] = Array.isArray(doorFrame?.focus) ? doorFrame.focus : [0.5, 0.5];
+      w = Math.max(vw, vh * r); left = (vw - w) * fx; top = (vh - w / r) * fy;
+    }
+    return { left, top, width: w, height: w / r };
+  };
+  const put = (im, g) => Object.assign(im.style, { left: `${g.left}px`, top: `${g.top}px`, width: `${g.width}px`, height: `${g.height}px` });
+  // The small file is in the cache (the hallway had it); the sharper one goes over it if it comes in time.
+  for (const size of ["s", "m"]) {
+    const im = new Image();
+    im.alt = ""; im.className = "door-cut-img"; im.decoding = "async";
+    im.src = `/photos/img/${id}-${size}.webp`;
+    im.decode().then(() => {
+      if (cut.dead || cut.flying || !lay.isConnected) return;
+      put(im, place(im));
+      if (size === "m") { lay.append(im); lay.querySelectorAll(".door-cut-img").forEach((x) => x !== im && x.remove()); }
+      else if (!lay.querySelector(".door-cut-img")) lay.append(im);
+      if (!cut.up) { cut.up = true; lay.classList.add("is-up"); lightsUp(); done(true); }
+    }, () => {});
+  }
+  // Not decoded in time: the lights come up anyway, and the room arrives without it.
+  setTimeout(() => { if (!cut.up) { cut.dead = true; lay.remove(); lightsUp(); done(false); } }, Math.max(150, 600 - performance.now()));
+  // Into the photograph's place in the room (rect, in page pixels).
+  cut.fly = (rect, onEnd) => {
+    const ims = [...lay.querySelectorAll(".door-cut-img")];
+    if (!cut.up || !ims.length || !rect) { cut.drop(); onEnd?.(); return; }
+    cut.flying = true;
+    const vw = innerWidth, vh = innerHeight, opt = { duration: DUR[3], easing: SINE, fill: "forwards" };
+    for (const im of ims) {
+      const g = place(im);
+      put(im, rect);
+      im.animate([{ transform: `translate(${g.left - rect.left}px, ${g.top - rect.top}px) scale(${g.width / Math.max(1, rect.width)})` }, { transform: "none" }], opt);
+    }
+    const a = lay.animate([{ clipPath: "inset(0px 0px 0px 0px)" }, { clipPath: `inset(${rect.top}px ${vw - rect.right}px ${vh - rect.bottom}px ${rect.left}px)` }], opt);
+    a.finished.then(() => { onEnd?.(); requestAnimationFrame(() => requestAnimationFrame(() => lay.remove())); }, () => { onEnd?.(); lay.remove(); });
+  };
+  // Nobody took it (the photograph isn't in the room): it fades into the room's arrival.
+  cut.drop = () => {
+    if (!lay.isConnected) return;
+    cut.dead = true; lightsUp(); done(false);
+    lay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR[2], fill: "forwards" }).finished.then(() => lay.remove(), () => lay.remove());
+  };
+  return cut;
+})();
 let driftLast = null, driftRestore = null;
 
 // ---------- view: drift ----------
@@ -561,6 +652,9 @@ let driftLast = null, driftRestore = null;
 // A filter changes the room in place: frames that leave sink back into the fog,
 // frames that stay glide to their new places, newcomers come out of the fog.
 const FOG_RGB = "12,12,12";
+// The room's forty nearest small pictures, kept decoded while another view is up, so
+// coming back to the room never shows empty mounts (forty -s files: about 25 MB at most).
+const keepPics = new Map();
 const MOUNT = "rgb(14,14,14)";
 let driftOpened = false;
 function renderDrift() {
@@ -578,6 +672,7 @@ function renderDrift() {
   const picture = (p, size, instant) => {
     const key = `${p.id}|${size}`;
     let im = cache.get(key);
+    if (!im && keepPics.has(key)) { im = keepPics.get(key); keepPics.delete(key); im.t = 0; cache.set(key, im); if (!im.counted) { im.counted = true; loaded++; } }
     if (!im) {
       im = new Image();
       im.decoding = "async";
@@ -600,7 +695,8 @@ function renderDrift() {
   let fadeTop = null, fadeBottom = null;
   const size = () => {
     W = field.clientWidth; H = field.clientHeight; F = Math.min(W, H) * 1.25;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    // The phone's own density (3x): at 2x the whole room was stretched half again and soft.
+    dpr = Math.min(3, window.devicePixelRatio || 1);
     canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
     // The edges under the bars darken (neutral black, on the frames only), never thin out.
     fadeTop = ctx.createLinearGradient(0, 0, 0, FADE);
@@ -701,19 +797,45 @@ function renderDrift() {
       if (v.depth < 60) continue;
       const s = F / v.depth, w = q.w * s * Math.cos((v.x1 / Rn) * 0.28), hh = q.h * s;
       const x = W / 2 + v.x1 * s, y = H / 2 + v.y1 * s;
+      // Any frame on the stage counts (a near one hanging in from an edge too), by its long edge in CSS px.
       if (x + w / 2 < 0 || x - w / 2 > W || y + hh / 2 < 0 || y - hh / 2 > H) continue;
-      m = Math.max(m, w, hh * (W / H) * 0.6);
+      m = Math.max(m, w, hh);
     }
     return m;
   }
   function layout(ps, th, ph, heroOf) {
     const n = ps.length, Rn = 560 + Math.sqrt(n) * 52;
+    // A small set is hung shallow and shaped to the stage, so it reads as a wall of
+    // photographs of one size rather than a few frames lost in a deep room.
+    const small = n <= SMALL;
+    // Drawn in close (the push-apart below opens it into a wall, keeping look-alikes together).
+    const A = W / Math.max(1, H - FADE * 1.6), ax = small ? Math.sqrt(A / 1.82) : 1, az = small ? 0.3 : 1;
+    const k = 1;
     const L = ps.map((p) => {
       const [ux, uy] = p.xy || [rnd(p, 1), rnd(p, 2)];
       const [w, hh] = sizeOf(p, p === heroOf);
       // Spread in depth: some hang near, the rest recede through the fog.
-      return { p, w, h: hh, x: (ux - 0.5) * 2 * Rn, y: (uy - 0.5) * 1.1 * Rn, z: (rnd(p, 3) - 0.35) * 1.7 * Rn, rest: 0 };
+      return { p, w, h: hh, x: (ux - 0.5) * 2 * Rn * ax * k, y: ((uy - 0.5) * 1.1 * Rn * k) / ax, z: (rnd(p, 3) - 0.35) * 1.7 * Rn * az, rest: 0 };
     });
+    // A small set: a wall in rows shaped to the stage, look-alikes together (rows by
+    // the likeness map's y, left to right by its x), hung with a little depth.
+    if (small && n > 1) {
+      const G = 34, byY = L.slice().sort((a, b) => (a.p.xy?.[1] ?? 0.5) - (b.p.xy?.[1] ?? 0.5));
+      let best = null;
+      for (let r = 1; r <= n; r++) {
+        const rows = Array.from({ length: r }, (_, i) => byY.slice(Math.round((i * n) / r), Math.round(((i + 1) * n) / r)).sort((a, b) => (a.p.xy?.[0] ?? 0.5) - (b.p.xy?.[0] ?? 0.5)));
+        const rw = rows.map((row) => row.reduce((s, q) => s + q.w, 0) + G * (row.length - 1)), rh = rows.map((row) => Math.max(...row.map((q) => q.h)));
+        const tw = Math.max(...rw), th2 = rh.reduce((s, x) => s + x, 0) + G * (r - 1);
+        const score = Math.abs(Math.log(tw / th2 / A));
+        if (!best || score < best.score) best = { score, rows, rw, rh, th: th2 };
+      }
+      let y = -best.th / 2;
+      best.rows.forEach((row, i) => {
+        let x = -best.rw[i] / 2;
+        for (const q of row) { q.x = x + q.w / 2; q.y = y + best.rh[i] / 2; q.z = (rnd(q.p, 3) - 0.5) * 0.12 * Rn; x += q.w + G; }
+        y += best.rh[i] + G;
+      });
+    }
     // Centre the room on whatever is showing.
     const mx = L.reduce((s, q) => s + q.x, 0) / n, my = L.reduce((s, q) => s + q.y, 0) / n, mz = L.reduce((s, q) => s + q.z, 0) / n;
     let spread = 0;
@@ -723,13 +845,23 @@ function renderDrift() {
     let D = Math.max(Rn * 0.8, Math.min(Rn * 1.5, spread * 1.6 + 400));
     // A large room is entered close enough that its nearest frames read as photographs;
     // the rest is found by turning.
-    if (n > SMALL) {
+    const fit = () => {
       const want = nearFrac() * W;
       let lo = Rn * 0.3, hi = Rn * 2.2;
       for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (nearest(L, th, ph, mid, Rn) > want) lo = mid; else hi = mid; }
-      D = hi;
-    }
+      return hi;
+    };
+    if (n > SMALL) D = fit();
     relax(L, th, ph, D, Rn, hq, !!hq);
+    // The push-apart moves frames outward (the nearest can leave the stage): measure
+    // again on the hung room and come closer until the nearest frame reads as asked.
+    if (n > SMALL) {
+      for (let pass = 0; pass < 2; pass++) {
+        const D2 = fit();
+        if (Math.abs(D2 - D) < D * 0.03) break;
+        D = D2; relax(L, th, ph, D, Rn, hq, !!hq);
+      }
+    }
     // A small set fills the stage exactly: a handful comes closer instead of floating
     // small in the middle, and a couple of dozen steps back until none is off the
     // edge (twice, as the distance changes the perspective the frames were spread for).
@@ -753,7 +885,7 @@ function renderDrift() {
   let R = 1, restD = 1, NEAR = 1, FAR = 1;
   let items = [], order = [], byNear = [], hero = null, cover = null;
   let theta = 0.2, phi = -0.06, camD = 1, target = 1, centringY = false;
-  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false;
+  let hover = null, focused = null, dragging = false, moved = 0, lastX = 0, lastY = 0, captured = false, turnGlide = null;
   const ease = (k) => 1 - (1 - k) ** 3;
   const smooth = (k) => k * k * (3 - 2 * k);
   function aim(it, q, veil, { dur = DUR[3], vdur = dur, from = null, vfrom = null, at = now0() } = {}) {
@@ -835,12 +967,16 @@ function renderDrift() {
   // left it (cropped to fill the screen), and it un-crops into its place as the
   // room comes out of the fog round it: a match cut. Otherwise the room arrives
   // from further back, once the frames nearest the eye have loaded.
+  // Through the door the camera is already where it rests; the door's photograph
+  // (the match-cut layer, over everything) flies into its place, and the other
+  // frames come out of the fog round it.
   const door = fromDoor && first && !!hero && !reduce.matches;
-  let open = door ? 0 : 1, openAt = null;
-  const HOLD = 420;
+  const cut = door && doorCut && !doorCut.dead ? doorCut : null;
+  if (cut) cut.claimed = true;
+  let open = door ? 0 : 1, openAt = null, heroHidden = !!cut;
   if (!reduce.matches) {
     if (door) {
-      camD = target = restD * 0.86;
+      camD = target = restD;
       for (const it of items) if (it !== hero) { it.vf = 1; it.vt = 0; it.veil = 1; it.fx = it.tx = it.x; it.fy = it.ty = it.y; it.fz = it.tz = it.z; it.fw = it.tw = it.w; it.fh = it.th = it.h; it.t0 = Infinity; it.dur = it.vdur = DUR[3]; }
     } else camD = target = restD * (first ? 2.8 : 1.4);
   }
@@ -849,11 +985,10 @@ function renderDrift() {
   byNear.slice(0, 40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
   const t0 = now0();
   const heroUp = () => !!(hero && (hero.small?.ok || hero.big?.ok));
-  const ready = () => (door ? heroUp() && now0() - t0 >= HOLD : (!hero || heroUp()) && (loaded >= Math.min(40, items.length) || now0() - t0 > DUR[4]));
-  const holdTimer = door ? setTimeout(() => { if (!arrived) arrive(); }, HOLD + 10) : 0;
+  // Through the door the room opens as soon as the cut is up (or known not to be coming).
+  const ready = () => (door ? false : (!hero || heroUp()) && (loaded >= Math.min(40, items.length) || now0() - t0 > DUR[4]));
   function arrive() {
     if (arrived) return;
-    if (door && !heroUp() && now0() - t0 < HOLD + DUR[3]) { setTimeout(arrive, 60); return; }
     arrived = true;
     target = restD;
     if (door) {
@@ -863,7 +998,17 @@ function renderDrift() {
     byNear.slice(40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
     wake();
   }
-  const arriveTimer = setTimeout(arrive, DUR[4] + (door ? DUR[3] : 0));
+  if (door) {
+    const go = (up) => requestAnimationFrame(() => {
+      if (!field.isConnected) return;
+      arrive();
+      // The hero's place is known once a frame has been worked out (the tick above).
+      if (up && cut && hero.s) cut.fly(rectOf(hero), () => { heroHidden = false; open = 1; wake(); });
+      else { cut?.drop(); heroHidden = false; open = 1; wake(); }
+    });
+    if (cut) cut.ready.then(go); else go(false);
+  }
+  const arriveTimer = setTimeout(() => { if (!arrived) { heroHidden = false; open = 1; cut?.drop(); arrive(); } }, DUR[4] + (door ? DUR[3] : 0));
 
   const ro = new ResizeObserver(() => { size(); kick(); });
   ro.observe(field);
@@ -885,13 +1030,6 @@ function renderDrift() {
   readLight();
   let lightDirty = false;
   function project(it, th, ph) { return view(it, pose(th, ph), camD); }
-  // The door's crop: the part of the photograph the door showed, filling the stage.
-  const coverSrc = (im, p) => {
-    const iw = im.naturalWidth, ih = im.naturalHeight, A = W / H, r = iw / ih;
-    const [fx, fy] = Array.isArray(p.focus) ? p.focus : [0.5, 0.5];
-    if (r > A) { const sw = ih * A; return [(iw - sw) * fx, 0, sw, ih]; }
-    const sh = iw / A; return [0, (ih - sh) * fy, iw, sh];
-  };
   function draw(now) {
     let busy = false;
     for (const it of items) if (step(it, now)) busy = true;
@@ -913,36 +1051,37 @@ function renderDrift() {
       it.turn = Math.cos((x1 / R) * 0.28);
       it.fog = Math.min(1, Math.max(0, (depth - camD * 0.55) / (camD * 1.5)));
     }
-    // Far to near; whatever is hovered or focused comes to the front; the door's photograph on top while it opens.
-    const front = (it) => (it === hover || it === focused) + (it === hero && open < 1) * 2;
+    // Far to near; whatever is hovered or focused comes to the front.
+    const front = (it) => (it === hover || it === focused) + 0;
     order.sort((a, b) => (front(a) - front(b)) || (b.depth - a.depth));
+    // The forty nearest are seen through thin fog at most; only the deep room goes dark.
+    const thin = new Set();
+    for (let i = order.length - 1; i >= 0 && thin.size < 40; i--) if (order[i].s && !order[i].leaving) thin.add(order[i]);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
     // Full-quality scaling once the room rests; a cheaper one while it moves (low-end phones).
     ctx.imageSmoothingQuality = still ? "high" : "low";
-    const eo = openAt == null ? open : Math.min(1, (now - openAt) / DUR[3]);
-    const e = eo >= 1 ? 1 : 0.5 - Math.cos(Math.PI * eo) / 2;
-    if (open < 1) { open = eo; if (open < 1) busy = true; }
     for (const it of order) {
       if (!it.s) continue;
+      // The door's photograph is the match-cut layer until it lands here.
+      if (it === hero && heroHidden) continue;
       // While the room comes in, only the frames nearest the eye are drawn (low-end phones).
       if (allowed && !allowed.has(it) && it !== hero) continue;
-      let w = it.w * it.s * it.turn, hh = it.h * it.s;
-      let x = it.sx - w / 2, y = it.sy - hh / 2;
-      const opening = it === hero && e < 1;
-      if (!opening && (x > W || y > H || x + w < 0 || y + hh < 0)) continue;
+      const w = it.w * it.s * it.turn, hh = it.h * it.s;
+      const x = it.sx - w / 2, y = it.sy - hh / 2;
+      if (x > W || y > H || x + w < 0 || y + hh < 0) continue;
       const lit = (it === hover || it === focused) && !it.leaving;
       // The fog: a neutral black veil over an opaque frame.
-      const fogA = lit ? 0 : it.fog * 0.82 * (opening ? e : 1);
+      const fogA = lit ? 0 : Math.min(thin.has(it) ? 0.6 : 0.82, it.fog * 0.82);
       const veil = 1 - (1 - fogA) * (1 - (it.veil || 0));
       // Fog itself may thin: a frame that has sunk wholly into it fades out as fog, and a
       // newcomer's fog gathers before its photograph shows. The photograph is never see-through.
       let solid = 1;
       if (it.t0 != null && it.t0 !== Infinity) {
         const age = now - it.t0;
-        if (it.leaving) solid = 1 - Math.min(1, Math.max(0, (age - it.vdur) / DUR[2]));
+        if (it.leaving) solid = 1 - Math.min(1, Math.max(0, (age - it.vdur) / DUR[1]));
         else if (it.born) solid = Math.min(1, Math.max(0, age / DUR[1]));
       }
       if (solid <= 0.003) continue;
@@ -953,22 +1092,11 @@ function renderDrift() {
         busy = true; continue;
       }
       // Big on screen: swap in the larger file, keeping only a handful decoded.
-      if (!it.big && it.small?.ok && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
+      // Once the small file would be stretched (by a tenth or more) on this screen.
+      if (!it.big && it.small?.ok && Math.max(w, hh) * dpr > 1.1 * Math.max(it.small.naturalWidth, it.small.naturalHeight) && bigCount < 12) { it.big = picture(it.p, "m"); bigCount++; }
       if (!it.small && arrived) it.small = picture(it.p, "s");
       const fa = (im) => (im?.ok ? Math.min(1, (now - im.t) / DUR[2]) : 0);
       const fs = fa(it.small), fb = fa(it.big);
-      if (opening) {
-        // The door's framing (cover, filling the stage) eases into the frame's own place.
-        const im = fb > 0 ? it.big : it.small;
-        if (!im?.ok) continue;
-        const [sx, sy, sw, sh] = coverSrc(im, it.p);
-        const iw = im.naturalWidth, ih = im.naturalHeight;
-        const L = (a, b) => a + (b - a) * e;
-        const dx = L(0, x), dy = L(0, y), dw = L(W, w), dh = L(H, hh);
-        ctx.drawImage(im, L(sx, 0), L(sy, 0), L(sw, iw), L(sh, ih), dx, dy, dw, dh);
-        if (veil > 0.003) { ctx.fillStyle = `rgba(${FOG_RGB},${veil})`; ctx.fillRect(dx, dy, dw, dh); }
-        continue;
-      }
       if (shadowA > 0.01 && settledRoom && (lit || it.fog < 0.35) && veil < 0.5) { ctx.globalAlpha = shadowA * (1 - veil); ctx.drawImage(shadow, x - w * 0.3, y - hh * 0.18, w * 1.6, hh * 1.6); ctx.globalAlpha = 1; }
       // Before its picture arrives a frame is a dark, neutral slide mount holding the photo's average colour.
       if (fs < 1 && fb < 1) {
@@ -1000,7 +1128,12 @@ function renderDrift() {
     let moving = false;
     camD += (target - camD) * Math.min(1, dt * 3.2);
     if (Math.abs(target - camD) > 1) moving = true;
-    if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
+    if (turnGlide && !dragging) {
+      const k = Math.min(1, (now - turnGlide.t0) / turnGlide.dur);
+      theta = turnGlide.from + (turnGlide.to - turnGlide.from) * (0.5 - Math.cos(Math.PI * k) / 2);
+      if (k >= 1) turnGlide = null;
+      moving = true;
+    } else if (!dragging) { theta += vx; vx *= 0.93; if (Math.abs(vx) > 0.0002) moving = true; }
     // Shadows out while a finger turns or pinches the room (or it coasts), back once it settles.
     const busy = (dragging && captured) || pinch0 > 0 || Math.abs(vx) > 0.002 || !arrived;
     const sa = busy ? 0 : Math.min(1, shadowA + dt * 4);
@@ -1053,13 +1186,23 @@ function renderDrift() {
     }
     return null;
   }
-  const rectOf = (it) => { const r = canvas.getBoundingClientRect(), w = it.w * it.s * it.turn, hh = it.h * it.s; return { left: r.left + it.sx - w / 2, top: r.top + it.sy - hh / 2, width: w, height: hh }; };
+  const rectOf = (it) => {
+    const r = canvas.getBoundingClientRect(), w = it.w * it.s * it.turn, hh = it.h * it.s, left = r.left + it.sx - w / 2, top = r.top + it.sy - hh / 2;
+    return { left, top, width: w, height: hh, right: left + w, bottom: top + hh };
+  };
+  // How much of a frame's width is on the stage (0-1). Turning only moves frames
+  // sideways; a frame low or high on the stage is brought in by the pitch (centringY).
+  const inView = (it) => {
+    if (!it.s) return 0;
+    const w = it.w * it.s * it.turn;
+    return Math.max(0, Math.min(W, it.sx + w / 2) - Math.max(0, it.sx - w / 2)) / Math.max(1, w);
+  };
   // Pointer: a press that doesn't travel is a click on the frame under it.
   const touches = new Map(); let pinch0 = 0, target0 = target;
   field.addEventListener("pointerdown", (e) => {
     touches.set(e.pointerId, e);
     if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); target0 = target; }
-    dragging = true; moved = 0; captured = false; lastX = e.clientX; lastY = e.clientY; vx = 0; centringY = false; wake();
+    dragging = true; moved = 0; captured = false; lastX = e.clientX; lastY = e.clientY; vx = 0; turnGlide = null; centringY = false; wake();
   });
   field.addEventListener("pointermove", (e) => {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, e);
@@ -1104,17 +1247,25 @@ function renderDrift() {
     wake();
   }, { passive: false });
   // Keyboard: one tab stop; arrows move to the nearest frame in that direction.
-  function focusItem(it) {
+  function focusItem(it, turn = true) {
     focused = it;
     if (it) {
       driftLast = it.p.id;
       $("#announce").textContent = ariaName(it.p);
-      const want = -Math.atan2(it.x, -it.z);
-      const d = ((want - theta + Math.PI * 3) % (2 * Math.PI)) - Math.PI;
-      vx = d * 0.08;
+      if (turn) faceItem(it);
       centringY = it.s ? it.sy < H * 0.2 || it.sy > H * 0.8 : true;
     }
     wake();
+  }
+  // Turn to face a frame: one glide along a sine over d3, never a shove that
+  // overshoots (the room used to swing past and leave the photograph off the edge).
+  function faceItem(it) {
+    const want = -Math.atan2(it.x, -it.z);
+    const d = ((want - theta + Math.PI * 3) % (2 * Math.PI)) - Math.PI;
+    vx = 0;
+    if (Math.abs(d) < 0.002) { turnGlide = null; return; }
+    if (reduce.matches) { theta += d; turnGlide = null; return; }
+    turnGlide = { from: theta, to: theta + d, t0: now0(), dur: DUR[3] };
   }
   const live = () => items.filter((it) => !it.leaving);
   const find = (id) => (id ? live().find((it) => it.p.id === id) : null);
@@ -1126,7 +1277,9 @@ function renderDrift() {
   });
   field.addEventListener("blur", () => focusItem(null));
   // After the viewer: face the last photograph seen there.
-  field._restore = (id) => { const it = find(id); if (!it) return; driftLast = id; driftRestore = id; focusItem(it); };
+  // A frame that is at least half on the stage stays where it is (the viewer flew
+  // back into it there); otherwise the room glides round until it is in the middle.
+  field._restore = (id) => { const it = find(id); if (!it) return; driftLast = id; driftRestore = id; focusItem(it, inView(it) < 0.5); };
   // Where a photograph is drawn now (for the viewer's flight back into it).
   field._rectOf = (id) => { const it = find(id); return it && it.s ? rectOf(it) : null; };
   // Where the frames are drawn (page coordinates, far to near), for tests; read-only.
@@ -1157,7 +1310,7 @@ function renderDrift() {
   // keeps its heading; the frames are hung again for it and glide there.
   function relist() {
     if (!list.length) return;
-    if (hero) { hero = null; open = 1; openAt = null; }
+    if (hero) { hero = null; open = 1; openAt = null; heroHidden = false; }
     const { L, Rn, D } = layout(list, theta, phi, null);
     R = Rn; restD = D;
     adopt(L, !reduce.matches);
@@ -1175,14 +1328,45 @@ function renderDrift() {
   return {
     relist,
     teardown: () => {
-      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer); clearTimeout(holdTimer);
+      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(arriveTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("kelvin", onKelvin);
-      for (const im of cache.values()) { im.onload = null; im.src = ""; }
+      for (const im of keepPics.values()) im.src = "";
+      keepPics.clear();
+      const keep = new Set(byNear.slice(0, 40).map((it) => it.small).filter((im) => im?.ok));
+      for (const [k, im] of cache) { if (keep.has(im)) { im.onload = null; keepPics.set(k, im); } else { im.onload = null; im.src = ""; } }
       cache.clear();
       canvas.width = canvas.height = 0;
     },
   };
+}
+
+// ---------- justified rows ----------
+// Every item in a row shares one height and the row runs edge to edge; a row is
+// closed as soon as its height would drop under the target, so heights stay near
+// it. The last row keeps the target height and sits left. Sets each item's width
+// (its height follows its aspect ratio, --ar); nothing is ever cropped.
+function justify(els, width, rowH, gap, grow = 1.6) {
+  let row = [], sum = 0;
+  const close = (last) => {
+    if (!row.length) return;
+    const free = width - gap * (row.length - 1);
+    let hh = free / sum;
+    if (last && hh > rowH) hh = rowH;
+    hh = Math.min(hh, rowH * grow);
+    for (const [el, ar] of row) el.style.width = `${Math.floor(ar * hh * 100) / 100}px`;
+    row = []; sum = 0;
+  };
+  for (const el of els) {
+    const ar = parseFloat(el.style.getPropertyValue("--ar")) || 1.5;
+    const without = row.length ? (width - gap * (row.length - 1)) / sum : Infinity;
+    const withIt = (width - gap * row.length) / (sum + ar);
+    // Break before this one when the row without it is nearer the target height than with it.
+    if (withIt <= rowH && row.length && without <= rowH * grow && without - rowH < rowH - withIt) { close(false); row.push([el, ar]); sum = ar; continue; }
+    row.push([el, ar]); sum += ar;
+    if (withIt <= rowH) close(false);
+  }
+  close(true);
 }
 
 // ---------- view: index (a light table) ----------
@@ -1199,20 +1383,42 @@ function renderIndex() {
   const more = () => {
     for (const p of list.slice(shown, shown + 96)) {
       const r = ratio(p);
-      grid.append(h("li", { style: `flex:${r.toFixed(3)} 1 calc(${r.toFixed(3)} * var(--row));--ar:${r.toFixed(3)}` },
+      grid.append(h("li", { style: `--ar:${r.toFixed(3)}` },
         h("button", { type: "button", class: "mount", "data-id": p.id, "aria-label": ariaName(p), onclick: () => openViewer(p.id) },
-          h("span", { class: "slide" }, img(p, "s", { srcset: `${p.src.s} 480w, ${p.src.m} 1400w`, sizes: `${Math.round(r * row * 1.1)}px` })),
+          h("span", { class: "slide" }, img(p, "s", { srcset: srcsetOf(p, false), sizes: `${Math.round(r * row)}px` })),
           h("span", { class: "mount-label", "aria-hidden": "true", text: isFilm(p) ? "film" : shortDate(p) || label(p) }))));
     }
     shown = Math.min(list.length, shown + 96);
     sentinel.hidden = shown >= list.length;
+    pack();
+  };
+  // Rows edge to edge. A handful of results is set larger, so a few slides never sit tiny on a big table.
+  const pack = () => {
+    const cs = getComputedStyle(grid), width = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (width <= 0) return;
+    const gap = parseFloat(cs.columnGap) || 20;
+    const few = list.length <= 6 ? Math.min(row * 2, Math.max(row, (stage.clientHeight || innerHeight) / 2)) : row;
+    const lis = [...grid.children];
+    justify(lis, Math.floor(width) - 1, few, gap, list.length <= 6 ? 1.4 : 1.6);
+    // Each slide asks for the file its laid-out width needs on this screen.
+    // Off-screen slides skip layout and paint (one long table was one huge layer on phones);
+    // each keeps its real size, so the page never jumps.
+    const lab = lis[0]?.querySelector(".mount-label"), labH = lab && getComputedStyle(lab).display !== "none" ? lab.offsetHeight + parseFloat(getComputedStyle(lab).marginTop) : 0;
+    for (const li of lis) {
+      const w = parseFloat(li.style.width) || row, ar = parseFloat(li.style.getPropertyValue("--ar")) || 1.5;
+      li.style.containIntrinsicSize = `auto ${Math.round(w)}px auto ${Math.round(w / ar + labH)}px`;
+      const im = li.querySelector("img"); if (im) im.sizes = `${Math.ceil(w)}px`;
+    }
   };
   const sentinel = h("button", { type: "button", class: "btn load-more", text: "more", onclick: more });
   table.append(sentinel);
   more();
   const io = new IntersectionObserver((e) => { if (e[0].isIntersecting && !sentinel.hidden) more(); }, { rootMargin: "900px" });
   io.observe(sentinel);
-  return () => io.disconnect();
+  let lastW = 0;
+  const ro = new ResizeObserver(() => { if (grid.clientWidth !== lastW) { lastW = grid.clientWidth; pack(); } });
+  ro.observe(grid);
+  return () => { io.disconnect(); ro.disconnect(); };
 }
 
 // ---------- view: colour ----------
@@ -1245,7 +1451,7 @@ const HUB_MAX = 12;
 // Phones and tablets held upright: the wheel spans the screen, gate at the bottom.
 const mqUpright = window.matchMedia("(max-width: 900px) and (min-height: 501px)");
 // Phones on their side: the wheel takes the full height, the strip the rest of the width.
-const mqShort = window.matchMedia("(max-width: 900px) and (max-height: 500px)");
+const mqShort = window.matchMedia("(max-width: 900px) and (max-height: 500px), (max-height: 500px) and (pointer: coarse)");
 function renderSpectrum() {
   const box = h("div", { class: "dial-box" });
   const canvas = h("canvas", { class: "dial-canvas", "aria-hidden": "true" });
@@ -1448,7 +1654,20 @@ function renderSpectrum() {
   // Beside the wheel (desktop, phones on their side): tiles sized to how many there
   // are, two across for a handful, three for up to nine, then as many as fit, and
   // never smaller than the colour cards they came out of. Phones upright: CSS, three across.
+  // A chosen colour's photographs: justified rows at their own shapes, never cropped square.
+  // A lone one (or a pair) grows to fill the strip's width.
+  function packStrip() {
+    const ol = strip.querySelector(".hue-tiles:not(.hue-cards)");
+    if (!ol) return;
+    const lis = [...ol.children].filter((li) => li.style.getPropertyValue("--ar"));
+    const cs = getComputedStyle(strip), width = strip.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    if (!lis.length || width <= 0) return;
+    const rowH = N === 180 ? 104 : 128;
+    const few = lis.length <= 2 ? Math.min(360, width / lis.reduce((s2, li) => s2 + parseFloat(li.style.getPropertyValue("--ar")), 0)) : rowH;
+    justify(lis, Math.floor(width), Math.max(rowH, few), 8, lis.length <= 2 ? 1 : 1.5);
+  }
   function fitStrip() {
+    packStrip();
     if (N === 180) { strip.style.removeProperty("--cols"); return; }
     const n = chosen().length ? list.length : 0;
     const w = strip.clientWidth - 28;
@@ -1660,7 +1879,8 @@ function renderSpectrum() {
     if (!c) {
       const ol = h("ol", { class: "hue-tiles hue-cards", role: "group", "aria-label": "Colours" });
       const S = Math.round(Math.min(320, 160 * DPR0));
-      for (const g of [...(hubAll ? [BW] : []), ...sectors.map((s) => s.g)]) {
+      // Only colours that hold photographs here get a card (an empty gel is dark on the ring).
+      for (const g of [...(hubAll ? [BW] : []), ...sectors.map((s) => s.g)].filter((g) => setOf.get(g).length)) {
         const n = setOf.get(g).length;
         const art = document.createElement("canvas");
         art.width = art.height = S;
@@ -1673,10 +1893,13 @@ function renderSpectrum() {
       strip.replaceChildren(ol);
       cardsDone = false; cardPaints = 0; paintCards();
     } else {
-      const shown = list.slice().sort((a, b) => lightness(a) - lightness(b));
-      const ol = h("ol", { class: "hue-tiles", role: "group", "aria-label": `${chosen().map(nameOf).join(", ")}, dark to light` });
+      // One colour: its strongest first (the share of the frame its vivid pixels cover);
+      // black and white, or several colours: dark to light.
+      const one = chosen().length === 1 && GELS.includes(chosen()[0]) ? chosen()[0] : null;
+      const shown = list.slice().sort(one ? (a, b) => (b._vivid[one] || 0) - (a._vivid[one] || 0) || lightness(a) - lightness(b) : (a, b) => lightness(a) - lightness(b));
+      const ol = h("ol", { class: "hue-tiles", role: "group", "aria-label": `${chosen().map(nameOf).join(", ")}, ${one ? "strongest first" : "dark to light"}` });
       for (const p of shown) {
-        ol.append(h("li", {}, h("button", { type: "button", class: "hue-tile", "data-id": p.id, "aria-label": ariaName(p),
+        ol.append(h("li", { style: `--ar:${ratio(p).toFixed(3)}` }, h("button", { type: "button", class: "hue-tile", "data-id": p.id, "aria-label": ariaName(p),
           onclick: () => openViewer(p.id, { set: shown }) }, img(p))));
       }
       if (!shown.length) ol.append(h("li", { class: "hue-none" }, h("p", { text: "nothing matches" })));
@@ -1695,7 +1918,8 @@ function renderSpectrum() {
     if (key === shownFor || N !== 180) { shownFor = key; return; }
     shownFor = key;
     const max = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
-    const want = key ? Math.max(0, Math.min(max, strip.offsetTop - MARK - 14)) : 0;
+    // The strip's lit edge at the top of the view, the wheel wholly scrolled away (no sliver of it).
+    const want = key ? Math.max(0, Math.min(max, strip.offsetTop)) : 0;
     if (Math.abs(wrap.scrollTop - want) > 2) wrap.scrollTo({ top: want, behavior: reduce.matches ? "auto" : "smooth" });
   }
   function refresh() {
@@ -1837,7 +2061,10 @@ function renderSpectrum() {
 // Nothing matches: it says so, and offers a few ways on, built from what the
 // photographs themselves measure and drawn as the rail's keys. A tap replaces the search.
 function nothingMatches() {
-  const box = h("div", { class: "nothing" }, h("p", { class: "nothing-board", text: "nothing matches" }));
+  // The shared departures board (portal.css, flapboard.js), as on the 404 and an app that didn't load.
+  const board = window.flapboard ? window.flapboard.make(["nothing", "matches"], { label: "nothing matches" }) : h("p", { class: "flapboard board-housing", text: "nothing matches" });
+  board.classList.add("nothing-board");
+  const box = h("div", { class: "nothing" }, board);
   if (state.q) {
     const base = all.filter((p) => matches(p));
     const count = (w) => base.filter((p) => matchesQuery(p, w)).length;
@@ -1860,11 +2087,31 @@ function nothingMatches() {
           onclick: () => { state.q = o.w; $("#q").value = o.w; searchEntry = false; pushURL(); update(); focusView(); } }, h("span", { text: o.text }))))));
     }
   }
-  box.append(h("button", { type: "button", class: "plate", text: "clear", onclick: () => { clearAll(); $("#q").focus(); } }));
+  box.append(h("button", { type: "button", class: "lit-plate", onclick: () => { clearAll(); $("#q").focus(); } }, h("span", { class: "num-cell", "aria-hidden": "true" }, icon(GLYPH.close)), h("span", { text: "clear" })));
   return box;
 }
-let refresh = null, relist = null;
+let refresh = null, relist = null, viewFade = null, focusAfter = false;
+// A move to another view dips the stage through the room's colour (150 ms each way)
+// instead of cutting onto empty mounts.
 function renderView() {
+  const from = stage.dataset.view;
+  if (viewFade) { const a = viewFade; viewFade = null; a.cancel(); }
+  if (from && from !== state.view && stage.childElementCount && !reduce.matches && document.body.classList.contains("is-ready")) {
+    document.querySelectorAll(".views [data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === state.view ? "true" : "false"));
+    const a = stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-in", fill: "forwards" });
+    viewFade = a;
+    a.finished.then(() => {
+      if (viewFade !== a) return;
+      viewFade = null;
+      buildView(); a.cancel();
+      stage.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+      if (focusAfter) { focusAfter = false; focusView(); }
+    }, () => {});
+    return;
+  }
+  buildView();
+}
+function buildView() {
   teardown?.(); teardown = null; refresh = null; relist = null;
   stage.replaceChildren();
   stage.dataset.view = state.view;
@@ -1887,7 +2134,7 @@ function update() {
   const total = all.length;
   $("#announce").textContent = total ? `${list.length} of ${plural(total)}` : "";
   const done = $("#filters-done");
-  done.textContent = list.length ? `show ${list.length}` : "nothing matches";
+  done.replaceChildren(...(list.length ? [h("span", { text: "show" }), h("span", { class: "num-cell", text: String(list.length) })] : [h("span", { text: "nothing matches" })]));
   done.disabled = !list.length;
   $("#play").disabled = !list.length;
   renderFacets(hits);
@@ -1930,7 +2177,9 @@ function viewerFilter(mutate) {
   window.scrollTo(0, 0);
   ($("#rail-keys").querySelector('[aria-pressed="true"]') || $("#rail-count button") || stage).focus({ preventScroll: true });
 }
-const specLink = (text, spoken, mutate, extra) => h("button", { type: "button", class: "spec-link", "aria-label": spoken, onclick: () => viewerFilter(mutate) }, extra || null, text);
+// Every value starts after one fixed 16px slot (its swatch or glyph, or empty), so the column is straight.
+const slot = (g) => h("span", { class: "spec-slot", "aria-hidden": "true" }, g || null);
+const specLink = (text, spoken, mutate, extra, slotted = true) => h("button", { type: "button", class: "spec-link", "aria-label": spoken, onclick: () => viewerFilter(mutate) }, slotted ? slot(extra) : extra || null, text);
 function showPhoto(i) {
   if (!viewList.length) return;
   zoomTo(1);
@@ -1946,15 +2195,17 @@ function showPhoto(i) {
   // While the sharp file comes, the small one (already decoded for the grid) holds
   // the frame: the photograph is there at once and sharpens. Never a flat colour.
   frame.style.setProperty("--thumb", `url("${p.src.s}")`);
-  im.onload = () => im.classList.add("in");
+  // Shown once decoded, so the swap never lands on a half-drawn picture.
+  im.onload = () => { const was = im.src; (im.decode ? im.decode() : Promise.resolve()).then(() => { if (im.src === was) im.classList.add("in"); }, () => im.classList.add("in")); };
   im.onerror = () => { if (!im.currentSrc || im.currentSrc.includes(p.id)) frame.classList.add("is-broken"); };
+  frame.style.setProperty("--avg", p.avg || "#0e0e0e");
   im.removeAttribute("srcset");
   im.sizes = viewerSizes(p);
   im.srcset = srcsetOf(p);
   im.src = p.src.m;
   im.alt = altText(p);
   if (im.complete && im.naturalWidth) im.classList.add("in");
-  $("#viewer-pos").textContent = `${current + 1}/${viewList.length}`;
+  $("#viewer-pos").replaceChildren(h("span", { text: String(current + 1) }), h("span", { class: "num-cell-of", text: `/${viewList.length}` }));
   const film = isFilm(p);
   const when = film ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
   // Under the photo: one line. In the details: each fact once, each one a way in.
@@ -1962,9 +2213,9 @@ function showPhoto(i) {
   const title = $("#viewer-title");
   title.replaceChildren();
   if (p.title) title.append(p.title);
-  else if (film) title.append(specLink("film", null, () => { state.sel.medium.clear(); state.sel.medium.add("film"); }), `, ${scanWords(p)}`);
+  else if (film) title.append(specLink("film", null, () => { state.sel.medium.clear(); state.sel.medium.add("film"); }, null, false), `, ${scanWords(p)}`);
   // The date in the heading is a link, named by its own text, so the heading reads as a title.
-  else if (p._day) title.append(specLink(shortDate(p), null, () => { state.day = p._day; state.view = "index"; }), clock(p) ? `, ${clock(p)}` : "");
+  else if (p._day) title.append(specLink(shortDate(p), null, () => { state.day = p._day; state.view = "index"; }, null, false), clock(p) ? `, ${clock(p)}` : "");
   else title.append(label(p));
   $("#viewer-caption").textContent = p.caption || "";
   $("#viewer-caption").hidden = !p.caption;
@@ -1976,13 +2227,14 @@ function showPhoto(i) {
   if (p._fams.length) {
     const links = p._fams.map((f) => specLink(f === BW ? "black & white" : f, `Show ${f === BW ? "black & white" : f} photographs`, () => state.sel.colour.add(f), h("span", { class: "spec-swatch", style: `background:${FAMILY[f] || p.avg}` })));
     row("colour", links.length > 1 ? h("span", { class: "spec-many" }, ...links) : links[0]);
-  } else if (p.muted) row("colour", h("span", { class: "spec-plain", text: "muted" }));
+  } else if (p.muted) row("colour", h("span", { class: "spec-plain" }, slot(h("span", { class: "spec-swatch is-muted" })), "muted"));
   // Each fact is measured (pixels or the file's capture data), and each is a way in.
   if (KEYS.includes(p.key)) row("light", specLink(p.key, `Show ${p.key} photographs`, () => state.sel.light.add(p.key), toneIcon(p.key)));
   if (p.camera) row("camera", specLink(lc(p.camera), `Show ${cap(lc(p.camera))} photographs`, () => state.sel.camera.add(lc(p.camera))));
   if (p.medium && !(film && !p.title)) row("medium", specLink(lc(p.medium), `Show ${lc(p.medium)} photographs`, () => state.sel.medium.add(lc(p.medium))));
   { const sh = lc(p.orientation); if (SHAPES[sh]) row("shape", specLink(SHAPE_WORDS[sh], `Show ${SHAPE_WORDS[sh]} photographs`, () => state.sel.shape.add(sh), icon(SHAPES[sh]))); }
-  row("lens", p.lens); row("exposure", exposure(p));
+  if (p.lens) row("lens", h("span", { class: "spec-plain" }, slot(), p.lens));
+  if (exposure(p)) row("exposure", h("span", { class: "spec-plain" }, slot(), exposure(p)));
   // The palette strip is for colour; a black and white frame shows nothing there (five near-blacks said nothing).
   $("#viewer-palette").replaceChildren(...(p._fams[0] === BW ? [] : p.palette || []).map((col) => h("span", { style: `background:${col}` })));
   const near = $("#viewer-near");
@@ -2005,7 +2257,10 @@ function showPhoto(i) {
   }
 }
 // The viewer's files: the browser picks the one this frame needs at this screen's density.
-const srcsetOf = (p) => `${p.src.s} 480w, ${p.src.m} 1400w, ${p.src.l} 2048w`;
+// Real widths (the files are sized by their long edge: -s 480, -m 1400, -l 2048), so a
+// vertical photograph is never fetched a size too small.
+const fileW = (p, long) => { const r = ratio(p); return r >= 1 ? long : Math.round(long * r); };
+const srcsetOf = (p, large = true) => `${p.src.s} ${p.thumb ? p.thumb[0] : fileW(p, 480)}w, ${p.src.m} ${fileW(p, 1400)}w${large ? `, ${p.src.l} ${p.w || fileW(p, 2048)}w` : ""}`;
 function viewerSizes(p) {
   const cs = getComputedStyle(vStage);
   const aw = vStage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -2019,6 +2274,8 @@ function measureSheet() {
   viewer.style.setProperty("--sheet", `${Math.ceil(panel.offsetHeight)}px`);
 }
 addEventListener("resize", () => { if (viewer.open) measureSheet(); });
+// Back online: a photograph that failed in the viewer is asked for again.
+addEventListener("online", () => { if (viewer.open && vFrame.classList.contains("is-broken")) showPhoto(current); });
 function jumpTo(id) {
   let i = viewList.findIndex((p) => p.id === id);
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
@@ -2085,6 +2342,7 @@ function finishClose() {
   clearTimeout(closeT);
   closing = false;
   viewer.classList.remove("is-closing");
+  dragFade(0);
   vFrame.style.transition = vFrame.style.transform = vFrame.style.opacity = "";
   if (viewer.open) viewer.close();
 }
@@ -2115,13 +2373,20 @@ function hideViewer() {
   closeT = setTimeout(finishClose, DUR[2] + 60);
 }
 // Next or previous: the photograph leaves the way it was pushed and the next comes in from the other side.
-function stepViewer(d, dragged = false) {
+function stepViewer(d, dragged = false, speed = 0) {
   if (stepPending) { clearTimeout(stepT); stepPending(); }
   if (!viewList.length) return;
   if (reduce.matches || closing) { vFrame.style.transform = vFrame.style.opacity = ""; showPhoto(current + d); return; }
   const W = vStage.clientWidth || innerWidth;
-  const out = dragged ? Math.round(DUR[2] * 0.7) : DUR[1];
-  vFrame.style.transition = `transform ${out}ms cubic-bezier(.4,0,1,1), opacity ${out}ms linear`;
+  // A swipe carries on at the speed the finger let go (decelerating), never stopping first.
+  let out = DUR[1], curve = "cubic-bezier(.4,0,1,1)";
+  if (dragged) {
+    const at = new DOMMatrixReadOnly(getComputedStyle(vFrame).transform).m41 || 0;
+    const left = Math.abs(-d * W * 0.8 - at);
+    out = Math.round(Math.max(120, Math.min(240, left / Math.max(0.6, speed))));
+    curve = "cubic-bezier(0.25, 0.6, 0.45, 1)";
+  }
+  vFrame.style.transition = `transform ${out}ms ${curve}, opacity ${out}ms linear`;
   vFrame.style.transform = `translateX(${(-d * (dragged ? W * 0.8 : W * 0.05)).toFixed(0)}px)`;
   vFrame.style.opacity = "0";
   stepPending = () => {
@@ -2233,6 +2498,27 @@ viewer.addEventListener("keydown", (e) => {
   if (e.key === "i") setInfo(!viewer.classList.contains("info-open"));
   if (e.key === "z") zoomTo(zoomK > 1 ? 1 : 2);
 });
+// Share: the photograph's own address (it opens on that photograph, over the archive).
+// The system's share sheet where there is one (phones), else the link is copied.
+$("#viewer-share").addEventListener("click", async (e) => {
+  const p = viewList[current];
+  if (!p) return;
+  const url = new URL(`/photos/?photo=${encodeURIComponent(p.id)}`, location.href).href;
+  const btn = e.currentTarget;
+  if (navigator.share) {
+    try { await navigator.share({ title: "photograph | sean duncan", url }); return; } catch (err) { if (err?.name === "AbortError") return; }
+  }
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch (err) {
+    const t = h("textarea", { style: "position:fixed;opacity:0;top:0;left:0" }); t.value = url; viewer.append(t); t.select();
+    try { ok = document.execCommand("copy"); } catch (err2) { /* nothing more to try */ }
+    t.remove(); btn.focus({ preventScroll: true });
+  }
+  $("#announce").textContent = ok ? "Link copied" : url;
+  if (!ok) return;
+  btn.classList.add("is-copied");
+  clearTimeout(btn._t); btn._t = setTimeout(() => btn.classList.remove("is-copied"), 1600);
+});
 $("#viewer-prev").addEventListener("click", () => stepViewer(-1));
 $("#viewer-next").addEventListener("click", () => stepViewer(1));
 $("#viewer-close").addEventListener("click", closeViewer);
@@ -2296,18 +2582,18 @@ function panBy(dx, dy) { zx += dx; zy += dy; clampPan(); }
 // Swipe: the photograph follows the finger; sideways for the next, down to close.
 // Never while zoomed in (ours or the page's pinch zoom), and never with two fingers.
 const pageZoomed = () => (window.visualViewport?.scale || 1) > 1.01;
-function swipe(el, { next, prev, close, follow, off }) {
-  let x0 = 0, y0 = 0, active = false, dirty = false;
+function swipe(el, { next, prev, close, follow, off, onDrag }) {
+  let x0 = 0, y0 = 0, active = false, dirty = false, vxs = [];
   const fingers = new Set();
   // Only undo what the swipe itself did (the frame's transform also carries the zoom).
-  const reset = () => { if (follow && dirty) { follow.style.transition = ""; follow.style.transform = ""; follow.style.opacity = ""; } dirty = false; };
+  const reset = () => { if (follow && dirty) { follow.style.transition = ""; follow.style.transform = ""; follow.style.opacity = ""; onDrag?.(0); } dirty = false; };
   const abort = () => { if (active) { active = false; reset(); } };
   el.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse") return;
     fingers.add(e.pointerId);
     if (fingers.size > 1 || pageZoomed() || off?.()) { abort(); return; }
     if (e.target.closest("button")) return;
-    active = true; x0 = e.clientX; y0 = e.clientY;
+    active = true; x0 = e.clientX; y0 = e.clientY; vxs = [];
   });
   el.addEventListener("pointermove", (e) => {
     if (!active) return;
@@ -2317,7 +2603,8 @@ function swipe(el, { next, prev, close, follow, off }) {
     if (!dirty) follow.style.transition = "none";
     dirty = true;
     if (Math.abs(dx) > Math.abs(dy)) follow.style.transform = `translateX(${dx}px)`;
-    else if (dy > 0) { follow.style.transform = `translateY(${dy}px) scale(${1 - Math.min(0.15, dy / 2000)})`; follow.style.opacity = String(1 - Math.min(0.6, dy / 400)); }
+    else if (dy > 0) { follow.style.transform = `translateY(${dy}px) scale(${1 - Math.min(0.15, dy / 2000)})`; onDrag?.(Math.min(1, dy / 320)); }
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) { const t = e.timeStamp; vxs.push([t, dx]); while (vxs.length > 2 && t - vxs[0][0] > 90) vxs.shift(); }
   });
   const up = (e) => {
     fingers.delete(e.pointerId);
@@ -2327,13 +2614,17 @@ function swipe(el, { next, prev, close, follow, off }) {
     const down = e.type === "pointerup" && !side && dy > 90 && Math.abs(dy) > Math.abs(dx) && close;
     // A committed swipe carries on from where the finger left the photograph.
     if (follow && dirty && (side || down)) dirty = false; else reset();
-    if (side) (dx < 0 ? next : prev)(true);
+    // How fast the finger was going sideways as it let go (px per ms).
+    const v = vxs.length > 1 ? (vxs.at(-1)[1] - vxs[0][1]) / Math.max(1, vxs.at(-1)[0] - vxs[0][0]) : 0;
+    if (side) (dx < 0 ? next : prev)(true, Math.abs(v));
     else if (down) close(true);
   };
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
 }
-swipe(vStage, { next: (dragged) => stepViewer(1, dragged), prev: (dragged) => stepViewer(-1, dragged), close: () => closeViewer(), follow: vFrame, off: () => zoomK > 1 });
+// Pulled down, the surround and the room's dimming give way under the photograph (it stays whole).
+const dragFade = (k) => { viewer.style.setProperty("--pull", String(k)); viewer.classList.toggle("is-pulled", k > 0); };
+swipe(vStage, { next: (dragged, v) => stepViewer(1, dragged, v), prev: (dragged, v) => stepViewer(-1, dragged, v), close: () => closeViewer(), follow: vFrame, off: () => zoomK > 1, onDrag: dragFade });
 // When the page itself is pinch-zoomed, let a finger pan it.
 window.visualViewport?.addEventListener("resize", () => { vStage.style.touchAction = pageZoomed() ? "auto" : ""; });
 vStage.addEventListener("click", (e) => {
@@ -2379,23 +2670,28 @@ function ambShow(i, manual) {
   const incoming = ambImgs[layer ^ 1], outgoing = ambImgs[layer];
   // Never change the picture on a layer that can still be seen: a quick second step
   // first takes that layer away, then loads into it.
-  if (incoming.classList.contains("on") || parseFloat(getComputedStyle(incoming).opacity) > 0.01) {
-    incoming.style.transition = "none"; incoming.classList.remove("on"); void incoming.offsetWidth; incoming.style.transition = "";
-  }
+  // A layer still in sight fades out quickly (d1) before it takes the next picture.
+  const busy = incoming.classList.contains("on") || parseFloat(getComputedStyle(incoming).opacity) > 0.01;
+  if (busy) { incoming.style.setProperty("--fade", `${DUR[1]}ms`); incoming.classList.remove("on"); }
   layer ^= 1;
   const fade = ambFirst || manual ? DUR[3] : DUR[4];
   ambFirst = false;
   const token = ++ambToken;
-  incoming.style.setProperty("--fade", `${fade}ms`); outgoing.style.setProperty("--fade", `${fade}ms`);
-  ambBox(incoming, p);
+  outgoing.style.setProperty("--fade", `${fade}ms`);
   incoming.alt = altText(p); outgoing.alt = "";
   // Decoded before it fades in, so the fade never stalls on a half-drawn picture.
-  const swap = () => { if (token !== ambToken || amb.hidden) return; incoming.classList.add("on"); outgoing.classList.remove("on"); };
-  incoming.onload = null;
-  incoming.src = p.src.l;
-  (incoming.decode ? incoming.decode() : Promise.resolve()).then(swap, swap);
+  const swap = () => { if (token !== ambToken || amb.hidden) return; incoming.style.setProperty("--fade", `${fade}ms`); ambBox(incoming, p); incoming.classList.add("on"); outgoing.classList.remove("on"); };
+  const load = () => {
+    if (token !== ambToken || amb.hidden) return;
+    incoming.onload = null;
+    incoming.src = p.src.l;
+    (incoming.decode ? incoming.decode() : Promise.resolve()).then(swap, swap);
+  };
+  // Never change the picture on a layer that can still be seen: wait for its quick fade.
+  if (busy && !reduce.matches) setTimeout(load, DUR[1]); else load();
   const when = isFilm(p) ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
   $("#ambient-meta").textContent = [p.title, when, p.camera && lc(p.camera)].filter(Boolean).join("   ·   ");
+  $("#ambient-pos").replaceChildren(h("span", { text: String(ai + 1) }), h("span", { class: "num-cell-of", text: `/${ambList.length}` }));
   const nx = ambList[(ai + 1) % ambList.length];
   if (nx && nx !== p) new Image().src = nx.src.l;
   schedule();
@@ -2409,11 +2705,13 @@ function ambAwake() {
 }
 ["pointermove", "pointerdown", "keydown"].forEach((t) => amb.addEventListener(t, ambAwake));
 function ambOpen() {
-  if (!list.length) return;
+  if (!list.length || !amb.hidden) return;
   ambList = spaceBursts(list);
   // The slideshow is a layer: Back (or an edge swipe on a phone) ends it, not the visit.
   pushState({ layer: "play" }, here());
   amb.hidden = false;
+  // The projection room fades up (d2), never cuts in.
+  if (!reduce.matches) amb.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUR[2], easing: "ease-out" });
   document.body.classList.add("ambient-on");
   paused = reduce.matches;
   ambFirst = true;
@@ -2426,13 +2724,18 @@ function ambOpen() {
 }
 // fromHistory: history already moved, so only put the slideshow away.
 function ambClose(fromHistory) {
-  if (amb.hidden) return;
+  if (amb.hidden || !document.body.classList.contains("ambient-on")) return;
   if (!fromHistory && history.state?.layer === "play") { history.back(); return; }
   clearTimeout(timer); clearTimeout(idleT); ambToken++;
-  amb.hidden = true;
-  amb.classList.remove("is-idle");
+  // It fades away over the archive (d2), never cuts out.
+  const gone = () => {
+    amb.hidden = true;
+    amb.classList.remove("is-idle");
+    ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); x.style.top = x.style.height = ""; });
+  };
   document.body.classList.remove("ambient-on");
-  ambImgs.forEach((x) => { x.classList.remove("on"); x.removeAttribute("src"); x.style.top = x.style.height = ""; });
+  if (reduce.matches || !amb.animate) gone();
+  else { const a = amb.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR[2], easing: "ease-in", fill: "forwards" }); a.finished.then(() => { gone(); a.cancel(); }, () => { gone(); }); }
   const back = () => $("#play").focus();
   // Leaving full screen steals focus, so give it back once that has happened.
   if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}).finally(back);
@@ -2511,15 +2814,35 @@ document.querySelectorAll(".route a.route-stop:not([aria-current])").forEach((a)
   const to = new URL(a.href, location.href);
   if (to.origin !== location.origin || to.pathname !== "/") return;
   e.preventDefault();
+  if (navigator.onLine === false) { refuseRoute(a); return; }
   try {
     sessionStorage.setItem("sd-from-photos", to.hash);
+    // When it was written: the hallway honours the hand-off only while it is fresh.
+    sessionStorage.setItem("sd-from-photos-at", String(Date.now()));
     // The hallway backs out of the entryway facing the photograph you were just looking at.
     const id = currentPhoto();
     if (id) sessionStorage.setItem("sd-from-photos-photo", id); else sessionStorage.removeItem("sd-from-photos-photo");
   } catch (err) { /* storage off: a plain walk home */ }
   document.documentElement.classList.add("leaving");
-  setTimeout(() => location.assign(to.href), reduce.matches ? 0 : DUR[2] + 20);
+  leavingTo = to.href;
+  leaveT = setTimeout(() => { leftOnPurpose = true; location.assign(to.href); }, reduce.matches ? 0 : DUR[2] + 20);
 }));
+// The hand-off to the hallway is for the very next page only. Anything else (Back
+// pressed during the lights-out, a later visit, a return to this page) drops it.
+let leavingTo = null, leftOnPurpose = false, leaveT = 0;
+const dropHandOff = () => { try { for (const k of ["sd-from-photos", "sd-from-photos-photo", "sd-from-photos-at"]) sessionStorage.removeItem(k); } catch (err) { /* storage off */ } };
+addEventListener("pagehide", () => { if (leavingTo && !leftOnPurpose) dropHandOff(); });
+// Back during the lights-out means stay: the lights come back on.
+addEventListener("popstate", () => {
+  dropHandOff();
+  if (leavingTo && !leftOnPurpose) { clearTimeout(leaveT); leavingTo = null; document.documentElement.classList.remove("leaving"); }
+});
+// Offline, the hallway can't be reached: the route refuses at once (as the door does), and you stay.
+function refuseRoute(a) {
+  a.classList.remove("is-refused"); void a.offsetWidth; a.classList.add("is-refused");
+  a.addEventListener("animationend", () => a.classList.remove("is-refused"), { once: true });
+  $("#announce").textContent = "No connection";
+}
 addEventListener("pageswap", (e) => {
   const vt = e.viewTransition;
   let handOff = document.documentElement.classList.contains("leaving");
@@ -2530,7 +2853,10 @@ addEventListener("pageswap", (e) => {
   try { vt.skipTransition(); } catch (err) { /* already over */ }
 });
 // Back to this page from the bfcache: the lights are on again.
-addEventListener("pageshow", (e) => { if (e.persisted && document.documentElement.classList.contains("leaving")) { document.documentElement.classList.remove("leaving"); try { sessionStorage.removeItem("sd-from-photos"); } catch (err) { /* */ } } });
+addEventListener("pageshow", (e) => {
+  dropHandOff(); leavingTo = null; leftOnPurpose = false;
+  if (e.persisted) document.documentElement.classList.remove("leaving");
+});
 
 const panel = $("#filters"), veil = $("#veil"), openBtn = $("#filters-open");
 const behind = () => [$(".skip"), $(".bar"), $(".deck"), $("#rail"), stage];
@@ -2559,6 +2885,31 @@ openBtn.addEventListener("click", () => setFilters(!document.body.classList.cont
 $("#filters-close").addEventListener("click", () => setFilters(false));
 $("#filters-done").addEventListener("click", () => setFilters(false));
 veil.addEventListener("click", () => setFilters(false));
+// A sideways swipe puts the drawer back, following the finger: towards the edge it
+// came from (the right on a phone, the left on a desktop). Vertical moves scroll it.
+{
+  let x0 = 0, y0 = 0, id = null, dx = 0, lock = "";
+  panel.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" || id != null) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; lock = ""; });
+  panel.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!lock && Math.hypot(mx, my) > 10) lock = Math.abs(mx) > Math.abs(my) * 1.2 ? "x" : "y";
+    if (lock !== "x") return;
+    const out = getComputedStyle(panel).right === "0px" ? 1 : -1;
+    dx = Math.max(0, mx * out);
+    panel.style.transition = "none";
+    panel.style.transform = `translateX(${out * dx}px)`;
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (lock !== "x") return;
+    panel.style.transition = ""; panel.style.transform = "";
+    if (e.type === "pointerup" && dx > 60) setFilters(false);
+  };
+  panel.addEventListener("pointerup", end);
+  panel.addEventListener("pointercancel", end);
+}
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("filters-open")) setFilters(false);
   // Typing is typing in a box; a slider (the dial) or a checkbox leaves the shortcuts on.
@@ -2577,6 +2928,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 function focusView() {
+  if (viewFade) { focusAfter = true; return; }
   const t = stage.querySelector(".drift, .dial, .mount") || stage;
   t.focus({ preventScroll: true });
 }
@@ -2600,8 +2952,25 @@ function setDialSheet(open, focusBack) {
 }
 dialSheet.inert = true;
 dialBtn.addEventListener("click", () => setDialSheet(!dialSheet.classList.contains("is-open"), true));
-// Anything else touched puts it away (the dial itself and the lamp don't).
-document.addEventListener("pointerdown", (e) => { if (dialSheet.classList.contains("is-open") && !dialSheet.contains(e.target) && !dialBtn.contains(e.target)) setDialSheet(false); }, true);
+// Anything else touched puts it away (the dial itself and the lamp don't). A tap
+// that puts it away does nothing else: the whole gesture (down, up and its click)
+// is kept from whatever lies under it, so it never opens a photograph or presses a key.
+// A drag still scrolls (nothing here cancels the browser's own panning).
+let swallowId = null, swallowUntil = 0;
+document.addEventListener("pointerdown", (e) => {
+  if (!dialSheet.classList.contains("is-open") || dialSheet.contains(e.target) || dialBtn.contains(e.target)) return;
+  setDialSheet(false);
+  swallowId = e.pointerId; swallowUntil = Infinity;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+for (const t of ["pointermove", "pointerup", "pointercancel"]) {
+  document.addEventListener(t, (e) => {
+    if (swallowId == null || e.pointerId !== swallowId) return;
+    e.stopPropagation();
+    if (t !== "pointermove") { swallowId = null; swallowUntil = performance.now() + 600; }
+  }, true);
+}
+document.addEventListener("click", (e) => { if (performance.now() < swallowUntil) { swallowUntil = 0; e.preventDefault(); e.stopPropagation(); } }, true);
 dialSheet.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDialSheet(false, true); } });
 // The rail's order follows the layout (phones lead with light and year).
 const onLayout = () => { placeDial(); if (all.length) renderRail(all.filter(matchesText)); };
@@ -2683,4 +3052,6 @@ fetch("/photos/manifest.json", { cache: "no-cache" })
     history.replaceState(null, "", urlFor());
     document.body.classList.add("is-ready");
     if (photo) openViewer(photo);
+    // The door's photograph isn't in this room (or the room isn't drift): the cut fades away.
+    if (doorCut && !doorCut.claimed) doorCut.drop();
   });

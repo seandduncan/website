@@ -18,23 +18,28 @@ photograph itself, never written by hand (Sean's rule):
 From the pixels
 - `tone` (colour / b&w): colour when the 98th-percentile saturation of
   pixels brighter than 40/255 is above 60/255.
-- `families`: the colour families a frame belongs to, largest first, from
-  red orange yellow green cyan blue purple pink, or ["b&w"] for a b&w frame.
-  A chroma-weighted histogram over the coloured pixels (OKLCH chroma > 0.05),
-  each pixel binned by its OKLCH hue (bands in OK_FAMILIES; a yellow pixel
-  darker than L 0.65 reads as olive green, or ochre orange below hue 90). The
-  frame is in every family with >= 30% of that colour weight (the largest if
-  none has). `shares`: each listed family's share (0-1), parallel to
-  `families`. `coloured`: the fraction of the frame's pixels that are
-  coloured. Validated by eye on per-family contact sheets of all 107
-  photographs (Dec 2026).
-- `muted` (true): a colour frame whose coloured pixels cover < 5% of it.
+- `families`: the colour families a frame belongs to (1-3), largest share
+  first, from red orange yellow green cyan blue purple pink, or ["b&w"] for a
+  b&w frame. Each pixel is binned by its OKLCH hue (bands in OK_FAMILIES; a
+  yellow pixel darker than L 0.65 reads as olive green, or ochre orange below
+  hue 90). A frame is in the family with the largest share of its colour
+  (pixels with chroma > 0.05, weighted by chroma) and in any family with
+  >= 30% of it, a warm one (red, orange, yellow) only if it has vivid pixels
+  (pale or dark warm colour reads brown, tan or cream); and in any family
+  whose vivid pixels (chroma > 0.10) cover >= 1% of the frame (an accent: a
+  yellow taxi, a pink blossom).
+  `shares`: each listed family's share of the colour (0-1); `vivid`: the
+  fraction of the frame its vivid pixels cover; both parallel to `families`.
+  `coloured`: the fraction of the frame's pixels that are coloured. Validated
+  by eye on per-family contact sheets of all 107 photographs (Dec 2026).
+- `muted` (true): a colour frame in no family: its coloured pixels cover
+  < 5% of it and no family has strong pixels (chroma > 0.15) covering 0.15%
+  of it (a small vivid subject such as a tulip on black is not muted), or
+  its colour is only brown, tan or cream (warm, with no vivid pixels).
   It has no `families` and matches no colour. `lean`: the family its faint
   colour (chroma > 0.02) leans to, only for placing it; not a membership.
 - `hue`: the mean sRGB colour-wheel hue (0-360) of the pixels of the first
   family (of `lean` when muted), so always a hue the frame has.
-- `family` (deprecated, kept while archive.js moves to `families`): the first
-  family, capitalised ("Orange"), "b&w", or the `lean` of a muted frame.
 - `key` (dark / dim / bright) and `lum`: the brightness key. `lum` is the
   log-average luminance (the photographic "key" of an image, as in Reinhard's
   tone mapping), as CIE L* 0-100, on a 512 px copy. dark below 18, bright from
@@ -43,8 +48,9 @@ From the pixels
 - `orientation`, `w`, `h`: the shape.
 - `xy` and `near`: where look-alike photos sit together (colour, luminance
   and edge histograms, t-SNE), for drift and "likeness".
-- `avg`, `palette`, `sat`, `light`: average colour, main colours, mean
-  saturation and lightness.
+- `avg`, `palette`, `sat`, `light`: average colour, main colours (up to 5,
+  most common first, near-black pixels left out), mean saturation and
+  lightness.
 
 From the file's own capture data
 - `date`, `year`, `month`, `camera`, lens and exposure: the embedded EXIF
@@ -185,8 +191,15 @@ def colour_info(img: Image.Image) -> dict:
     light = (mx + mn) / 2
     chroma = mx - mn
     sat = np.where(chroma == 0, 0, chroma / (1 - np.abs(2 * light - 1) + 1e-6))
-    # The most common colour, by quantising to a small palette.
-    q = small.quantize(colors=6, method=Image.Quantize.MEDIANCUT)
+    # The main colours, by quantising to a small palette, most common first.
+    # Near-black pixels (OKLab L < PALETTE_L_MIN) are left out, so a dark frame's
+    # strip shows its colours rather than several shades of black.
+    lit = oklab(a)[:, 0] >= PALETTE_L_MIN
+    src = small
+    if lit.mean() >= 0.02:
+        px = (a[lit] * 255 + 0.5).astype(np.uint8)
+        src = Image.fromarray(px.reshape(1, -1, 3), "RGB")
+    q = src.quantize(colors=6, method=Image.Quantize.MEDIANCUT)
     pal = q.getpalette()[:18]
     counts = sorted(q.getcolors(), reverse=True)
     palette = []
@@ -209,10 +222,18 @@ OK_FAMILIES = [
 ]
 CHROMA_MIN = 0.05      # OKLCH chroma above which a pixel counts as coloured
 MEMBER_SHARE = 0.30    # a frame is in every family with >= 30% of its colour weight
-MUTED_BELOW = 0.05     # coloured pixels cover < 5% of the frame: muted, no family
+VIVID_CHROMA = 0.10    # a vivid pixel: OKLCH chroma above this
+ACCENT_AREA = 0.01     # vivid pixels of a family covering >= 1% of the frame join it
+WARM = ("red", "orange", "yellow")  # pale or dark, these read as brown / tan / khaki
+VIVID_FLOOR = 0.001    # so a warm family joining by share alone needs >= 0.1% vivid pixels
+MUTED_BELOW = 0.05     # coloured pixels cover < 5% of the frame: muted, no family ...
+STRONG_CHROMA = 0.15   # ... unless a family has strong pixels (chroma above this)
+STRONG_AREA = 0.0015   # covering >= 0.15% of the frame (a small vivid subject)
+MAX_FAMILIES = 3
 YELLOW_L_MIN = 0.65    # yellow is only seen when light: darker yellow pixels read
 OLIVE_FROM = 90        # as olive (green) from this OKLCH hue, below it as ochre (orange)
 LEAN_CHROMA = 0.02     # muted frames: the faint colour they lean to, for placement only
+PALETTE_L_MIN = 0.12   # palette: near-black pixels (OKLab L below this) are left out
 
 
 def oklab(rgb: np.ndarray) -> np.ndarray:
@@ -228,14 +249,25 @@ def oklab(rgb: np.ndarray) -> np.ndarray:
 
 
 def family_info(img: Image.Image) -> dict:
-    """Colour families from a chroma-weighted histogram of the coloured pixels.
+    """Colour families from the frame's coloured and vivid pixels.
 
     Each pixel with OKLCH chroma above CHROMA_MIN votes for the family of its
-    hue, weighted by its chroma. The frame belongs to every family holding at
-    least MEMBER_SHARE of the votes (to the largest one if none does). If the
-    coloured pixels cover less than MUTED_BELOW of the frame it is muted and
-    belongs to none. `hue` is the mean sRGB colour-wheel hue (as before, 0-360)
-    of the pixels of the first family only, so it is a hue the frame has.
+    hue, weighted by its chroma (the share). A frame belongs to
+    - the family with the largest share and every family with >= MEMBER_SHARE
+      of the votes, except a warm one (red, orange, yellow) with almost no
+      vivid pixels (< VIVID_FLOOR of the frame): pale or dark warm colour reads
+      as brown, tan, cream or khaki (stone, brick, a leather bag, dry grass),
+      not as orange or yellow, where pale green and blue still read green and
+      blue (a lawn, a dusk sky);
+    - every family whose vivid pixels (chroma > VIVID_CHROMA) cover at least
+      ACCENT_AREA of the frame: an accent such as a yellow taxi or a pink
+      blossom against a sky;
+    at most MAX_FAMILIES (the largest share, then the most vivid), listed by
+    share. If the coloured pixels cover less than MUTED_BELOW of the frame,
+    only strong pixels (chroma > STRONG_CHROMA) covering STRONG_AREA of it
+    make a member (a lone tulip on black). A frame left with no family is
+    muted. `hue` is the mean sRGB colour-wheel hue (as before, 0-360) of the
+    pixels of the first family only, so it is a hue the frame has.
     """
     small = img.convert("RGB")
     small.thumbnail((320, 320), Image.Resampling.BILINEAR)
@@ -263,20 +295,37 @@ def family_info(img: Image.Image) -> dict:
         ang = np.radians(wheel)
         return round(float(np.degrees(np.arctan2((np.sin(ang) * w).sum(), (np.cos(ang) * w).sum())) % 360), 1)
 
+    def cover(cmin):
+        return {n: float(((C > cmin) & (fam == n)).mean()) for n in dict.fromkeys(names)}
+
     coloured = float((C > CHROMA_MIN).mean())
     w, ranked = votes(CHROMA_MIN)
+    share = {n: v for v, n in ranked}
+    vivid = cover(VIVID_CHROMA)
     out: dict = {"coloured": round(coloured, 3)}
+    fams: list[str] = []
     if coloured < MUTED_BELOW or not ranked:
+        strong = cover(STRONG_CHROMA)
+        fams = [n for n in strong if strong[n] >= STRONG_AREA and n in share]
+    else:
+        by_share = [n for v, n in ranked if (v >= MEMBER_SHARE or n == ranked[0][1])
+                    and (n not in WARM or vivid[n] >= VIVID_FLOOR)]
+        accents = [n for n in share if vivid[n] >= ACCENT_AREA and n not in by_share]
+        fams = sorted(by_share + accents, key=lambda n: -share[n])
+        if len(fams) > MAX_FAMILIES:
+            fams = fams[:1] + sorted(fams[1:], key=lambda n: -vivid[n])[: MAX_FAMILIES - 1]
+    if not fams:
         out["muted"] = True
         w, ranked = votes(LEAN_CHROMA)
         if ranked:
             out["lean"] = ranked[0][1]
             out["hue"] = mean_hue(w, ranked[0][1])
         return out
-    members = [(v, n) for v, n in ranked if v >= MEMBER_SHARE] or ranked[:1]
-    out["families"] = [n for _, n in members]
-    out["shares"] = [round(v, 2) for v, _ in members]
-    out["hue"] = mean_hue(w, members[0][1])
+    fams.sort(key=lambda n: -share[n])
+    out["families"] = fams
+    out["shares"] = [round(share[n], 2) for n in fams]
+    out["vivid"] = [round(vivid[n], 4) for n in fams]
+    out["hue"] = mean_hue(w, fams[0])
     return out
 
 
@@ -492,10 +541,6 @@ def main() -> int:
             colours["families"] = ["b&w"]
         else:
             colours.update(family_info(img))
-        # Deprecated (R4): the first family, as archive.js read it before `families`.
-        # Drop once nothing reads it.
-        first = (colours.get("families") or [colours.get("lean")])[0]
-        colours["family"] = first if first in (None, "b&w") else first.capitalize()
         feats.append(features(img))
         src = save_sizes(img, pid, args.rebuild)
         tw, th = (w, h)

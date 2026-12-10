@@ -5,15 +5,20 @@
 
 .app-view {
   --hall-black: #000;
-  --stage-floor: 0.004; /* the waiting app's opacity on the black: one 8-bit step at most */
+  --stage-floor: 0.004; /* the waiting app's opacity on the black: one 8-bit step at most (portal.js STAGE_FLOOR too) */
   position: fixed;
   inset: 0;
   z-index: 1050; /* above the film grain: the apps are shown as they are */
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  /* The rail takes the top inset; the app keeps clear of the others. */
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* Safe areas (notch, home indicator): the rail takes the top inset and keeps
+     its plates inside the side insets (max of the gutter and the inset, like
+     every page's edge); the app's frame keeps clear of the sides and bottom
+     (see .app-stage). The black runs under all of them. */
+  --inset-l: max(var(--gutter), env(safe-area-inset-left, 0px));
+  --inset-r: max(var(--gutter), env(safe-area-inset-right, 0px));
+  padding: 0;
   background: transparent;
   pointer-events: none;
   color: var(--ink);
@@ -51,7 +56,7 @@ body.app-open::after { display: none; }
   /* The site's gutter (less the controls' own 6px), so the plate lines up with
      every other page's edge. The exit is drawn first, on the left; in the
      document it comes after the name (see build()). */
-  padding: env(safe-area-inset-top) calc(var(--gutter) - 6px) 0;
+  padding: env(safe-area-inset-top, 0px) calc(var(--inset-r) - 6px) 0 calc(var(--inset-l) - 6px);
   flex-direction: row-reverse;
   opacity: 0;
   visibility: hidden;
@@ -134,15 +139,18 @@ body.app-open::after { display: none; }
   white-space: nowrap;
   transition: color var(--dur-1);
 }
-.app-name span { overflow: hidden; text-overflow: ellipsis; }
+/* The label and its ↗ share one plate, so focus lights both as one band. */
+.app-name-plate { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 -4px; padding: 2px 4px; }
+.app-name-text { overflow: hidden; text-overflow: ellipsis; }
 .app-name svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; opacity: 0.8; transition: transform var(--dur-2) var(--ease); }
 @media (hover: hover) {
   .app-name:hover { color: var(--ink); }
   .app-name:hover svg { transform: translate(2px, -2px); }
 }
-/* Focus, as a station on the route: the label sits on a lit plate. */
+/* Focus, as a station on the route: the label and its arrow sit on a lit plate. */
 .app-name:focus-visible { outline: none; color: var(--light); }
-.app-name:focus-visible span { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
+.app-name:focus-visible .app-name-plate { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
+.app-name:focus-visible svg { opacity: 1; }
 
 /* ---------- the app ---------- */
 .app-stage {
@@ -150,6 +158,7 @@ body.app-open::after { display: none; }
   grid-column: 1;
   position: relative;
   min-height: 0;
+  margin: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   opacity: 0;
   transform-origin: 50% 50%;
   pointer-events: none; /* made unseen during the flight: not touchable until shown */
@@ -193,7 +202,12 @@ body.app-open::after { display: none; }
   background: var(--light);
   box-shadow: 0 0 8px var(--light);
   animation: app-scan 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  /* Runs only while it can be seen: waiting, and while it fades out under the
+     coming app (is-moving). Under a live app it stops, so the page's compositor
+     can go idle. */
+  animation-play-state: paused;
 }
+.is-waiting .app-wait::after, .is-moving:not(.is-leaving) .app-wait::after { animation-play-state: running; }
 @keyframes app-scan { from { transform: translateX(-24px); } to { transform: translateX(72px); } }
 
 /* Didn't load: a small departures board says so (the 404's split flaps), and
@@ -206,21 +220,13 @@ body.app-open::after { display: none; }
   justify-items: center;
   gap: 26px;
   max-width: 100%;
-  padding: 0 var(--gutter) 8vh;
+  padding: 0 var(--inset-r) calc(8vh + env(safe-area-inset-bottom, 0px)) var(--inset-l);
   text-align: center;
 }
 .is-failed .app-fail { display: grid; }
-.app-board {
-  /* Flaps as large as fit: the longest row is "spotify explorer" (16). */
-  --flap: clamp(13px, calc((100vw - 2 * var(--gutter) - 56px) / 17.6), 18px);
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  padding: 12px 14px 14px;
-  font-size: var(--flap);
-  line-height: 1;
-}
-.app-board .flaps { gap: 2px; }
+/* A small board in the black room (the 404's is larger). */
+.app-fail .flapboard { --flap-max: 18px; --board-room: calc(100vw - var(--inset-l, var(--gutter)) - var(--inset-r, var(--gutter))); }
+.app-fail-text { margin: 0; color: var(--ink); font-size: var(--t-l); } /* only if flapboard.js didn't load */
 .app-fail-go { display: grid; justify-items: center; gap: 6px; }
 /* The lit plate: an opal face in a dark steel frame (the archive's .plate). */
 .app-retry {
@@ -272,6 +278,51 @@ body.app-open::after { display: none; }
 .app-open:focus-visible { outline: none; color: var(--light); }
 .app-open:focus-visible span { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
 @media (pointer: coarse) { .app-open { min-height: 44px; } }
+
+/* ---------- Split-flap board (shared: 404, app fail, archive "nothing matches") ----------
+   One component for every "nothing here" state: a steel housing (machine.css
+   .board-housing) of split flaps (.flap), every row padded with blank flaps to
+   the same length, so the board is always a clean rectangle. Markup and the
+   helper that fills it: assets/flapboard.js (header). A page that shows one
+   loads this stylesheet and that script.
+   Sizing: the flaps are as large as fit the room, between --flap-min and
+   --flap-max. --cols (set by the helper) is the board's width in flaps;
+   --board-room is the width it may take (the viewport less the gutters by
+   default; set it to e.g. 100cqi inside a container). */
+.flapboard {
+  --flap-min: 13px;
+  --flap-max: 28px;
+  --board-room: calc(100vw - 2 * var(--gutter));
+  --flap: clamp(var(--flap-min), calc((var(--board-room) - 42px - var(--cols, 12) * 2px) / (var(--cols, 12) * 1.05)), var(--flap-max));
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  max-width: 100%;
+  margin: 0;
+  padding: 12px 14px 14px;
+  font-size: var(--flap);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: left;
+  text-shadow: none;
+  vertical-align: middle;
+}
+.flapboard-rows { display: grid; justify-items: start; gap: 4px; }
+.flapboard .flaps { display: flex; gap: 2px; }
+/* Lowercase sits a little high in the flap: down to the centre. Each flap is
+   its own box (size and paint contained), so a clattering letter lays out
+   nothing else. */
+.flapboard .flap { padding-top: 0.12em; contain: strict; }
+/* The optional lit cell on the right (the 404's platform number). */
+.flapboard-side {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  padding-left: 0.6em;
+  border-left: 1px solid rgb(var(--steel-rgb));
+}
+.flapboard-side .flap { color: var(--light); }
 
 /* Forced colours: the plates keep their edges and the focus shows in Highlight. */
 @media (forced-colors: active) {

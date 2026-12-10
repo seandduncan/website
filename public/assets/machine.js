@@ -24,17 +24,21 @@
 //              default 1) gates the shadows' own tone (0: they take the midtone cast);
 //              lift (rgb, default the film base of k) is added in the shadows; below
 //              ev 0 (default the visitor's) the surface loses chroma, as film does.
+//   shade(rgb,k)     deep shadow (the crowd's ink): the camera's colour held at OKLCH
+//              L <= 0.15, C <= 0.025, warm-end hues pulled to 40 degrees
 //   swatch(k)    a saturated swatch of k's midtone hue (the dial's track)
 //   set(k)       choose a white balance (no animation)
 //   snap(k)      glide to a white balance and let it hunt, as a tap on a ruler icon does
 //   setEv(v)     choose an exposure compensation
 //   snapEv(v)    glide to an exposure compensation, as a tap on the level does (to 0)
+//   flip(el, text)  set a .num-cell's text with one split-flap turn (machine.css)
 //   MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR (motion tokens in ms, same as the CSS --dur-*)
 //   dialHeld   true when the latest pointer gesture that started on a dial was
 //              taken by the dial: sideways anywhere sets white balance; up/down
-//              sets exposure from the level or readout (and by mouse anywhere).
-//              A touch that starts on the ruler or a glyph and goes up or down
-//              is let go (false), so it walks. Touch walkers check it on touchend.
+//              sets exposure (by mouse anywhere; by touch only from the 32px
+//              column at the level, after 12px, 160px per stop). Any other touch
+//              that goes up or down is let go (false), so it walks. Touch
+//              walkers check it on touchend.
 // Every change of either number fires a window "kelvin" event:
 //   detail {kelvin, target, ev, exposure, compensation, palette}.
 // CSS gets --*-rgb triplets, --exposure (scene multiplier), --compensation and --ev (-1..1).
@@ -99,8 +103,8 @@
     [3200, [[8, 24, 36], [72, 108, 132], [205, 236, 250], [0, 6, 10]]],
     [4000, [[24, 32, 36], [95, 112, 123], [204, 238, 250], [0, 5, 7]]],
     [4900, [[31, 31, 30], [110, 109, 106], [234, 233, 229], [2, 2, 2]]],
-    [5600, [[42, 26, 12], [158, 106, 50], [255, 202, 110], [6, 3, 0]]],
-    [7000, [[34, 22, 8], [140, 106, 42], [240, 186, 72], [6, 3, 0]]],
+    [5600, [[42, 27, 12], [158, 110, 50], [255, 204, 110], [6, 3, 0]]],
+    [7000, [[34, 21, 11], [136, 94, 64], [240, 182, 104], [6, 3, 1]]],
   ];
   // Gains (output / input) of each band, normalised per band.
   const BANDS = TONES.map(([k, t]) => [k, [0, 1, 2].map((i) => t[i].map((c) => c / TONE_AT[i])).concat([t[3]])]);
@@ -225,6 +229,26 @@
     return rgb([L, A * f, B * f]);
   }
 
+  // Deep shadow: what a figure against the light becomes. The darkest tone of
+  // a film image crushes toward neutral, so a colour through the camera is
+  // held at OKLCH L <= 0.15 and chroma <= 0.025 (no "blue paper" crowd at
+  // 2700K). It keeps the white balance's hue, except that the warm end's
+  // shadows turn from olive (about 95 degrees) to a brown-black at 40 degrees,
+  // over 4300-5600K. Pass the camera's output (surface or shoot).
+  const SHADE_L = 0.146, SHADE_C = 0.023, SHADE_WARM_H = 40; // a hair inside 0.15 / 0.025, for 8-bit rounding
+  function shade(c, k = shown) {
+    const [L, A, B] = oklab(c);
+    let C = Math.hypot(A, B), h = Math.atan2(B, A) * 180 / Math.PI;
+    const w = Math.min(1, Math.max(0, (k - 4300) / 1300));
+    if (w > 0) {
+      const d = ((SHADE_WARM_H - h + 540) % 360) - 180; // shortest way round
+      h += d * w;
+    }
+    C = Math.min(C, SHADE_C);
+    const r = (h * Math.PI) / 180;
+    return rgb([Math.min(L, SHADE_L), C * Math.cos(r), C * Math.sin(r)]);
+  }
+
   // Painted steel, glass and ink, written as CSS variables so every sign
   // frame, flap and mount sits under the same camera. Neutral values are the
   // round-1 hex codes; each is split-toned, then pulled halfway to the room's
@@ -284,9 +308,19 @@
   const ratio = (a, b) => { const x = lumW(a), y = lumW(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const over = (fg, a, bg) => fg.map((v, j) => v * a + bg[j] * (1 - a));
   const moreQ = window.matchMedia ? window.matchMedia("(prefers-contrast: more)") : null;
+  // Grounds: the room, the panel, a button's face, and the darkest faces a
+  // boundary can sit on or enclose: a key's steel (both halves of its
+  // gradient), the inset well's void, the photo surround (viewer) and black
+  // (the door's black, the projection room). The
+  // alpha is rounded up, never to nearest, and solved with a margin over the
+  // target, so a rendered edge never lands under it (R4: 2.93:1 against a
+  // key's dark face at 4500K / -0.5).
   function edgeAlpha(p, m, target) {
-    const grounds = [p.bg, p.bg2, over(m.steel2, 0.5, m.steel3), over(p.bg2, 0.6, p.bg)];
-    for (let a = 0.3; a < 0.8; a += 0.01) if (grounds.every((g) => ratio(over(p.ink, a, g), g) >= target)) return a;
+    const grounds = [p.bg, p.bg2, over(p.bg2, 0.6, p.bg), m.steel2, m.steel3, m.void, m.surround, [0, 0, 0]];
+    for (let i = 30; i < 80; i++) {
+      const a = i / 100;
+      if (grounds.every((g) => ratio(over(p.ink, a, g), g) >= target)) return a;
+    }
     return 0.8;
   }
 
@@ -299,7 +333,7 @@
     for (const key in p) if (Array.isArray(p[key])) root.setProperty(`--${key}-rgb`, p[key].join(" "));
     const m = materials(p, shown);
     for (const key in m) root.setProperty(`--${key}-rgb`, m[key].join(" "));
-    root.setProperty("--edge-a", edgeAlpha(p, m, more ? 4.5 : 3.05).toFixed(2));
+    root.setProperty("--edge-a", edgeAlpha(p, m, more ? 4.6 : 3.15).toFixed(2));
     root.setProperty("--exposure", p.exposure.toFixed(3));
     root.setProperty("--ev", String(ev));
     root.setProperty("--compensation", p.compensation.toFixed(3));
@@ -382,9 +416,44 @@
     hunt = requestAnimationFrame(step);
   }
   // A preset: the light travels there with the thumb (the same sine ease and
-  // duration, 360-700ms by ruler distance, so the room never runs ahead of
-  // the dial), then overshoots and hunts.
+  // duration, 360-700ms by ruler distance), then overshoots and hunts. The
+  // thumb eases along the ruler; the room eases along what you see: the path
+  // is measured as colour distance (the hall's wall where the hall is on
+  // screen, else the page ground, then the panel, ink and lamp), and each
+  // frame shows the ruler
+  // position whose share of that distance matches the thumb's share of its
+  // travel. Without this the room barely moves for the first third and then
+  // changes two-thirds of its colour in 130ms (the palette changes fastest
+  // between 4000 and 5600K).
   const sineInOut = (u) => (1 - Math.cos(Math.PI * u)) / 2;
+  const PACE_WALL = [100, 110, 107]; // the corridor's mid wall, neutral
+  // Weights: [bg, bg2, ink2, light, the hall's wall]. Where the hall is on
+  // screen it is most of the picture; elsewhere the interface is all of it.
+  const PACE_HALL = [0.35, 0.1, 0.05, 0.05, 1], PACE_UI = [1, 0.3, 0.15, 0.15, 0];
+  function pacer(p0, p1) {
+    const N = 64, cum = [0];
+    const PACE_W = document.getElementById("corridor") ? PACE_HALL : PACE_UI;
+    let prev = null, total = 0;
+    for (let i = 0; i <= N; i++) {
+      const k = kAt(p0 + ((p1 - p0) * i) / N), pal = palette(k);
+      const v = [pal.bg, pal.bg2, pal.ink2, pal.light, surface(PACE_WALL, k)];
+      if (prev) {
+        let d = 0;
+        v.forEach((c, j) => { d += PACE_W[j] * Math.hypot(c[0] - prev[j][0], c[1] - prev[j][1], c[2] - prev[j][2]); });
+        total += d;
+        cum.push(total);
+      }
+      prev = v;
+    }
+    return (share) => {
+      if (!(total > 0)) return p0 + (p1 - p0) * share;
+      const want = share * total;
+      let i = 1;
+      while (i < N && cum[i] < want) i++;
+      const f = Math.min(1, Math.max(0, (want - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1)));
+      return p0 + ((p1 - p0) * (i - 1 + f)) / N;
+    };
+  }
   function snap(k) {
     const target = clamp(k), from = shown;
     current = target;
@@ -400,12 +469,13 @@
     syncControls();
     if (still() || from === target) { paint(target); if (!still()) settle(target); return; }
     const dir = Math.sign(target - from);
-    const p0 = posOf(from), p1 = posOf(target); // along the ruler, as the thumb moves
+    const p0 = posOf(from), p1 = posOf(target);
+    const at = pacer(p0, p1); // the room's share of the change = the thumb's share of its travel
     const t0 = performance.now();
     const step = (now) => {
       const e = now - t0;
       if (e < G) {
-        paint(kAt(p0 + (p1 - p0) * sineInOut(e / G)));
+        paint(kAt(at(sineInOut(e / G))));
       } else {
         const t = (e - G) / DUR[3];
         if (t >= 1) { paint(target); return; }
@@ -432,17 +502,59 @@
     evAnim = requestAnimationFrame(step);
   }
 
+  // A split flap turns once to show new text (machine.css .num-cell.is-flap):
+  // the old top half falls about the seam (darkening as it turns away), then
+  // the new bottom half lands over the old one. The cell's own text changes at
+  // once (so its accessible name is right at once); the leaves are copies,
+  // hidden from assistive tech. Reduced motion or forced colours: a plain swap.
+  const flipping = new WeakMap();
+  function flip(el, text) {
+    if (!el) return;
+    text = String(text);
+    const busy = flipping.get(el);
+    if (busy) { busy.forEach((a) => a.cancel()); el.querySelectorAll(":scope > .flip-leaf").forEach((n) => n.remove()); flipping.delete(el); }
+    const before = el.innerHTML;
+    if (el.textContent === text) return;
+    el.textContent = text;
+    if (still() || !el.animate || window.matchMedia?.("(forced-colors: active)").matches || !el.isConnected) return;
+    const after = el.innerHTML;
+    const leaf = (html, half) => {
+      const n = document.createElement("span");
+      n.className = `flip-leaf is-${half}`;
+      n.setAttribute("aria-hidden", "true");
+      n.innerHTML = html;
+      el.appendChild(n);
+      return n;
+    };
+    const hold = leaf(before, "bottom");  // the old bottom half, until the new one lands
+    const fall = leaf(before, "top");     // the old top half, falling
+    const land = leaf(after, "bottom");   // the new bottom half, landing
+    land.style.transform = "perspective(60px) rotateX(90deg)";
+    const T = 90;
+    const anims = [
+      fall.animate([{ transform: "perspective(60px) rotateX(0deg)", filter: "brightness(1)" }, { transform: "perspective(60px) rotateX(-90deg)", filter: "brightness(0.55)" }], { duration: T, easing: "cubic-bezier(0.5, 0, 1, 1)", fill: "forwards" }),
+      land.animate([{ transform: "perspective(60px) rotateX(90deg)", filter: "brightness(0.55)" }, { transform: "perspective(60px) rotateX(0deg)", filter: "brightness(1)" }], { duration: T, delay: T, easing: "cubic-bezier(0, 0, 0.3, 1.4)", fill: "forwards" }),
+    ];
+    flipping.set(el, anims);
+    anims[1].finished.then(() => {
+      if (flipping.get(el) !== anims) return;
+      flipping.delete(el);
+      [hold, fall, land].forEach((n) => n.remove());
+    }, () => {});
+  }
+
   window.machine = {
     get kelvin() { return shown; },
     get target() { return current; },
     get ev() { return ev; },
     get exposure() { return palette(shown).exposure; },
     get compensation() { return evGain(ev); },
-    palette, gains, shoot, surface, swatch,
+    palette, gains, shoot, surface, shade, swatch,
     set: (k) => apply(k, true),
     snap,
     setEv: (v) => applyEv(v, true),
     snapEv,
+    flip,
     MIN, MAX, PRESETS, EV_MIN, EV_MAX, DUR,
   };
 
@@ -529,7 +641,14 @@
   // (or 0.5 EV), Home/End the ends. Focus follows the axis, so a screen reader
   // announces the value that changed.
   const DETENT = 0.035; // of the ruler, around each preset (about 6px)
-  const EV_PX = 80;     // pixels of vertical travel per stop
+  const EV_PX = 80;     // pixels of vertical travel per stop (mouse, pen)
+  // Touch: brightness is a narrow column, so the rest of the dial (where a
+  // thumb starts an upward swipe on home) walks. Only a vertical drag that
+  // starts in the column (the level and 23px of gap and readout to its right;
+  // the cloud's 44px target ends where the level starts) sets the exposure,
+  // once it has moved 12px, at half the mouse's rate. A tap there or on the
+  // readout still glides the exposure back to 0.
+  const EV_PX_TOUCH = 160, EV_COL = 32, EV_LOCK = 12;
   const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch (e) {} };
   let held = false; // see machine.dialHeld
   window.addEventListener("pointerdown", () => { held = false; }, { capture: true, passive: true });
@@ -599,13 +718,16 @@
       let at = document.elementFromPoint(e.clientX, e.clientY);
       if (!at || !el.contains(at)) at = e.target;
       const preset = at.closest?.(".kelvin-preset");
+      const lv = el.querySelector(".kelvin-level")?.getBoundingClientRect();
+      const inCol = !preset && !!lv && e.clientX >= lv.left && e.clientX < lv.left + EV_COL;
       drag = {
         id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY,
         p0: posOf(current), ev0: ev, k0: current, evStart: ev,
         axis: "", lockX: e.clientX, lockY: e.clientY,
         preset: preset ? Number(preset.dataset.k) : null,
         onTrack: !preset && at.closest?.(".kelvin-ruler") !== null,
-        toZero: !!at.closest?.(".kelvin-level, output"),
+        toZero: !!at.closest?.(".kelvin-level, output") || (e.pointerType !== "mouse" && inCol),
+        evCol: e.pointerType === "mouse" || inCol, // may this gesture set the exposure?
         detent: detentAt(posOf(current)), zero: Math.abs(ev) < 0.06,
       };
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
@@ -624,12 +746,19 @@
         if (Math.max(Math.abs(dx), Math.abs(dy)) < slop) return;
         const deg = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
         drag.axis = deg < 28 ? "x" : deg > 62 ? "y" : "xy";
-        // On a touch screen the ruler sits where a thumb starts an upward
-        // swipe: a finger that starts on the ruler or a glyph and goes up or
-        // down is the page's (on home it walks the hall; machine.dialHeld turns
-        // false). Brightness by touch starts on the level or the readout, or
-        // strays off a sideways drag.
-        if (drag.type !== "mouse" && !drag.toZero) {
+        // On a touch screen the dial sits where a thumb starts an upward
+        // swipe: a finger that goes up or down from anywhere but the exposure
+        // column is the page's (on home it walks the hall; machine.dialHeld
+        // turns false). Each touch gesture keeps the one axis it locked to.
+        if (drag.type !== "mouse") {
+          // In the column a diagonal is the exposure's; elsewhere it is the ruler's.
+          if (drag.axis === "xy") drag.axis = drag.evCol ? "y" : "x";
+          // The exposure waits for 12px of travel (a sideways or walking thumb
+          // never brushes it), then starts from where it locked: no jump.
+          if (drag.axis === "y" && drag.evCol && Math.abs(dy) < EV_LOCK) { drag.axis = ""; return; }
+          if (drag.axis === "y" && drag.evCol) drag.y0 = e.clientY;
+        }
+        if (drag.type !== "mouse" && !drag.evCol) {
           if (drag.axis === "y") {
             held = false;
             drag = null;
@@ -637,13 +766,12 @@
             try { el.releasePointerCapture(e.pointerId); } catch (err) {}
             return;
           }
-          if (drag.axis === "xy") drag.axis = "x";
         }
         drag.lockX = e.clientX; drag.lockY = e.clientY;
         el.classList.add("is-dragging");
         axes(drag.axis);
         cancelAnimationFrame(hunt);
-      } else if (drag.axis !== "xy") {
+      } else if (drag.axis !== "xy" && drag.type === "mouse") {
         // Straying 28px off the locked axis frees it (no jump: rebase that axis).
         if (drag.axis === "x" && Math.abs(e.clientY - drag.lockY) > 28) {
           drag.axis = "xy"; drag.y0 = e.clientY; drag.ev0 = ev; axes("xy");
@@ -654,7 +782,7 @@
       }
       const ex = e.clientX - drag.x0, ey = e.clientY - drag.y0;
       if (drag.axis.includes("x")) setPos(drag.p0 + ex / trackRect().width);
-      if (drag.axis.includes("y")) setY(drag.ev0 - ey / EV_PX);
+      if (drag.axis.includes("y")) setY(drag.ev0 - ey / (drag.type === "mouse" ? EV_PX : EV_PX_TOUCH));
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;

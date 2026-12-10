@@ -251,6 +251,25 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 10px 2px rgb(var(--light-rgb) / 0.55);
 }
 .route-stop:last-child { padding-right: 0; }
+/* "projects" is two stops (one for each sign): its mark is two small dots on
+   every page. Home and the 404 write both (.docks: the home's train parks on
+   either); a page with one .dot gets the second drawn beside it. */
+.route .docks { display: inline-flex; align-items: center; gap: 4px; }
+.route .docks .dot { width: 7px; height: 7px; }
+.route-stop[href$="#krisha-mapper"] > .dot { position: relative; width: 7px; height: 7px; margin-right: 11px; }
+.route-stop[href$="#krisha-mapper"] > .dot::after {
+  content: "";
+  position: absolute;
+  top: -1.5px;
+  left: calc(100% + 5.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  transition: background-color var(--dur-1), border-color var(--dur-1);
+}
+.route-stop:active > .dot::after,
+.route-stop:focus-visible > .dot::after { background: var(--light); border-color: var(--light); }
 /* Floating: the route as a frosted pill over a scene (home, 404). */
 .route.is-floating {
   /* As tall as the dial beside it (one header line on home and the 404). */
@@ -372,7 +391,7 @@ button, input, select { font: inherit; color: inherit; }
   top: -4px;
   left: calc(8px + var(--p) * 176px - 22px);
   width: 44px;
-  height: 22px;
+  height: 24px; /* WCAG 2.5.8 without leaning on spacing */
   margin: 0;
   padding: 0;
   border: 0;
@@ -435,6 +454,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .kelvin-level-mark {
   position: absolute;
+  pointer-events: none; /* it overhangs the level by 2px: never steal the cloud's edge */
   left: -2px;
   width: 13px;
   height: 2px;
@@ -662,6 +682,249 @@ button, input, select { font: inherit; color: inherit; }
   background: rgb(var(--void-rgb) / 0.75);
 }
 
+/* ---------- Hall parts: the signage's own materials, for any page's controls ---------- */
+/* Three parts, so a page's working controls are built from what the hall
+   already shows (the sign faces and their numbered tabs, the split flaps, the
+   exit plate), not from generic form UI. All states are palette swaps, square.
+
+   .lit-plate   a lightbox plate: an opal face lit by the room's lamp, in a thin
+                dark steel frame (the exit plate, the door plate). The one control
+                that says "go" or "out": play, close, show N, retry. 44px tall.
+                Add .is-s for a 28px face that keeps a 44px target (the app
+                rail's "exit"). Disabled (or aria-disabled="true"): unlit steel.
+                .is-neutral: a neutral opal for the slideshow's projection room,
+                which never takes the camera's colour.
+   .num-cell    a numbered tab: a dark cell with flap-ink numerals (the "01" tab on
+                a sign, the "107" cell on the door plate). It sits first in a
+                .lit-plate (holding a numeral or a glyph: ▶ ×), inside a .btn (a
+                count: the cell stays dark when the button lights, like a tab on a
+                lit face), or alone as a counter ("1/107": put the "/107" in
+                .num-cell-of). It lights (lamp face, sign ink) when its control
+                has keyboard focus, is pressed, or is on (aria-pressed="true"), or
+                with .is-lit. .is-flap draws it as a split flap (two steel halves
+                and a seam); machine.flip(cell, text) changes its text with one
+                flap turn (an instant swap under reduced motion). Give a flap
+                readout a fixed width (its longest word) so it never reflows.
+   .inset-well  an inset display: a recess of --void with a sunken inner shadow and
+                --ink text, a readout rather than a form field. Wrap an input
+                (and an optional leading 16px svg glyph) in it; the well lights as
+                one control when the input has focus. 44px tall.
+   Edges: the well's border is --line-strong, which machine.js solves to 3:1
+   against --void too. */
+.lit-plate {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--h-3);
+  min-width: var(--h-3);
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid rgb(var(--steel2-rgb));
+  border-radius: 0;
+  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
+  /* the frame: a steel ring with a lit bevel; the face's own inner shade; the lamp's spill */
+  box-shadow:
+    0 0 0 2px rgb(var(--steel-rgb)),
+    0 0 0 3px rgb(var(--steel-hi-rgb) / 0.55),
+    inset 0 0 12px rgb(0 0 0 / 0.14),
+    0 0 22px rgb(var(--light-rgb) / 0.22);
+  color: var(--sign-ink);
+  font-size: var(--t-s);
+  font-weight: 600;
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
+}
+.lit-plate svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+/* A plate that starts with its tab: the tab is flush with the frame. */
+.lit-plate:has(> .num-cell:first-child) { padding-left: 0; }
+.lit-plate:has(> .num-cell:last-child) { padding-right: 0; }
+.lit-plate > .num-cell { align-self: stretch; height: auto; min-width: 34px; font-size: var(--t-m); box-shadow: inset -1px 0 rgb(var(--steel2-rgb)); }
+.lit-plate > .num-cell:last-child:not(:first-child) { box-shadow: inset 1px 0 rgb(var(--steel2-rgb)); }
+.lit-plate > .num-cell:only-child { flex: 1; box-shadow: none; }
+/* Compact: a 28px face inside a 44px target (the app rail's exit plate). */
+.lit-plate.is-s { height: 28px; padding: 0 10px; font-size: var(--t-s); font-variation-settings: var(--wide); letter-spacing: 0.01em; }
+.lit-plate.is-s::before { content: ""; position: absolute; inset: -9px -4px; }
+.lit-plate.is-s > .num-cell { min-width: 26px; font-size: var(--t-s); }
+@media (hover: hover) {
+  .lit-plate:not(:disabled, [aria-disabled="true"]):hover { background: linear-gradient(color-mix(in srgb, white 84%, var(--light)), color-mix(in srgb, white 60%, var(--light))); }
+}
+.lit-plate:not(:disabled, [aria-disabled="true"]):active {
+  background: var(--press-lit);
+  box-shadow: 0 0 0 2px rgb(var(--steel-rgb)), 0 0 0 3px rgb(var(--steel-hi-rgb) / 0.55), var(--press-shadow);
+  transition: none;
+}
+/* Focus: a lit border with a dark hairline inside the lit face (the "on" focus). */
+.lit-plate:focus-visible {
+  outline: none;
+  border-color: var(--light);
+  box-shadow: 0 0 0 2px rgb(var(--steel-rgb)), 0 0 0 3px var(--light), var(--focus-on), 0 0 22px rgb(var(--light-rgb) / 0.22);
+}
+/* Unlit: steel, no lamp behind it. */
+.lit-plate:is(:disabled, [aria-disabled="true"]) {
+  background: rgb(var(--steel3-rgb));
+  color: var(--ink2);
+  box-shadow: 0 0 0 2px rgb(var(--steel-rgb)), 0 0 0 3px rgb(var(--steel-hi-rgb) / 0.35);
+  cursor: default;
+}
+.lit-plate:is(:disabled, [aria-disabled="true"]) > .num-cell { color: var(--ink2); }
+.lit-plate[hidden] { display: none; }
+/* The projection room (slideshow) is neutral on purpose: an opal face and a
+   grey frame that never take the camera's colour. */
+.lit-plate.is-neutral {
+  border-color: #1b1b1b;
+  background: linear-gradient(#e9e9e7, #c4c4c2);
+  box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px rgb(255 255 255 / 0.16), inset 0 0 12px rgb(0 0 0 / 0.14), 0 0 22px rgb(255 255 255 / 0.1);
+  color: #0d0d0d;
+}
+@media (hover: hover) { .lit-plate.is-neutral:not(:disabled):hover { background: linear-gradient(#f4f4f2, #d6d6d4); } }
+.lit-plate.is-neutral:not(:disabled):active { background: #a9a9a7; box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px rgb(255 255 255 / 0.16), var(--press-shadow); }
+.lit-plate.is-neutral:focus-visible { border-color: #f2f2f0; box-shadow: 0 0 0 2px #2e2e2e, 0 0 0 3px #f2f2f0, inset 0 0 0 1px #f2f2f0, inset 0 0 0 2px #0d0d0d; }
+.lit-plate.is-neutral > .num-cell { background: #080808; color: #ededeb; box-shadow: inset -1px 0 #1b1b1b; }
+.lit-plate.is-neutral:is(:focus-visible, :active, [aria-pressed="true"]) > .num-cell { background: #f2f2f0; color: #0d0d0d; }
+
+.num-cell {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  place-items: center;
+  place-content: center;
+  column-gap: 1px;
+  flex: none;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: var(--h-1);
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 0;
+  background: rgb(var(--void-rgb));
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  color: var(--flap-ink);
+  font-size: var(--t-s);
+  font-weight: 600;
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color var(--dur-1), color var(--dur-1);
+}
+.num-cell svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+.num-cell-of { font-size: var(--t-2xs); font-weight: 500; font-variation-settings: var(--narrow-s); letter-spacing: 0.02em; opacity: 0.72; }
+/* In a dark button: a count cell beside the label; it stays dark when the button lights. */
+:is(.btn, .icon-btn) > .num-cell { height: 24px; min-width: 24px; padding: 0 5px; font-size: var(--t-xs); }
+.btn > .num-cell:last-child { margin-right: -6px; }
+.num-cell[hidden] { display: none; }
+/* Lit: the tab lights as a sign's does (focus, press, on). */
+.num-cell.is-lit,
+:is(.lit-plate, .btn, .icon-btn):is(:focus-visible, [aria-pressed="true"]) > .num-cell,
+:is(.lit-plate, .btn, .icon-btn):not(:disabled):active > .num-cell {
+  background: var(--light);
+  color: var(--sign-ink);
+  box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7);
+  transition: none;
+}
+/* A split flap: two steel halves and the seam behind the glyph (the 404 board's flap). */
+.num-cell.is-flap {
+  background: linear-gradient(180deg, rgb(var(--steel2-rgb)) 0 50%, rgb(var(--steel3-rgb)) 50%);
+  --flap-edge: clamp(0, 2 - 2 * var(--compensation), 1);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / calc(0.07 + 0.11 * var(--flap-edge))),
+    inset 0 0 0 1px rgb(255 255 255 / calc(0.03 + 0.06 * var(--flap-edge)));
+  isolation: isolate;
+}
+.num-cell.is-flap::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgb(var(--void-rgb) / 0.75);
+}
+/* machine.flip's leaves: copies of the old and new text, each clipped to one
+   half and turned about the seam. */
+.flip-leaf {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: inherit;
+  grid-auto-flow: inherit;
+  place-items: inherit;
+  place-content: inherit;
+  column-gap: inherit;
+  padding: inherit;
+  background: inherit;
+  color: inherit;
+  backface-visibility: hidden;
+  pointer-events: none;
+}
+.flip-leaf.is-top { clip-path: inset(0 0 50% 0); transform-origin: 50% 50%; }
+.flip-leaf.is-bottom { clip-path: inset(50% 0 0 0); transform-origin: 50% 50%; }
+
+.inset-well {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  box-sizing: border-box;
+  height: var(--h-3);
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: rgb(var(--void-rgb));
+  /* sunken: a dark lip under the top edge, and the faint bevel of the panel below it */
+  box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.6), inset 0 2px 4px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.05);
+  color: var(--ink);
+  font-size: var(--t-s);
+  font-variation-settings: var(--narrow);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  transition: border-color var(--dur-1), box-shadow var(--dur-1);
+}
+.inset-well > svg { flex: none; width: 16px; height: 16px; margin-left: 11px; fill: none; stroke: var(--ink2); stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
+.inset-well > input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-variation-settings: inherit;
+  letter-spacing: inherit;
+  caret-color: var(--light);
+  outline: none;
+}
+.inset-well > svg + input { padding-left: 8px; }
+.inset-well > input::placeholder { color: var(--ink2); opacity: 1; }
+.inset-well > input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
+.inset-well > input:focus,
+.inset-well > input:focus-visible { outline: none; box-shadow: none; border: 0; }
+/* The whole well lights, as every control does. */
+.inset-well:focus-within { border-color: var(--light); box-shadow: inset 0 1px 0 rgb(0 0 0 / 0.6), var(--focus-lit); }
+.inset-well:focus-within > svg { stroke: var(--light); }
+@media (pointer: coarse) { .inset-well > input { font-size: 16px; } } /* no zoom on focus (iOS) */
+
 /* ---------- Page transitions (where supported) ---------- */
 /* Through black only: the old page walks out into the dark, then the new one
    comes up out of it. No filters, no cross-fade of two pages, no flash. */
@@ -688,7 +951,7 @@ button, input, select { font: inherit; color: inherit; }
   :root { --line: rgb(var(--ink-rgb) / 0.3); --focus-plate: 0 0 0 4px var(--light); }
   body::after { display: none; }
   :focus-visible { outline-width: 3px; }
-  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible,
+  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible, .inset-well:focus-within,
   .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) {
     box-shadow: inset 0 0 0 2px var(--light), inset 0 0 0 100vmax rgb(var(--light-rgb) / 0.16);
   }
@@ -719,4 +982,12 @@ button, input, select { font: inherit; color: inherit; }
   .kelvin-preset.is-at { color: Highlight; background: linear-gradient(Highlight, Highlight) center bottom / 16px 2px no-repeat; }
   .kelvin-scale, .kelvin-level svg { stroke: CanvasText; }
   .flap { border: 1px solid CanvasText; }
+  /* Hall parts: system faces with a ButtonText frame; a lit cell is Highlight. */
+  .lit-plate { border-color: ButtonText; }
+  .lit-plate:is(:disabled, [aria-disabled="true"]) { color: GrayText; border-color: GrayText; }
+  .num-cell { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .num-cell.is-lit,
+  :is(.lit-plate, .btn, .icon-btn):is(:focus-visible, [aria-pressed="true"]) > .num-cell { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .inset-well { border-color: CanvasText; }
+  .inset-well:focus-within { border-color: Highlight; }
 }

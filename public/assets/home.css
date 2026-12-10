@@ -67,13 +67,17 @@
 .is-entering .portal-plate { background: var(--light); }
 .portal:active .portal-plate .sign-tab,
 .is-entering .portal-plate .sign-tab { background: var(--light); color: var(--sign-ink); box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7); }
-/* Offline: the plate flickers and you stay in the hall. */
-.portal.is-refused .portal-plate { animation: refuse 720ms steps(1, end) both; }
+/* Offline: the plate (or a project sign's tab) flickers and you stay in the hall. */
+.portal.is-refused .portal-plate,
+.sign.is-refused .sign-tab { animation: refuse 720ms steps(1, end) both; }
 @keyframes refuse { 0%, 30%, 60% { filter: brightness(0.45); } 15%, 45%, 75%, 100% { filter: none; } }
 /* Loading: the signs and the slide come in with the hall (it fades over d4),
-   a beat after it starts; the name sign is there from the first paint. */
-.js:not(.from-photos) .is-placed .sign-group,
-.js:not(.from-photos) .is-placed .portal-window { animation: sign-in var(--dur-3) ease-out var(--dur-2) backwards; }
+   a beat after it starts; the name sign is there from the first paint. Once
+   only: the corridor sets .signs-in on the first placed frame of a plain load
+   and takes it off when the fade ends (never on the way back from the
+   photographs, so nothing blinks out mid-walk). */
+.signs-in .is-placed .sign-group,
+.signs-in .is-placed .portal-window { animation: sign-in var(--dur-3) ease-out var(--dur-2) backwards; }
 @keyframes sign-in { from { opacity: 0; } }
 /* Into a project: the route and the dial step aside while the camera turns. */
 .home-top { transition: opacity var(--dur-3) var(--ease); }
@@ -98,9 +102,7 @@
 /* The frosted pill is the shared .route.is-floating (machine.css). */
 .home .route { position: relative; }
 .home .route-stop.is-here { color: var(--ink); }
-/* "projects" has a dock for each sign: the train parks on the first or the second. */
-.home .route .docks { display: inline-flex; align-items: center; gap: 4px; }
-.home .route .docks .dot { width: 7px; height: 7px; }
+/* "projects" has a dock for each sign (machine.css .docks): the train parks on the first or the second. */
 /* The train is the only lamp on the line: it parks on the dots, never on a label. */
 .route-train {
   position: absolute;
@@ -127,9 +129,11 @@
   .home .route-stop + .route-stop { padding-left: 6px; }
   .home .route-stop + .route-stop::before { display: none; }
 }
-/* The route and the dial need about 734px side by side: below that the dial
-   goes to the bottom. On short landscape phones it sits bottom right. */
-@media (max-width: 740px), (max-height: 500px) and (max-width: 900px) and (pointer: coarse) {
+/* The route and the dial need about 734px side by side (a phone on its side,
+   about 724: no pill padding there): below that the dial goes to the bottom
+   (on short landscape phones, bottom right). A large phone on its side keeps
+   both in the header, so nothing covers the openings or the door. */
+@media (max-width: 729px), (max-width: 740px) and (min-height: 501px), (max-width: 740px) and (pointer: fine) {
   .home-top { flex-direction: column; align-items: stretch; gap: 8px; }
   /* Centred, on the same axis as the dial below. */
   .home .route { align-self: center; max-width: 100%; }
@@ -141,7 +145,7 @@
   }
   .home-top .kelvin { bottom: calc(env(safe-area-inset-bottom) + 12px); }
 }
-@media (max-height: 500px) and (min-width: 560px) and (max-width: 900px) {
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 729px) {
   .home-top .kelvin { left: auto; right: max(var(--gutter), env(safe-area-inset-right)); transform: none; }
 }
 
@@ -156,6 +160,11 @@
    corridor measures. */
 .js body:not(.is-placed) .sign-name { --top0: 72px; visibility: visible; transform: translate(calc(50vw - 50%), var(--top0)); }
 @media (pointer: coarse) { .js body:not(.is-placed) .sign-name { --top0: 74px; } }
+/* A tall phone: the corridor hangs it from the ceiling (its centre 1.15 sign
+   widths over the horizon at mid height), lower than 18px under the header. */
+@media (max-width: 699px) and (min-width: 384px) { .js body:not(.is-placed) .sign-name { --top0: max(74px, 50vh - 300px); --top0: max(74px, 50dvh - 300px); } }
+/* 700-1199px wide: the corridor reads it at half the screen's width. */
+@media (min-width: 700px) and (max-width: 1199px) { .js body:not(.is-placed) .sign-name { transform: none; translate: calc(50vw - 50%) var(--top0); transform-origin: 50% 0; scale: calc(50vw / 600px); } }
 @media (max-width: 383px) { .js body:not(.is-placed) .sign-name { transform: translate(calc(50vw - 50%), var(--top0)) scale(0.82); transform-origin: 50% 0; } }
 .from-photos body:not(.is-placed) .sign-name { visibility: hidden; }
 /* A far sign takes a tap too (it walks you there): its target is padded to 44
@@ -231,6 +240,7 @@ a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
   flex: none;
   width: 44px;
   margin-right: 10px;
+  transition: background-color var(--dur-1) linear, color var(--dur-1) linear;
   background: rgb(var(--void-rgb));
   color: var(--flap-ink);
   font-size: 16px;
@@ -324,9 +334,12 @@ a.sign:focus-visible .sign-face { box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14), 
 .sign-sub { font-size: 16px; font-weight: 500; opacity: 0.66; }
 .sign-go { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
 /* Hover only where there is one (touch never sticks after an app's exit). */
+/* The face burns toward white (92%) and the tab lights halfway to its press. */
 @media (hover: hover) {
   a.sign:hover .sign-go { transform: translate(3px, -3px); }
-  a.sign:hover .sign-face { --hov: 8%; }
+  a.sign:hover .sign-face { --hov: 18%; }
+  .portal:hover:not(:active, :focus-visible) .portal-plate .sign-tab,
+  a.sign:hover:not(:active, :focus-visible) .sign-tab { background: color-mix(in srgb, var(--light) 60%, rgb(var(--void-rgb))); color: var(--sign-ink); }
 }
 
 /* Phone and tablet portrait: lay signs out at their real size so type never shrinks. */

@@ -9,8 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <script src="/assets/machine.js?v=1e68f2d135"></script>
-  <link rel="stylesheet" href="/assets/machine.css?v=4021ca9967">
+  <script src="/assets/machine.js?v=d996bc04d2"></script>
+  <link rel="stylesheet" href="/assets/machine.css?v=6e3d89467f">
+  <link rel="stylesheet" href="/assets/portal.css?v=248adaed65">
+  <script src="/assets/flapboard.js?v=19a2517e59" defer></script>
   <style>
     body {
       display: grid;
@@ -29,49 +31,24 @@
       padding-right: max(var(--gutter), env(safe-area-inset-right));
     }
     main { display: grid; place-items: center; padding: 24px var(--gutter) 15vh; }
+    /* The route stays over the rods. */
+    header { position: relative; z-index: 1; }
 
-    /* A departures board (the shared .board-housing and .flap from machine.css),
-       with the platform number in its own cell on the right. */
-    .departures {
-      --flap: clamp(16px, 3.8vw, 32px);
-      display: flex;
-      align-items: center;
-      gap: 0.6em;
-      margin: 0;
-      font-size: var(--flap);
-      font-weight: 600;
-      line-height: 1;
-    }
-    /* It hangs like the hall's signs: two thin rods up to a ceiling channel. */
-    .departures { position: relative; }
-    .departures::before,
-    .departures::after { content: ""; position: absolute; pointer-events: none; }
+    /* The shared split-flap board (portal.css, flapboard.js): "wrong / platform"
+       with the platform number in its lit cell on the right. */
+    .departures { --flap-max: 32px; position: relative; }
+    /* It hangs like the hall's signs: two thin rods, up out of the top of the
+       screen (the ceiling is above the frame, never a line floating mid-air). */
     .departures::before {
+      content: "";
+      position: absolute;
       left: 16%;
       right: 16%;
-      bottom: calc(100% + 7px);
-      height: min(14vh, 120px);
+      bottom: calc(100% + 1px);
+      height: 100vh;
       border-left: 1px solid rgb(var(--steel-hi-rgb));
       border-right: 1px solid rgb(var(--steel-hi-rgb));
-    }
-    .departures::after {
-      left: calc(16% - 14px);
-      right: calc(16% - 14px);
-      bottom: calc(100% + 7px + min(14vh, 120px));
-      height: 4px;
-      background: rgb(var(--steel2-rgb));
-      box-shadow: 0 1px 0 rgb(var(--steel-hi-rgb) / 0.6);
-    }
-    /* Lowercase sits a little high in the flap's line box: down 2px to the centre. */
-    .departures .flap { padding-top: 0.12em; }
-    .words { display: flex; flex-wrap: wrap; gap: 2px; }
-    .platform { display: flex; align-self: stretch; align-items: center; padding-left: 0.6em; border-left: 1px solid rgb(var(--steel-rgb)); }
-    .platform .flap { color: var(--light); }
-    /* Phones: one word a row, the platform beside them, flaps as large as fit. */
-    @media (max-width: 480px) {
-      .departures { --flap: min(28px, calc((100vw - 2 * var(--gutter) - 60px) / 11.7)); padding: 12px 14px 14px; }
-      .words { flex-direction: column; align-items: flex-start; gap: 4px; }
-      .words .is-blank { display: none; }
+      pointer-events: none;
     }
   </style>
 </head>
@@ -79,45 +56,17 @@
   <header>
     <nav class="route is-floating" aria-label="Site">
       <a class="route-stop" href="/"><span class="dot"></span><span>sean duncan</span></a>
-      <a class="route-stop" href="/#krisha-mapper"><span class="dot"></span><span>projects</span></a>
+      <a class="route-stop" href="/#krisha-mapper"><span class="docks"><span class="dot"></span><span class="dot"></span></span><span>projects</span></a>
       <a class="route-stop" href="/photos/"><span class="dot"></span><span>photographs</span></a>
     </nav>
   </header>
   <main>
-    <h1 class="board-housing departures" aria-label="wrong platform">
-      <span class="words" aria-hidden="true"><span class="flaps" data-text="wrong"></span><span class="flap is-blank"></span><span class="flaps" data-text="platform"></span></span>
-      <span class="platform" aria-hidden="true"><span class="flaps" data-text="04"></span></span>
+    <h1 class="flapboard board-housing departures">
+      <span class="visually-hidden">wrong platform</span>
+      <span class="flapboard-rows" aria-hidden="true"><span class="flaps" data-text="wrong"></span><span class="flaps" data-text="platform"></span></span>
+      <span class="flapboard-side" aria-hidden="true"><span class="flaps" data-text="04"></span></span>
     </h1>
+    <noscript><p>wrong platform</p></noscript>
   </main>
-  <script>
-    // Build the flaps, then let them clatter into place once (not under reduced motion).
-    (() => {
-      // Lowercase, like every other word on the site.
-      const CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const step = (window.machine && machine.DUR[1] / 2) || 60;
-      let i = 0;
-      for (const row of document.querySelectorAll(".flaps[data-text]")) {
-        for (const ch of row.dataset.text) {
-          const f = document.createElement("span");
-          f.className = "flap";
-          f.textContent = ch;
-          row.append(f);
-          if (still) { i++; continue; }
-          let n = 3 + ((i * 7) % 6);
-          const start = performance.now() + i * 35;
-          f.textContent = CHARS[(i * 11) % CHARS.length];
-          const tick = (now) => {
-            if (now < start) return requestAnimationFrame(tick);
-            if (n-- <= 0) { f.textContent = ch; return; }
-            f.textContent = CHARS[(Math.random() * CHARS.length) | 0];
-            setTimeout(() => requestAnimationFrame(tick), step);
-          };
-          requestAnimationFrame(tick);
-          i++;
-        }
-      }
-    })();
-  </script>
 </body>
 </html>

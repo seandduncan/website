@@ -52,6 +52,7 @@ const RECEDE = 600;      // the app turning away into the black
 const REVEAL = 680;      // the app coming forward out of the black
 const EASE_REVEAL = "cubic-bezier(0.45, 0, 0.2, 1)"; // a toe, then a long settle
 const HOLD_MIN = 120, FLOOR_MS = 420, HOLD_MAX = 250, HOLD_HARD = 1200; // on black before the reveal (see settle())
+const STAGE_FLOOR = 0.004; // the waiting app's opacity on the black: the same as portal.css --stage-floor
 const corridor = () => (window.corridor && typeof window.corridor.enter === "function" ? window.corridor : null);
 const frames = (n = 1) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,8 +154,8 @@ function build(p) {
   view.setAttribute("aria-label", p.title);
   view.innerHTML = `
     <div class="app-rail">
-      <a class="app-name" href=""><span></span>${ARROW_OUT}</a>
-      <button class="app-exit" type="button" aria-keyshortcuts="Escape"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
+      <a class="app-name" href=""><span class="app-name-plate"><span class="app-name-text"></span>${ARROW_OUT}</span></a>
+      <button class="app-exit" type="button"><span class="app-exit-plate">${ARROW_BACK}<span>exit</span></span></button>
     </div>
     <p class="app-say visually-hidden" role="status"></p>
     <div class="app-wait" aria-hidden="true"></div>
@@ -162,7 +163,7 @@ function build(p) {
     <div class="app-stage"></div>`;
   const name = view.querySelector(".app-name");
   name.href = p.home;
-  name.querySelector("span").textContent = p.title;
+  name.querySelector(".app-name-text").textContent = p.title;
   name.setAttribute("aria-label", `${p.title}, open at ${hostOf(p.home)}`);
   view.querySelector(".app-exit").setAttribute("aria-label", `exit ${p.title}`);
   view.querySelector(".app-exit").addEventListener("click", () => close("ui"));
@@ -170,48 +171,25 @@ function build(p) {
   return view;
 }
 
-// Didn't load: a small departures board says so (the 404's split flaps), with a
-// lit "retry" plate, focused; when it isn't the connection, also the app's own
-// address. Built when it fails, so the alert is announced as it appears.
-const FLAP_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+// Didn't load: the shared split-flap board says so (flapboard.js: the 404's and
+// the archive's board), with a lit "retry" plate, focused; when it isn't the
+// connection, also the app's own address. Built when it fails, so the alert is
+// announced as it appears.
 function failView(o, offline) {
   const box = o.view.querySelector(".app-fail");
   const lines = offline ? ["no connection"] : [o.p.title, "didn't load"];
   box.innerHTML = `
     <p class="visually-hidden"></p>
-    <div class="app-board board-housing" aria-hidden="true"></div>
     <div class="app-fail-go">
       <button class="app-retry" type="button">${ARROW_AGAIN}<span>retry</span></button>
       ${offline ? "" : `<a class="app-open" href="">${ARROW_OUT}<span></span></a>`}
     </div>`;
   box.querySelector("p").textContent = offline ? "no connection" : `${o.p.title} didn't load`;
-  const board = box.querySelector(".app-board");
-  const still = reduce.matches;
-  let i = 0;
-  for (const line of lines) {
-    const row = document.createElement("span");
-    row.className = "flaps";
-    for (const ch of line) {
-      const f = document.createElement("span");
-      f.className = ch === " " ? "flap is-blank" : "flap";
-      row.append(f);
-      if (ch === " " || still) { f.textContent = ch.trim(); i++; continue; }
-      // Clatter into place once, like the departures board.
-      let n = 3 + ((i * 7) % 5);
-      const start = performance.now() + i * 22;
-      f.textContent = FLAP_CHARS[(i * 11) % FLAP_CHARS.length];
-      const tick = (now) => {
-        if (!f.isConnected) return;
-        if (now < start) return requestAnimationFrame(tick);
-        if (n-- <= 0) { f.textContent = ch; return; }
-        f.textContent = FLAP_CHARS[(Math.random() * FLAP_CHARS.length) | 0];
-        setTimeout(() => requestAnimationFrame(tick), DUR[1] / 2);
-      };
-      requestAnimationFrame(tick);
-      i++;
-    }
-    board.append(row);
-  }
+  // The words are the hidden line above (the alert); the board is drawn only.
+  const fb = window.flapboard;
+  const board = fb ? fb.make(lines) : Object.assign(document.createElement("p"), { className: "app-fail-text", textContent: lines.join(" ") });
+  board.setAttribute("aria-hidden", "true");
+  box.querySelector(".app-fail-go").before(board);
   const open = box.querySelector(".app-open");
   if (open) {
     open.href = o.p.home;
@@ -273,6 +251,7 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   routeHash = "";
   o.src = withHash(p.url, hash);
   probe(p.url).then((net) => { o.net = net; check(o); });
+  watchLong(true); // the app's start-up, seen as long tasks (see settle())
   // A direct load (or reduced motion) is black from the first frame.
   if (instant) view.classList.add("is-dark");
   const c = corridor();
@@ -357,6 +336,9 @@ function frameFor(o) {
     if (o.loaded || o !== cur) return;
     o.loaded = true;
     o.loadedAt = performance.now();
+    // Loaded with no connection: that is the browser's error page (or the app
+    // from its own service worker, which then says so): only its message shows it.
+    if (navigator.onLine === false) o.net = "down";
     // An app that must say it's ready has a moment to say it; a probe that
     // still hasn't answered is stopped being waited for.
     o.timers.push(setTimeout(() => {
@@ -426,6 +408,9 @@ function retry(o) {
   check(o);
 }
 addEventListener("online", () => { const o = cur; if (o && o.failed && !o.frame) retry(o); });
+// The connection went after the probe answered (mid-flight): what loads now is
+// the browser's error page, so the app counts as unreachable (see check()).
+addEventListener("offline", () => { const o = cur; if (o && !o.live && (state === "entering" || state === "open")) { o.net = "down"; check(o); } });
 
 // Hold on the black before the app comes forward. The first time the waiting
 // app is painted (at the floor, once the screen is black and it has something to
@@ -438,26 +423,55 @@ addEventListener("online", () => { const o = cur; if (o && o.failed && !o.frame)
 // start-up shares this page's main thread). Past HOLD_MAX it settles for any
 // frame that isn't itself a stall (never the frame just after one); past
 // HOLD_HARD it goes regardless. The black holds meanwhile.
+//
+// "Calm" and "stall" are measured against this device's own resting frame (the
+// fastest of the recent frames): a slow phone that runs steadily at 30 fps is
+// calm, not stalled. Where the browser reports long tasks (the app's start-up
+// shows up as tasks of its frame), the app is quiet once none has run for
+// QUIET_MS; past HOLD_MAX that alone (with a frame that isn't a stall) will do,
+// and past HOLD_CAP any frame that isn't a stall.
+const QUIET_MS = 150, HOLD_CAP = 600;
+let lastLong = -1e9, longObs = null;
+function watchLong(on) {
+  if (!on) { longObs?.disconnect(); longObs = null; return; }
+  if (longObs || typeof PerformanceObserver !== "function" || !(PerformanceObserver.supportedEntryTypes || []).includes("longtask")) return;
+  longObs = new PerformanceObserver((l) => { for (const e of l.getEntries()) lastLong = Math.max(lastLong, e.startTime + e.duration); });
+  longObs.observe({ type: "longtask" });
+}
 function settle(o) {
   const min = Math.max(HOLD_MIN, o.darkAt + FLOOR_MS - performance.now());
+  const lt = !!longObs;
   return new Promise((done) => {
     const t0 = performance.now();
     const ric = typeof requestIdleCallback === "function";
-    let last = 0, calm = 0, idle = !ric, asking = false;
+    let last = 0, calm = 0, idle = !ric, asking = 0;
+    const dts = [];
     // Idle must be recent: a slow frame takes it back and asks again.
     const askIdle = () => {
       if (asking) return;
-      asking = true;
-      requestIdleCallback((d) => { asking = false; if (!d.didTimeout) idle = true; else askIdle(); }, { timeout: 250 });
+      asking = requestIdleCallback((d) => { asking = 0; if (!d.didTimeout) idle = true; else askIdle(); }, { timeout: 250 });
     };
     if (ric) askIdle();
     const f = (t) => {
       const dt = last ? t - last : 99;
-      if (last) calm = dt < 24 ? calm + 1 : 0;
+      if (last) { dts.push(dt); if (dts.length > 12) dts.shift(); }
+      const base = dts.length ? Math.max(16, Math.min(...dts)) : 16;
+      const stall = dt > Math.max(34, base * 2.2);
+      if (last) calm = dt < Math.max(24, base * 1.4) ? calm + 1 : 0;
       if (last && !calm && ric) { idle = false; askIdle(); }
       last = t;
       const held = t - t0;
-      if ((calm >= 2 && idle && held >= min) || (held >= min + HOLD_MAX && dt < 34) || held >= min + HOLD_HARD) done();
+      const quiet = lt && t - lastLong >= QUIET_MS;
+      const go = held >= min && (
+        (calm >= 2 && idle && (!lt || quiet)) ||
+        (held >= min + HOLD_MAX && quiet && !stall) ||
+        (held >= min + HOLD_CAP && !stall) ||
+        held >= min + HOLD_HARD);
+      if (go) {
+        if (asking && typeof cancelIdleCallback === "function") cancelIdleCallback(asking);
+        if (DEV) window.__sdHold = { held: Math.round(held), min: Math.round(min), calm, idle, quiet, base: Math.round(base), stall, sinceLong: Math.round(t - lastLong) };
+        done();
+      }
       else requestAnimationFrame(f);
     };
     requestAnimationFrame(f);
@@ -469,39 +483,49 @@ async function reveal(o) {
   if (o.live) return;
   o.live = true;
   o.timers.forEach(clearTimeout);
-  if (!reduce.matches && !o.calm) await settle(o);
+  const moving = !reduce.matches && !o.calm;
+  if (moving) await settle(o);
   else if (!o.ready && performance.now() - o.loadedAt < 50) await frames(2); // just loaded: its first frame
+  watchLong(false);
   if (o !== cur || state !== "open") return;
   const { view, frame } = o;
   const stage = view.querySelector(".app-stage");
   const hadFail = view.classList.contains("is-failed");
+  // The reveal's first frame is kept as light as it can be (at 4x CPU it was a
+  // 255 ms frame): nothing here reads style or layout, and the focus move into
+  // the app (which wakes the app's own focus handling) waits a frame, until the
+  // animation is running on the compositor.
   view.classList.remove("is-waiting", "is-failed");
-  view.querySelector(".app-fail").replaceChildren();
   view.classList.add("is-live");
   o.shown = true;
-  frame?.removeAttribute("tabindex");
-  if (!reduce.matches && !o.calm) {
+  // After a retry, focus is on the retry plate, which goes now: into the app at once.
+  if (hadFail) { frame?.removeAttribute("tabindex"); frame?.focus({ preventScroll: true }); view.querySelector(".app-fail").replaceChildren(); }
+  let started = Promise.resolve();
+  if (moving) {
     // 3D only while it moves: the live app is flat and untransformed. Its 3D
     // context was set up on the black (is-poised). The animation holds its last
     // frame until the classes are gone, in the same task: no frame between.
     view.classList.add("is-poised", "is-moving");
-    // From the floor it was held at; a soft start (a toe: about 0.1 by 150 ms),
-    // so it grows out of the black rather than appearing.
-    const floor = parseFloat(getComputedStyle(view).getPropertyValue("--stage-floor")) || 0.004;
+    // From the floor it was held at (portal.css --stage-floor); a soft start (a
+    // toe: about 0.1 by 150 ms), so it grows out of the black rather than appearing.
     const a = stage.animate(
-      [{ opacity: floor, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
+      [{ opacity: STAGE_FLOOR, transform: "translateZ(-180px)" }, { opacity: 1, transform: "none" }],
       { duration: REVEAL, easing: EASE_REVEAL, fill: "forwards" },
     );
+    started = a.ready.then(() => frames(1), () => {});
     a.finished.catch(() => {}).then(() => {
       if (!o.live || state !== "open") return;
       view.classList.remove("is-moving", "is-poised");
       a.cancel();
     });
   } else view.classList.remove("is-poised");
+  await started;
+  if (o !== cur || state !== "open") return;
+  frame?.removeAttribute("tabindex");
   // Focus goes into the app (keys work at once), unless you've gone to the rail.
   const a = document.activeElement;
   const onRail = a && view.contains(a) && a !== frame && !a.closest(".app-fail");
-  if (!onRail || hadFail) frame?.focus({ preventScroll: true });
+  if (!onRail && !hadFail) frame?.focus({ preventScroll: true });
   // For a screen reader: where the way out is (the frame's title is read on focus).
   view.querySelector(".app-say").textContent = `${o.p.title} open; exit is just before it`;
 }
@@ -517,6 +541,7 @@ async function close(kind, { instant: uaInstant = false } = {}) {
   const wasEntering = state === "entering";
   const my = ++gen;
   state = "leaving";
+  watchLong(false);
   o.timers.forEach(clearTimeout);
   o.unveil?.();
   const keyboard = lastInput === "key";
@@ -730,14 +755,17 @@ addEventListener("pageswap", (e) => {
 // they're going to): the corridor comes back out of the entryway from black, so
 // no cross-fade here either. The corridor reads the key when it starts; it's
 // dropped once the corridor is up.
+// Only a fresh hand-off counts: the home page's head script marks one it honours
+// (html.from-photos: a navigation from /photos/, stamped within seconds) and drops
+// a stale key left by an interrupted leave.
 const fromPhotos = store((s) => s.getItem("sd-from-photos"));
-if (fromPhotos !== null) {
+if (fromPhotos !== null && document.documentElement.classList.contains("from-photos")) {
   // This module usually runs just after the page was revealed; a transition
   // already under way is cut short (both sides are black there, so the cut
   // can't be seen). The archive skips it at its end too (pageswap).
   skipVT(document.activeViewTransition);
   addEventListener("pagereveal", (e) => skipVT(e.viewTransition), { once: true });
-  const drop = () => store((s) => s.removeItem("sd-from-photos"));
+  const drop = () => store((s) => ["sd-from-photos", "sd-from-photos-photo", "sd-from-photos-at"].forEach((k) => s.removeItem(k)));
   const c = window.corridor;
   if (c?.ready?.then) c.ready.then(() => frames(2)).then(drop);
   else addEventListener("corridor:ready", () => frames(2).then(drop), { once: true });
