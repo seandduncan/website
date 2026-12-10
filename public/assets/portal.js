@@ -42,7 +42,6 @@ const DUR = M.DUR || { 1: 120, 2: 240, 3: 700, 4: 1600 };
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const EASE = "cubic-bezier(0.2, 0.7, 0.1, 1)";
 const EASE_IN = "cubic-bezier(0.5, 0, 0.9, 0.4)";
-const WAIT_MS = 0;       // the scan line, from black (it fades in over d2)
 const FAIL_MS = 12000;   // then say it didn't load
 const PROBE_MS = 8000;   // a probe that hasn't answered by then is "slow", not "down"
 const GRACE_MS = 1500;   // after load, how long an app that must say ready has to say it
@@ -196,7 +195,7 @@ function failView(o, offline) {
       if (ch === " " || still) { f.textContent = ch.trim(); i++; continue; }
       // Clatter into place once, like the departures board.
       let n = 3 + ((i * 7) % 5);
-      const start = performance.now() + i * 30;
+      const start = performance.now() + i * 22;
       f.textContent = FLAP_CHARS[(i * 11) % FLAP_CHARS.length];
       const tick = (now) => {
         if (!f.isConnected) return;
@@ -298,9 +297,10 @@ async function open(id, { push = true, instant = false, ua = false } = {}) {
   o.darkAt = performance.now();
   frameFor(o);
   // The reveal's 3D context, set up now on the black (see portal.css is-poised).
-  if (!reduce.matches && !o.calm) view.classList.add("is-poised");
-  // The scan line shows from the black (faint, fading in): there is always a sign of life.
-  o.timers.push(setTimeout(() => { if (!o.live && !o.failed) view.classList.add("is-waiting"); }, WAIT_MS));
+  if (!reduce.matches && !o.calm && !window.__noPoise) view.classList.add("is-poised");
+  // The scan line shows from the black (faint, fading in), through the hold
+  // before the reveal too: there is always a sign of life.
+  if (!o.failed && !window.__noWait) view.classList.add("is-waiting");
   o.timers.push(setTimeout(() => { if (!o.live) fail(o); }, FAIL_MS));
   check(o);
 }
@@ -564,7 +564,7 @@ async function close(kind, { instant: uaInstant = false } = {}) {
   // otherwise be lost with the view (a pointer exit shows no ring: it wasn't
   // a keyboard focus before).
   const a = document.activeElement;
-  if (keyboard || !a || a === document.body || !a.isConnected) p.sign.focus({ preventScroll: true });
+  if (keyboard || !a || a === document.body || !a.isConnected) p.sign.focus({ preventScroll: true, focusVisible: keyboard });
 }
 
 // Opening was interrupted (Back during the flight): let the flight finish, so the

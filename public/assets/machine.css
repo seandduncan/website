@@ -16,7 +16,31 @@
               visitor's compensation, about 0.43-1.45)  --compensation (0.5-1.45, the
               compensation alone)  --ev (-1..1, the compensation in stops)
    Controls:  --h-1 28px (chip)  --h-2 36px (btn, search, icon-btn on fine pointers)
-              --h-3 44px (every control on coarse pointers, plates, segments) */
+              --h-3 44px (every control on coarse pointers, plates, segments, the dial)
+   Edges:     --line-strong is a control's boundary (keys, buttons, search, dial):
+              ink at --edge-a, which machine.js sets per palette to the least alpha
+              that keeps 3:1 on every ground (4.5:1 with prefers-contrast: more).
+              --line is for hairlines that are not boundaries.
+   Type:      --narrow (wdth 70) for numerals 13px and up; --narrow-s (wdth 85) for
+              anything 12px or smaller (counts, readouts, labels).
+
+   Shared control states, all palette swaps, square, no glow rings:
+     focus   "the thing lights". Bordered controls (btn, icon-btn, chip, key,
+             search, dial): outline none; border-color var(--light);
+             box-shadow var(--focus-lit); border-radius 0. Already lit (on):
+             box-shadow var(--focus-on), a dark hairline inside the lit face.
+             Borderless stations (route stops, view buttons): the dot lights and
+             the label sits on a lit plate (background var(--light), color
+             var(--sign-ink), box-shadow var(--focus-plate)).
+             Anything else: the global square ring (2px --light, offset 2px).
+   pressed :active, instant (transition: none): dark faces sink to
+             var(--press-face) with var(--press-shadow); lit faces go one step
+             darker, var(--press-lit).
+   on      aria-pressed="true", aria-expanded="true", .is-on: lit face
+             background var(--light); border-color var(--light); color
+             var(--sign-ink). Lamps (keys) may add var(--on-glow).
+   hover   only under (hover: hover), so touch never sticks: border
+             rgb(var(--light-rgb) / 0.7) and/or ink to var(--ink). */
 
 :root {
   --bg-rgb: 10 24 34;
@@ -45,8 +69,17 @@
   --ink: rgb(var(--ink-rgb));
   --ink2: rgb(var(--ink2-rgb));
   --light: rgb(var(--light-rgb));
+  --edge-a: 0.45;
   --line: rgb(var(--ink-rgb) / 0.13);
-  --line-strong: rgb(var(--ink-rgb) / 0.26);
+  --line-strong: rgb(var(--ink-rgb) / var(--edge-a));
+
+  --focus-lit: inset 0 0 0 1px var(--light), inset 0 0 0 100vmax rgb(var(--light-rgb) / 0.12);
+  --focus-on: inset 0 0 0 1px var(--light), inset 0 0 0 2px rgb(var(--sign-ink-rgb) / 0.85);
+  --focus-plate: 0 0 0 3px var(--light);
+  --press-face: rgb(var(--void-rgb));
+  --press-shadow: inset 0 1px 3px rgb(0 0 0 / 0.55);
+  --press-lit: color-mix(in srgb, var(--light) 80%, black);
+  --on-glow: 0 0 12px rgb(var(--light-rgb) / 0.45);
   --steel: rgb(var(--steel-rgb));
   --surround: rgb(var(--surround-rgb));
   --sign-ink: rgb(var(--sign-ink-rgb));
@@ -58,6 +91,7 @@
   --sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --wide: "wdth" 125;
   --narrow: "wdth" 70;
+  --narrow-s: "wdth" 85;
 
   --t-2xs: 11px;
   --t-xs: 0.75rem;
@@ -122,6 +156,11 @@ body::after {
   body::after { inset: -24px; animation: grain 333ms steps(1, end) infinite; }
   html[data-idle] body::after { animation-play-state: paused; }
 }
+/* Dark pages (everything but the lit hall: the archive, 404): soft-light
+   vanishes on a near-black ground, so the grain is laid over plainly and
+   reads at about 2 levels, as it does on the hall. On the archive it stays
+   behind the photographs (archive.css places it). */
+@media (pointer: fine) { body:not(.home)::after { mix-blend-mode: normal; opacity: 0.07; } }
 @keyframes grain {
   0% { transform: translate(0, 0); }
   25% { transform: translate(-23px, 17px); }
@@ -134,10 +173,11 @@ a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px
 button, input, select { font: inherit; color: inherit; }
 ::selection { background: rgb(var(--light-rgb) / 0.35); }
 
+/* Focus: square. Controls light up instead (see "Shared control states"). */
 :focus-visible {
   outline: 2px solid var(--light);
-  outline-offset: 3px;
-  border-radius: var(--r-1);
+  outline-offset: 2px;
+  border-radius: 0;
 }
 
 .visually-hidden {
@@ -258,8 +298,8 @@ button, input, select { font: inherit; color: inherit; }
   grid-template-columns: 192px 9px auto;
   align-items: center;
   column-gap: 10px;
-  min-height: 50px;
-  padding: 6px 10px 6px 12px;
+  min-height: var(--h-3);
+  padding: 3px 10px 3px 12px;
   border-radius: var(--r-1);
   background: rgb(var(--bg-rgb) / 0.72);
   border: 1px solid var(--line);
@@ -275,9 +315,13 @@ button, input, select { font: inherit; color: inherit; }
 }
 .kelvin * { -webkit-tap-highlight-color: transparent; }
 .kelvin > input[type="range"]:not(.kelvin-in) { opacity: 0; } /* before machine.js builds it */
+/* Keyboard focus: the box lights (the shared focus), and the axis in focus
+   lights its scale (below). */
+.kelvin { transition: border-color var(--dur-1), box-shadow var(--dur-1); }
 .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) {
-  outline: 2px solid var(--light);
-  outline-offset: 3px;
+  border-color: var(--light);
+  box-shadow: var(--focus-lit);
+  border-radius: 0;
 }
 .kelvin-ruler { position: relative; width: 192px; height: 36px; }
 .kelvin-scale {
@@ -310,16 +354,18 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--light);
   box-shadow: 0 0 0 1px rgb(var(--bg-rgb) / 0.8), 0 0 10px 2px rgb(var(--light-rgb) / 0.7);
 }
-.kelvin.is-gliding .kelvin-thumb { transition: left var(--dur-3) var(--ease); }
+/* A preset tap: the thumb and the room's light travel together (machine.js
+   runs the palette on the same sine ease and sets --glide by distance). */
+.kelvin.is-gliding .kelvin-thumb { transition: left var(--glide, var(--dur-3)) cubic-bezier(0.37, 0, 0.63, 1); }
 
 /* Preset glyphs: 44px wide buttons, centred on their tick. */
 .kelvin-preset {
   appearance: none;
   position: absolute;
-  top: -7px;
+  top: -4px;
   left: calc(8px + var(--p) * 176px - 22px);
   width: 44px;
-  height: 25px;
+  height: 22px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -330,23 +376,21 @@ button, input, select { font: inherit; color: inherit; }
   outline: none;
   transition: color var(--dur-1);
 }
+/* Glyphs at 14x11.7 with a 1.25px stroke (12x10 at 1px read as noise). */
 .kelvin-preset svg {
   position: absolute;
-  left: 16px;
-  top: 7px;
-  width: 12px;
-  height: 10px;
+  left: 15px;
+  top: 3px;
+  width: 14px;
+  height: 11.67px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1;
+  stroke-width: 1.07;
   stroke-linecap: square;
   overflow: visible;
 }
 .kelvin-preset.is-at { color: var(--light); }
 @media (hover: hover) { .kelvin-preset:hover { color: var(--ink); } }
-/* Touch: the glyph's column is the whole box tall, so the ruler is five
-   44x50 targets; a drag that starts on one still drags. */
-@media (pointer: coarse) { .kelvin-preset { height: auto; bottom: -7px; } }
 /* The last glyph's button stops where the level's reset target starts (halfway
    from the glyph to the bar), so a press on its right edge snaps to 7000K
    instead of resetting the brightness. */
@@ -359,9 +403,10 @@ button, input, select { font: inherit; color: inherit; }
 .kelvin-level::before, .kelvin output::before {
   content: "";
   position: absolute;
-  inset: -7px -5px; /* the box's padding and half of each gap */
+  inset: -4px -5px; /* to the box's edges, and half of each gap */
 }
 .kelvin-level::before { left: -7px; } /* meets the 7000K button's right edge */
+.kelvin output::before { right: -11px; } /* to the box's right edge */
 .kelvin-level-bar {
   position: absolute;
   left: 3px;
@@ -434,13 +479,27 @@ button, input, select { font: inherit; color: inherit; }
   font-size: var(--t-2xs);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  font-variation-settings: var(--narrow);
+  font-variation-settings: var(--narrow-s);
   letter-spacing: 0.06em;
   color: var(--ink);
   min-width: 3.8em;
   text-align: right;
 }
 .kelvin-read-ev { color: var(--ink2); }
+
+/* Touch: every glyph's column is the whole box tall, so the ruler is five
+   44x44 targets (a drag that starts on one still drags). The level steps 4px
+   right, into the gap, so the cloud gets its full 44px and the reset target
+   starts where it ends; 2px of padding moves from the right to the left so
+   the bulb's 44px sits inside the box. The box stays the same width. */
+@media (pointer: coarse) {
+  .kelvin { padding-left: 14px; padding-right: 8px; }
+  .kelvin-preset { height: auto; bottom: -4px; }
+  .kelvin-preset:last-of-type { width: 44px; }
+  .kelvin-level { margin-left: 4px; }
+  .kelvin-level::before { left: 0; right: -3px; }
+  .kelvin output::before { left: -3px; right: -9px; }
+}
 
 /* ---------- Buttons: an industrial kit. Glow only on things that emit light. ---------- */
 .btn {
@@ -460,14 +519,7 @@ button, input, select { font: inherit; color: inherit; }
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1);
-}
-.btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
-.btn[aria-pressed="true"], .btn.is-on {
-  background: var(--light);
-  border-color: var(--light);
-  color: var(--sign-ink);
-  box-shadow: none;
+  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
 }
 .btn:disabled { opacity: 0.35; cursor: default; }
 .btn svg, .icon-btn svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
@@ -482,14 +534,56 @@ button, input, select { font: inherit; color: inherit; }
   background: rgb(var(--bg-rgb) / 0.55);
   color: var(--ink);
   cursor: pointer;
-  transition: border-color var(--dur-1);
+  transition: border-color var(--dur-1), background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
 }
-.icon-btn:hover { border-color: rgb(var(--light-rgb) / 0.7); }
 .icon-btn svg { width: 18px; height: 18px; }
 @media (pointer: coarse) {
   .btn { height: var(--h-3); }
   .icon-btn { width: var(--h-3); height: var(--h-3); }
 }
+
+/* ---------- Shared control states (see the header): one language for every control ---------- */
+.btn, .icon-btn, .chip { -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) {
+  :where(.btn, .icon-btn):not(:disabled):hover { border-color: rgb(var(--light-rgb) / 0.7); } /* below the on state */
+}
+/* On: the lamp is lit. A toggle that is open (a drawer, a details sheet) is on. */
+.btn[aria-pressed="true"], .btn[aria-expanded="true"], .btn.is-on,
+.icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"], .icon-btn.is-on {
+  background: var(--light);
+  border-color: var(--light);
+  color: var(--sign-ink);
+  box-shadow: none;
+}
+/* Pressed: the face sinks (dark) or dims a step (lit), at once. */
+.btn:not(:disabled):active, .icon-btn:not(:disabled):active, .chip:active {
+  background: var(--press-face);
+  border-color: rgb(var(--light-rgb) / 0.7);
+  box-shadow: var(--press-shadow);
+  transition: none;
+}
+:is(.btn, .icon-btn):is([aria-pressed="true"], [aria-expanded="true"], .is-on):not(:disabled):active {
+  background: var(--press-lit);
+  border-color: var(--press-lit);
+  box-shadow: var(--press-shadow);
+}
+/* Focus: the thing lights. Square, inside its own border, never a ring. */
+.btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible {
+  outline: none;
+  border-radius: 0;
+  border-color: var(--light);
+  box-shadow: var(--focus-lit);
+  color: var(--ink);
+}
+:is(.btn, .icon-btn):is([aria-pressed="true"], [aria-expanded="true"], .is-on):focus-visible {
+  box-shadow: var(--focus-on);
+  color: var(--sign-ink);
+}
+/* Stations on the route line: the dot lights and the label sits on a lit
+   plate (no ring, so the connector line beside it stays clear). */
+.route-stop:focus-visible { outline: none; color: var(--ink); }
+.route-stop:focus-visible .dot { background: var(--light); border-color: var(--light); }
+.route-stop:focus-visible > span:last-child { background: var(--light); color: var(--sign-ink); box-shadow: var(--focus-plate); }
 
 /* Chip: a filter tag, removable or tappable. One style everywhere (archive bar, viewer). */
 .chip {
@@ -508,9 +602,9 @@ button, input, select { font: inherit; color: inherit; }
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color var(--dur-1), background-color var(--dur-1);
+  transition: border-color var(--dur-1), background-color var(--dur-1), box-shadow var(--dur-1);
 }
-.chip:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.14); }
+@media (hover: hover) { .chip:hover { border-color: var(--light); background: rgb(var(--light-rgb) / 0.14); } }
 .chip svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; opacity: 0.75; }
 
 /* ---------- Departures board: a steel housing of split flaps (log, 404) ---------- */
@@ -541,6 +635,12 @@ button, input, select { font: inherit; color: inherit; }
   line-height: 1;
   color: var(--flap-ink);
   background: linear-gradient(180deg, rgb(var(--steel2-rgb)) 0 50%, rgb(var(--steel3-rgb)) 50%);
+  /* Each flap keeps a lit top lip and a faint edge, stronger as the exposure
+     drops (the steel sinks toward the board's black at EV -1). */
+  --flap-edge: clamp(0, 2 - 2 * var(--compensation), 1); /* 0 at EV 0 and above, 1 at -1 */
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / calc(0.07 + 0.11 * var(--flap-edge))),
+    inset 0 0 0 1px rgb(255 255 255 / calc(0.03 + 0.06 * var(--flap-edge)));
   border-radius: 0;
   overflow: hidden;
 }
@@ -573,4 +673,43 @@ button, input, select { font: inherit; color: inherit; }
     scroll-behavior: auto !important;
   }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}
+
+/* More contrast asked for: machine.js lifts ink2 and the control edges to
+   4.5:1; the grain goes; focus is thicker. */
+@media (prefers-contrast: more) {
+  :root { --line: rgb(var(--ink-rgb) / 0.3); --focus-plate: 0 0 0 4px var(--light); }
+  body::after { display: none; }
+  :focus-visible { outline-width: 3px; }
+  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible,
+  .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) {
+    box-shadow: inset 0 0 0 2px var(--light), inset 0 0 0 100vmax rgb(var(--light-rgb) / 0.16);
+  }
+}
+
+/* Forced colours (Windows contrast themes): the system colours take over, so
+   every state that was a palette swap is drawn with them instead. Focus is a
+   Highlight ring; on is a Highlight face; the dial keeps its track, thumb,
+   level and lit preset. */
+@media (forced-colors: active) {
+  :focus-visible,
+  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible,
+  .route-stop:focus-visible,
+  .kelvin:not(.is-pointer):has(.kelvin-in:focus-visible) { outline: 2px solid Highlight; outline-offset: 2px; }
+  .route-stop:focus-visible > span:last-child { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .btn[aria-pressed="true"], .btn[aria-expanded="true"], .btn.is-on,
+  .icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"], .icon-btn.is-on {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .route-stop[aria-current] .dot { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  .kelvin { border-color: CanvasText; }
+  .kelvin-track, .kelvin-level-bar { forced-color-adjust: none; box-shadow: 0 0 0 1px CanvasText; }
+  .kelvin-thumb, .kelvin-level-mark { forced-color-adjust: none; background: Highlight; box-shadow: 0 0 0 1px Canvas; }
+  .kelvin-preset { forced-color-adjust: none; color: CanvasText; }
+  .kelvin-preset.is-at { color: Highlight; background: linear-gradient(Highlight, Highlight) center bottom / 16px 2px no-repeat; }
+  .kelvin-scale, .kelvin-level svg { stroke: CanvasText; }
+  .flap { border: 1px solid CanvasText; }
 }

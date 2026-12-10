@@ -183,7 +183,7 @@ function prepare(p) {
   const bw = p._fams[0] === BW;
   const scanYear = isFilm(p) ? p.scan_year || (p.scanned && p.date ? p.date.slice(0, 4) : "") : "";
   p._toks = norm([p.camera, CAMERA_FILE.test(String(p.frame || "")) ? p.frame : "", isFilm(p) ? scanYear : p.year, !isFilm(p) && p.month ? MONTHS[p.month - 1] : "",
-    ...p._fams, bw ? SYNONYMS[BW] : SYNONYMS.colour, p.muted ? "muted" : "",
+    ...p._fams, bw ? SYNONYMS[BW] : SYNONYMS.colour,
     isFilm(p) ? SYNONYMS.film : lc(p.medium) === "digital" ? SYNONYMS.digital : "", SHAPE_SEARCH[lc(p.orientation)], SYNONYMS[p.key]].filter(Boolean).join(" ")).split(/[\s,]+/).filter(Boolean);
   let hash = 2166136261;
   for (const c of p.id) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -239,7 +239,8 @@ function spaceBursts(arr) {
   return out;
 }
 
-function matchesText(p, q = state.q) {
+const matchesText = (p) => matchesQuery(p, state.q);
+function matchesQuery(p, q) {
   const words = queryWords(q);
   if (!words.length) return true;
   return words.every((w) => p._toks.some((t) => t.startsWith(w)));
@@ -570,7 +571,7 @@ function renderDrift() {
     if (!im) {
       im = new Image();
       im.decoding = "async";
-      im.onload = () => { im.ok = true; im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
+      im.onload = () => { im.ok = true; im.okAt = now0(); im.t = reduce.matches || instant ? 0 : now0(); loaded++; if (!arrived && ready()) arrive(); kick(); };
       im.onerror = () => { im.bad = true; loaded++; };
       im.src = p.src[size];
       cache.set(key, im);
@@ -686,7 +687,7 @@ function renderDrift() {
       const s = F / v.depth, w = q.w * s * Math.cos((v.x1 / Rn) * 0.28), hh = q.h * s;
       const x = W / 2 + v.x1 * s, y = H / 2 + v.y1 * s;
       if (x + w / 2 < 0 || x - w / 2 > W || y + hh / 2 < 0 || y - hh / 2 > H) continue;
-      m = Math.max(m, w, hh * (W / H) * 0.8);
+      m = Math.max(m, w, hh * (W / H) * 0.6);
     }
     return m;
   }
@@ -758,7 +759,7 @@ function renderDrift() {
     it.x = it.fx + (it.tx - it.fx) * e; it.y = it.fy + (it.ty - it.fy) * e; it.z = it.fz + (it.tz - it.fz) * e;
     it.w = it.fw + (it.tw - it.fw) * e; it.h = it.fh + (it.th - it.fh) * e;
     it.veil = it.vf + (it.vt - it.vf) * v;
-    if (k >= 1 && kv >= 1) { it.t0 = null; if (it.leaving) it.gone = true; }
+    if (k >= 1 && kv >= 1) { it.t0 = null; it.born = false; if (it.leaving) it.gone = true; }
     return true;
   }
   const button = (p) => h("button", { type: "button", class: "slab", "data-id": p.id, tabindex: "-1", "aria-label": ariaName(p), onclick: () => openViewer(p.id) });
@@ -773,7 +774,7 @@ function renderDrift() {
       } else {
         it = { p: q.p, el: button(q.p), sx: 0, sy: 0, depth: 0, s: 0, small: null, big: null, rest: 0 };
         // A newcomer comes out of the fog, from deeper in the room.
-        if (animate) { aim(it, q, 0, { from: { x: q.x, y: q.y, z: q.z + R * 0.6 }, vfrom: 1 }); it.x = q.x; it.y = q.y; it.z = q.z + R * 0.6; it.w = q.w; it.h = q.h; it.veil = 1; }
+        if (animate) { it.born = true; aim(it, q, 0, { from: { x: q.x, y: q.y, z: q.z + R * 0.6 }, vfrom: 1 }); it.x = q.x; it.y = q.y; it.z = q.z + R * 0.6; it.w = q.w; it.h = q.h; it.veil = 1; }
         else settle(it, q);
       }
       it.rest = q.rest;
@@ -784,7 +785,7 @@ function renderDrift() {
     for (const it of leavers) {
       it.leaving = true;
       if (!animate) { it.gone = true; continue; }
-      aim(it, { x: it.x, y: it.y, z: it.z + R * 0.6, w: it.w, h: it.h }, 1, { vdur: DUR[2] });
+      aim(it, { x: it.x, y: it.y, z: it.z + R * 0.3, w: it.w, h: it.h }, 1, { dur: DUR[2] * 2, vdur: DUR[2] });
       if (it === hover) hover = null;
       if (it === focused) focused = null;
     }
@@ -842,7 +843,7 @@ function renderDrift() {
     target = restD;
     if (door) {
       openAt = now0();
-      for (const it of items) if (it !== hero && it.t0 === Infinity) it.t0 = openAt;
+      for (const it of items) if (it !== hero && it.t0 === Infinity) { it.t0 = openAt; it.born = true; }
     }
     byNear.slice(40).forEach((it) => (it.small = it.small || picture(it.p, "s")));
     wake();
@@ -885,7 +886,7 @@ function renderDrift() {
     // Once the room is in, the frames further back come out of the fog (they were not drawn while it came in).
     if (settledRoom && !revealed) {
       revealed = true;
-      for (const it of byNear.slice(40)) if (it.t0 == null && !it.leaving) aim(it, { x: it.x, y: it.y, z: it.z, w: it.w, h: it.h }, 0, { vfrom: 1, at: now });
+      for (const it of byNear.slice(40)) if (it.t0 == null && !it.leaving) { aim(it, { x: it.x, y: it.y, z: it.z, w: it.w, h: it.h }, 0, { vfrom: 1, at: now }); it.born = true; }
       busy = true;
     }
     for (const it of items) {
@@ -920,7 +921,21 @@ function renderDrift() {
       // The fog: a neutral black veil over an opaque frame.
       const fogA = lit ? 0 : it.fog * 0.82 * (opening ? e : 1);
       const veil = 1 - (1 - fogA) * (1 - (it.veil || 0));
-      if (veil > 0.995) { ctx.fillStyle = `rgb(${FOG_RGB})`; ctx.fillRect(x, y, w, hh); continue; }
+      // Fog itself may thin: a frame that has sunk wholly into it fades out as fog, and a
+      // newcomer's fog gathers before its photograph shows. The photograph is never see-through.
+      let solid = 1;
+      if (it.t0 != null && it.t0 !== Infinity) {
+        const age = now - it.t0;
+        if (it.leaving) solid = 1 - Math.min(1, Math.max(0, (age - it.vdur) / DUR[2]));
+        else if (it.born) solid = Math.min(1, Math.max(0, age / DUR[1]));
+      }
+      if (solid <= 0.003) continue;
+      if (veil > 0.995) { ctx.globalAlpha = solid; ctx.fillStyle = `rgb(${FOG_RGB})`; ctx.fillRect(x, y, w, hh); ctx.globalAlpha = 1; continue; }
+      if (solid < 1) {
+        // Only ever under a veil of 90% or more: draw the fogged frame as fog.
+        ctx.globalAlpha = solid; ctx.fillStyle = `rgb(${FOG_RGB})`; ctx.fillRect(x, y, w, hh); ctx.globalAlpha = 1;
+        busy = true; continue;
+      }
       // Big on screen: swap in the larger file, keeping only a handful decoded.
       if (!it.big && it.small?.ok && w * dpr > 700 && bigCount < 10) { it.big = picture(it.p, "m"); bigCount++; }
       if (!it.small && arrived) it.small = picture(it.p, "s");
@@ -1096,7 +1111,7 @@ function renderDrift() {
   field._rectOf = (id) => { const it = find(id); return it && it.s ? rectOf(it) : null; };
   // Where the frames are drawn (page coordinates, far to near), for tests; read-only.
   field._frames = () => order.filter((it) => it.s && !it.leaving).map((it) => { const r = rectOf(it); return { id: it.p.id, x: r.left, y: r.top, w: r.width, h: r.height, veil: it.veil || 0, fog: it.fog }; });
-  field._state = () => ({ camD, target, restD, theta, phi, n: live().length, leaving: items.length - live().length, arrived, open });
+  field._state = () => ({ camD, target, restD, theta, phi, n: live().length, leaving: items.length - live().length, arrived, open, t0: Math.round(t0), openAt: openAt && Math.round(openAt), heroAt: hero?.small?.ok ? Math.round(hero.small.okAt || 0) : null });
   field.addEventListener("keydown", (e) => {
     if (e.target !== field) return;
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -1230,13 +1245,18 @@ function renderSpectrum() {
   const total = new Map(GELS.map((g) => [g, 0]));
   let hubAll = 0;
   for (const p of all) for (const g of gelsOf(p)) { if (g === BW) hubAll++; else total.set(g, total.get(g) + 1); }
-  const present = GELS.filter((g) => total.get(g) > 0);
-  const span0 = 360 / Math.max(1, present.length);
+  // Every gel keeps its equal share of the ring; one that holds nothing stays dark and can't be chosen.
+  const present = GELS;
+  const span0 = 360 / present.length;
   const sectors = present.map((g, i) => ({ g, a0: i * span0 - span0 / 2, a1: i * span0 + span0 / 2, mid: i * span0, n: 0 }));
   const neutralFams = NEUTRALS.filter((f) => all.some((p) => family(p) === f));
   // Each colour's photographs, dark to light: the strip's order and the viewer's.
   const setOf = new Map([BW, ...GELS].map((g) => [g, pool.filter((p) => gelsOf(p).includes(g)).sort((a, b) => lightness(a) - lightness(b))]));
-  const onWheelN = pool.filter((p) => gelsOf(p).length).length;
+  // A muted frame (almost no colour) belongs to no gel; it is only placed on the plate
+  // where its faint colour leans, never lit with that gel, never counted in it.
+  const mutedOf = new Map(GELS.map((g) => [g, pool.filter((p) => !gelsOf(p).length && lc(p.lean) === g)]));
+  const runOf = new Map(GELS.map((g) => [g, setOf.get(g).concat(mutedOf.get(g)).sort((a, b) => lightness(a) - lightness(b))]));
+  const onWheelN = pool.filter((p) => gelsOf(p).length || GELS.includes(lc(p.lean))).length;
 
   // Where each photograph sits, in fractions of the wheel's radius. The ring's
   // inner edge (GEL0) follows its width in pixels: 18 on a desktop, 14 on a phone.
@@ -1244,8 +1264,9 @@ function renderSpectrum() {
   let GEL0 = 0.89;
   const tiles = [];
   for (const s of sectors) {
-    const ps = setOf.get(s.g);
-    s.n = ps.length;
+    const ps = runOf.get(s.g), members = new Set(setOf.get(s.g));
+    s.n = members.size;
+    s.total = total.get(s.g);
     if (!ps.length) continue;
     const gap = Math.min(3, (s.a1 - s.a0) * 0.12);
     const span = ((s.a1 - s.a0 - gap) * Math.PI) / 180, D = BAND1 - BAND0, A = span * (BAND0 + BAND1) / 2;
@@ -1256,7 +1277,7 @@ function renderSpectrum() {
       const row = ps.slice(r * per, (r + 1) * per).sort((a, b) => wrap180((a.hue || 0) - GEL_HUE[s.g]) - wrap180((b.hue || 0) - GEL_HUE[s.g]));
       const rr = BAND0 + (D * (r + 0.5)) / rows;
       const size = Math.min((span * rr) / per, D / rows) * 0.9;
-      row.forEach((p, i) => tiles.push({ p, g: s.g, a: s.a0 + gap / 2 + ((s.a1 - s.a0 - gap) * (i + 0.5 + (per - row.length) / 2)) / per, r: rr, size }));
+      row.forEach((p, i) => tiles.push({ p, g: s.g, muted: !members.has(p), a: s.a0 + gap / 2 + ((s.a1 - s.a0 - gap) * (i + 0.5 + (per - row.length) / 2)) / per, r: rr, size }));
     }
   }
   // The hub holds at most a dozen, spread from light to dark, large enough to read;
@@ -1312,7 +1333,8 @@ function renderSpectrum() {
       c.ok = true; im.onload = im.onerror = null; im.src = "";
       artDirty = true; kick();
     };
-    im.onerror = () => { loading.delete(im); im.onload = im.onerror = null; };
+    // A frame that fails still counts as settled, so the cards get their last paint.
+    im.onerror = () => { loading.delete(im); im.onload = im.onerror = null; artDirty = true; kick(); };
     im.src = p.src.s;
   });
   // The lens: the frame under the mouse, drawn about three times larger from its own file.
@@ -1341,12 +1363,14 @@ function renderSpectrum() {
   // The ring takes the room's exposure (it dims and brightens with the dial like
   // the rest of the chrome); its hues never shift. Photographs ignore it.
   const gelCol = new Map();
-  const gel = (g, lit) => {
-    const k = `${g}|${lit ? 1 : 0}`;
+  // A gel that steps back darkens in lightness only (L x 0.6), so it still reads as its colour, never mud.
+  const gel = (g, lit, back = 0) => {
+    const b = Math.round(back * 20) / 20;
+    const k = `${g}|${lit ? 1 : 0}|${b}`;
     let c = gelCol.get(k);
     if (!c) {
-      const f = Math.max(0.7, Math.min(1.2, Math.sqrt(exposure)));
-      c = rgbCss(oklch((lit ? 0.68 : 0.62) * f, lit ? 0.16 : 0.1, OK_HUE[g]));
+      const f = Math.max(0.7, Math.min(1.2, Math.sqrt(exposure))) * (1 - 0.4 * b);
+      c = rgbCss(oklch((lit ? 0.68 : 0.62) * f, (lit ? 0.16 : 0.1) * (1 - 0.25 * b), OK_HUE[g]));
       gelCol.set(k, c);
     }
     return c;
@@ -1430,10 +1454,16 @@ function renderSpectrum() {
     if (hi?.ok) square(hi, t.p, ctx, x - d / 2, y - d / 2, d);
     else if (c?.ok) ctx.drawImage(atlas, c.x, c.y, T, T, x - d / 2, y - d / 2, d, d);
     else { ctx.fillStyle = t.p.avg || "#333"; ctx.fillRect(x - d / 2, y - d / 2, d, d); }
-    if (dim) { ctx.fillStyle = "rgba(0,0,0,0.62)"; ctx.fillRect(x - d / 2, y - d / 2, d, d); }
+    if (dim > 0.01) { ctx.fillStyle = `rgba(0,0,0,${0.62 * dim})`; ctx.fillRect(x - d / 2, y - d / 2, d, d); }
   }
   let dragging = false, rotating = false;
+  // How far each gel (and the hub) has stepped back: eased over about 150 ms, never a pop.
+  let backT = performance.now(), hubBack = 0;
   function draw() {
+    const nowD = performance.now(), kb = reduce.matches ? 1 : 1 - Math.exp(-(nowD - backT) / 70);
+    backT = nowD;
+    let more = false;
+    const ease1 = (cur, want) => { const v = cur + (want - cur) * kb; if (Math.abs(want - v) > 0.01) { more = true; return v; } return want; };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const on = gelsOn(), any = chosen().length > 0, hub = hubOn();
@@ -1445,11 +1475,13 @@ function renderSpectrum() {
     ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
     // The gels: a thin ring of equal sectors, quiet at rest; the chosen one deepens and lights.
     for (const s of sectors) {
+      s.back = ease1(s.back ?? 0, !s.n ? 1.35 : dimGels && !lit(s.g) ? 1 : 0);
       arc(R * GEL0, R * GEL1, s.a0 + rho, s.a1 + rho);
-      ctx.fillStyle = gel(s.g, lit(s.g)); ctx.fill();
-      // An unlit gel goes dark (neutral black), it never turns see-through.
-      if (!s.n || (dimGels && !lit(s.g))) { ctx.fillStyle = `rgba(0,0,0,${!s.n ? 0.72 : 0.55})`; ctx.fill(); }
+      // An unlit gel goes darker in its own colour; it never turns see-through.
+      ctx.fillStyle = gel(s.g, lit(s.g), s.back); ctx.fill();
     }
+    hubBack = ease1(hubBack, (any || preview) && !(!preview && hub) ? 1 : 0);
+    const backOf = new Map(sectors.map((s) => [s.g, Math.min(1, s.back)]));
     // Machined edges: fine steel lines round the ring, and 1px steel between the gels.
     ctx.lineWidth = 1;
     ctx.strokeStyle = steelHi;
@@ -1488,7 +1520,8 @@ function renderSpectrum() {
       const [x, y, d] = pos(t);
       t.x = x; t.y = y; t.d = d;
       if (t === hover) continue;
-      const dim = (any || preview) && !(t.g === BW ? !preview && hub : lit(t.g));
+      // A muted frame is only placed by its lean: it never lights with that gel.
+      const dim = t.g === BW ? hubBack : t.muted ? ((any || preview) ? Math.max(backOf.get(t.g), hubBack) : 0) : backOf.get(t.g) * (any || preview ? 1 : 0);
       drawTile(t, x, y, d, dim, false);
     }
     // The gate: a window over the gel ring and an index mark outside the rim. Dark
@@ -1513,9 +1546,11 @@ function renderSpectrum() {
       const t = hover, d = Math.max(t.d * 2.8, R * 0.32);
       const x = Math.max(d / 2 + 4, Math.min(W - d / 2 - 4, t.x)), y = Math.max(d / 2 + 4, Math.min(H - d / 2 - 4, t.y));
       ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(x - d / 2 - 2, y - d / 2 + 4, d + 4, d + 4);
-      drawTile(t, x, y, d, false, true);
+      drawTile(t, x, y, d, 0, true);
       ctx.strokeStyle = light; ctx.lineWidth = 2; ctx.strokeRect(x - d / 2 - 1, y - d / 2 - 1, d + 2, d + 2);
     }
+    if (more) kick();
+    return more;
   }
   function tick(now) {
     raf = 0;
@@ -1543,7 +1578,7 @@ function renderSpectrum() {
     railReveal = true;
     update();
   }
-  const stops = [...sectors.map((s) => s.g), ...(hubAll ? [BW] : [])];
+  const stops = [...sectors.filter((s) => s.total).map((s) => s.g), ...(hubAll ? [BW] : [])];
   const nameOf = (g) => (g === BW ? "black & white" : g);
   function describe() {
     const c = chosen();
@@ -1565,7 +1600,7 @@ function renderSpectrum() {
     const settled = !loading.size;
     cardPaints++; cardPainted = performance.now();
     for (const { g, art, el } of cards) {
-      const ps = tiles.filter((t) => t.g === g).map((t) => t.p);
+      const ps = tiles.filter((t) => t.g === g && !t.muted).map((t) => t.p);
       const pick = ps.length <= 4 ? ps : [0, 1, 2, 3].map((i) => ps[Math.round((i * (ps.length - 1)) / 3)]);
       const S = art.width, half = S / 2, gc = art.getContext("2d");
       gc.fillStyle = "#0b0b0b"; gc.fillRect(0, 0, S, S);
@@ -1695,7 +1730,9 @@ function renderSpectrum() {
       rotating = false;
       // Let go: the wheel coasts a little, then settles with a gel in the gate.
       const coast = reduce.matches ? 0 : Math.max(-120, Math.min(120, vel * 0.18));
-      const s = sectorAt(N - coast) || sectorAt(N);
+      // It never rests on an empty gel: the nearest one that holds photographs.
+      let s = sectorAt(N - coast) || sectorAt(N);
+      if (s && !s.total) s = sectors.filter((x) => x.total).sort((a, b) => Math.abs(wrap180(N - coast - rho - a.mid)) - Math.abs(wrap180(N - coast - rho - b.mid)))[0] || null;
       if (s) { choose(s.g, false); target = toGate(s.g, rho + coast); }
       kick();
       return;
@@ -1705,7 +1742,7 @@ function renderSpectrum() {
     // A tap: a gel, or the hub's rim, chooses it (again puts it back); a photograph
     // opens, and the wheel stays where it is under the finger.
     const r = radiusAt(e);
-    if (r > BAND1 + 0.02 && r <= 1.1) { const s = sectorAt(angleAt(e)); if (s && s.n) choose(s.g, true); return; }
+    if (r > BAND1 + 0.02 && r <= 1.1) { const s = sectorAt(angleAt(e)); if (s && s.total) choose(s.g, true); return; }
     if (hubAll && r >= HUB - 0.03 && r <= HUB + 0.05 && !hitTile(e, 0)) { choose(BW, true); return; }
     const t = hitTile(e, e.pointerType === "mouse" ? 0 : 4);
     // Opened on the tap's click, not here: a viewer opened on pointerup would take
@@ -1717,7 +1754,7 @@ function renderSpectrum() {
   function openTapped() {
     clearTimeout(tapTimer);
     const t = tapOpen; tapOpen = null;
-    if (t) openViewer(t.p.id, { set: setOf.get(t.g) });
+    if (t) openViewer(t.p.id, { set: t.muted || t.g === BW ? (t.g === BW ? setOf.get(BW) : runOf.get(t.g)) : setOf.get(t.g), from: { left: canvas.getBoundingClientRect().left + t.x - t.d / 2, top: canvas.getBoundingClientRect().top + t.y - t.d / 2, width: t.d, height: t.d } });
   }
   for (const [el, onPlate] of [[dial, false], [inner, true]]) {
     el.addEventListener("pointerdown", (e) => down(e, onPlate));
@@ -1781,7 +1818,7 @@ function nothingMatches() {
   const box = h("div", { class: "nothing" }, h("p", { class: "nothing-board", text: "nothing matches" }));
   if (state.q) {
     const base = all.filter((p) => matches(p));
-    const count = (w) => base.filter((p) => matchesText(p, w)).length;
+    const count = (w) => base.filter((p) => matchesQuery(p, w)).length;
     const groups = [
       KEYS.map((k) => [k, k]),
       [BW, ...GELS].map((g) => [g === BW ? "bw" : g, g === BW ? "b&w" : g]),
@@ -1878,17 +1915,23 @@ function showPhoto(i) {
   current = (i + viewList.length) % viewList.length;
   const p = viewList[current];
   state.photo = p.id;
+  lastSeen = p.id;
   const im = $("#viewer-img");
   const frame = $("#viewer-frame");
   im.classList.remove("in");
+  frame.classList.remove("is-broken");
   frame.style.setProperty("--ar", ratio(p).toFixed(4));
-  frame.style.setProperty("--avg", p.avg || "transparent");
+  // While the sharp file comes, the small one (already decoded for the grid) holds
+  // the frame: the photograph is there at once and sharpens. Never a flat colour.
+  frame.style.setProperty("--thumb", `url("${p.src.s}")`);
   im.onload = () => im.classList.add("in");
+  im.onerror = () => { if (!im.currentSrc || im.currentSrc.includes(p.id)) frame.classList.add("is-broken"); };
+  im.removeAttribute("srcset");
+  im.sizes = viewerSizes(p);
+  im.srcset = srcsetOf(p);
   im.src = p.src.m;
-  im.srcset = `${p.src.m} 1400w, ${p.src.l} 2048w`;
-  im.sizes = "100vw";
   im.alt = altText(p);
-  if (im.complete) im.classList.add("in");
+  if (im.complete && im.naturalWidth) im.classList.add("in");
   $("#viewer-pos").textContent = `${current + 1}/${viewList.length}`;
   const film = isFilm(p);
   const when = film ? `film · ${scanWords(p)}` : [shortDate(p), clock(p)].filter(Boolean).join(" · ");
@@ -1906,24 +1949,54 @@ function showPhoto(i) {
   const spec = $("#viewer-spec");
   spec.replaceChildren();
   const row = (k, v) => v && spec.append(h("div", {}, h("dt", { text: k }), h("dd", {}, v)));
-  const fam = family(p);
   if (p.title && !film && p._day) row("date", specLink(`${shortDate(p)}${clock(p) ? `, ${clock(p)}` : ""}`, `Show photographs from ${spokenDay(p)}`, () => { state.day = p._day; state.view = "index"; }));
-  if (fam) row("colour", specLink(fam, `Show ${fam === BW ? "black & white" : fam} photographs`, () => state.sel.colour.add(fam), h("span", { class: "spec-swatch", style: `background:${FAMILY[fam] || p.avg}` })));
+  // Colour: each family the frame belongs to (a frame can hold two strong colours), or "muted" when it has almost none.
+  if (p._fams.length) {
+    const links = p._fams.map((f) => specLink(f === BW ? "black & white" : f, `Show ${f === BW ? "black & white" : f} photographs`, () => state.sel.colour.add(f), h("span", { class: "spec-swatch", style: `background:${FAMILY[f] || p.avg}` })));
+    row("colour", links.length > 1 ? h("span", { class: "spec-many" }, ...links) : links[0]);
+  } else if (p.muted) row("colour", h("span", { class: "spec-plain", text: "muted" }));
   // Each fact is measured (pixels or the file's capture data), and each is a way in.
   if (KEYS.includes(p.key)) row("light", specLink(p.key, `Show ${p.key} photographs`, () => state.sel.light.add(p.key), toneIcon(p.key)));
   if (p.camera) row("camera", specLink(lc(p.camera), `Show ${cap(lc(p.camera))} photographs`, () => state.sel.camera.add(lc(p.camera))));
   if (p.medium && !(film && !p.title)) row("medium", specLink(lc(p.medium), `Show ${lc(p.medium)} photographs`, () => state.sel.medium.add(lc(p.medium))));
   { const sh = lc(p.orientation); if (SHAPES[sh]) row("shape", specLink(SHAPE_WORDS[sh], `Show ${SHAPE_WORDS[sh]} photographs`, () => state.sel.shape.add(sh), icon(SHAPES[sh]))); }
   row("lens", p.lens); row("exposure", exposure(p));
-  $("#viewer-palette").replaceChildren(...(p.palette || []).map((col) => h("span", { style: `background:${col}` })));
+  // The palette strip is for colour; a black and white frame shows nothing there (five near-blacks said nothing).
+  $("#viewer-palette").replaceChildren(...(p._fams[0] === BW ? [] : p.palette || []).map((col) => h("span", { style: `background:${col}` })));
   const near = $("#viewer-near");
   near.replaceChildren(...(p.near || []).map((id) => byId.get(id)).filter(Boolean).map((q) =>
-    h("button", { type: "button", class: "near-thumb", "aria-label": ariaName(q), onclick: () => jumpTo(q.id) }, img(q))));
+    h("button", { type: "button", class: "near-thumb", "aria-label": ariaName(q), onclick: () => {
+      jumpTo(q.id);
+      // The new photograph's details start at their top, and focus stays in the sheet.
+      $("#viewer-panel").scrollTop = 0;
+      $("#viewer-info").focus({ preventScroll: true });
+    } }, img(q))));
   $("#announce").textContent = `${current + 1} of ${viewList.length}, ${ariaName(p)}`;
   writeURL();
-  const nx = viewList[(current + 1) % viewList.length];
-  if (nx) new Image().src = nx.src.m;
+  measureSheet();
+  // The neighbours, at the size this screen will ask for (the same srcset and sizes).
+  for (const d of [1, -1]) {
+    const q = viewList[(current + d + viewList.length) % viewList.length];
+    if (!q || q === p) continue;
+    const pre = new Image();
+    pre.decoding = "async"; pre.sizes = viewerSizes(q); pre.srcset = srcsetOf(q); pre.src = q.src.m;
+  }
 }
+// The viewer's files: the browser picks the one this frame needs at this screen's density.
+const srcsetOf = (p) => `${p.src.s} 480w, ${p.src.m} 1400w, ${p.src.l} 2048w`;
+function viewerSizes(p) {
+  const cs = getComputedStyle(vStage);
+  const aw = vStage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ah = vStage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const w = Math.max(120, Math.min(aw || innerWidth, (ah || innerHeight) * ratio(p)));
+  return `${Math.round(w * (zoomK > 1 ? 2 : 1))}px`;
+}
+// Phones: the details sheet's height, so the photograph fits above it (never under it).
+function measureSheet() {
+  const panel = $("#viewer-panel");
+  viewer.style.setProperty("--sheet", `${Math.ceil(panel.offsetHeight)}px`);
+}
+addEventListener("resize", () => { if (viewer.open) measureSheet(); });
 function jumpTo(id) {
   let i = viewList.findIndex((p) => p.id === id);
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
@@ -1933,11 +2006,14 @@ function jumpTo(id) {
 // away the top one, Forward brings it back.
 // set: the run of photographs the viewer swipes through (the filtered list, unless
 // the photograph was opened from a run of its own, like one colour dark to light).
-function openViewer(id, { push = true, set = null } = {}) {
+function openViewer(id, { push = true, set = null, from } = {}) {
   viewList = set?.length ? set.slice() : list.length ? list.slice() : all.slice();
   let i = viewList.findIndex((p) => p.id === id);
   if (i < 0) { viewList = all.slice(); i = viewList.findIndex((p) => p.id === id); }
   if (i < 0) return;
+  const fresh = !viewer.open || closing;
+  if (closing) finishClose();
+  const rect = fresh ? (from === undefined ? sourceRect(id) : from) : null;
   if (!viewer.open) {
     setInfo(false, true);
     viewer.showModal();
@@ -1945,13 +2021,106 @@ function openViewer(id, { push = true, set = null } = {}) {
   }
   showPhoto(i);
   $("#viewer-close").focus();
+  if (fresh) flyIn(rect);
+}
+// ---------- the viewer's motion ----------
+// It opens out of the photograph you chose (the frame grows from the tile, the
+// surround fades in) and closes back into it; a step slides the way you swiped.
+let closing = false, closeT = 0, flyT = 0, stepT = 0, stepPending = null;
+const shown = (r) => r && r.width > 2 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+function sourceRect(id) {
+  if (!id) return null;
+  const drift = stage.querySelector(".drift");
+  if (drift?._rectOf) { const r = drift._rectOf(id); return shown(r) ? r : null; }
+  for (const el of stage.querySelectorAll(`[data-id="${CSS.escape(id)}"]`)) {
+    const r = (el.querySelector(".slide") || el.querySelector("img") || el).getBoundingClientRect();
+    if (shown(r)) return r;
+  }
+  return null;
+}
+// The transform that puts the frame (laid out at box) over rect: one scale, so the photograph never stretches.
+function onto(rect, box) {
+  const k = Math.sqrt((rect.width * rect.height) / Math.max(1, box.width * box.height));
+  const dx = rect.left + rect.width / 2 - (box.left + box.width / 2), dy = rect.top + rect.height / 2 - (box.top + box.height / 2);
+  return `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${k.toFixed(4)})`;
+}
+function flyIn(rect) {
+  if (!rect || reduce.matches) return;
+  const box = vFrame.getBoundingClientRect();
+  if (!box.width) return;
+  vFrame.style.transition = "none";
+  vFrame.style.transform = onto(rect, box);
+  viewer.classList.add("is-flying");
+  void vFrame.offsetWidth;
+  requestAnimationFrame(() => {
+    vFrame.style.transition = `transform ${DUR[2] + 60}ms var(--ease)`;
+    vFrame.style.transform = "";
+    viewer.classList.remove("is-flying");
+    clearTimeout(flyT); flyT = setTimeout(() => { vFrame.style.transition = ""; }, DUR[2] + 90);
+  });
+}
+function finishClose() {
+  clearTimeout(closeT);
+  closing = false;
+  viewer.classList.remove("is-closing");
+  vFrame.style.transition = vFrame.style.transform = vFrame.style.opacity = "";
+  if (viewer.open) viewer.close();
+}
+// Put the viewer away, flying the photograph back into its place in the archive.
+function hideViewer() {
+  if (!viewer.open || closing) return;
+  if (stepPending) { clearTimeout(stepT); stepPending(); }
+  const id = viewList[current]?.id || state.photo;
+  if (reduce.matches || !id) { viewer.close(); return; }
+  closing = true;
+  setInfo(false, true);
+  zoomTo(1);
+  let rect = sourceRect(id);
+  if (!rect && !stage.querySelector(".drift")) {
+    const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (el && !document.body.classList.contains("fixed-view")) { el.scrollIntoView({ block: "nearest" }); rect = sourceRect(id); }
+  }
+  const now = vFrame.getBoundingClientRect();
+  const t = vFrame.style.transform, o = vFrame.style.opacity;
+  vFrame.style.transition = "none"; vFrame.style.transform = "";
+  const box = vFrame.getBoundingClientRect();
+  vFrame.style.transform = t ? onto(now, box) : ""; vFrame.style.opacity = o;
+  void vFrame.offsetWidth;
+  viewer.classList.add("is-closing");
+  vFrame.style.transition = `transform ${DUR[2] + 40}ms var(--ease), opacity ${DUR[2]}ms`;
+  if (rect) { vFrame.style.transform = onto(rect, box); vFrame.style.opacity = "1"; }
+  else { vFrame.style.transform = `${t ? onto(now, box) : ""} scale(0.94)`; vFrame.style.opacity = "0"; }
+  closeT = setTimeout(finishClose, DUR[2] + 60);
+}
+// Next or previous: the photograph leaves the way it was pushed and the next comes in from the other side.
+function stepViewer(d, dragged = false) {
+  if (stepPending) { clearTimeout(stepT); stepPending(); }
+  if (!viewList.length) return;
+  if (reduce.matches || closing) { vFrame.style.transform = vFrame.style.opacity = ""; showPhoto(current + d); return; }
+  const W = vStage.clientWidth || innerWidth;
+  const out = dragged ? Math.round(DUR[2] * 0.7) : DUR[1];
+  vFrame.style.transition = `transform ${out}ms cubic-bezier(.4,0,1,1), opacity ${out}ms linear`;
+  vFrame.style.transform = `translateX(${(-d * (dragged ? W * 0.8 : W * 0.05)).toFixed(0)}px)`;
+  vFrame.style.opacity = "0";
+  stepPending = () => {
+    stepPending = null;
+    showPhoto(current + d);
+    vFrame.style.transition = "none";
+    vFrame.style.transform = `translateX(${(d * (dragged ? W * 0.4 : W * 0.05)).toFixed(0)}px)`;
+    vFrame.style.opacity = "0";
+    void vFrame.offsetWidth;
+    vFrame.style.transition = `transform ${DUR[2]}ms var(--ease), opacity ${DUR[2]}ms`;
+    vFrame.style.transform = ""; vFrame.style.opacity = "";
+    stepT = setTimeout(() => { vFrame.style.transition = ""; }, DUR[2] + 30);
+  };
+  stepT = setTimeout(() => stepPending?.(), out);
 }
 function closeViewer() {
   if (!viewer.open) return;
   const L = history.state?.layer;
   if (L === "details") { history.go(-2); return; }
   if (L === "viewer") { history.back(); return; }
-  viewer.close();
+  hideViewer();
 }
 function setInfo(open, quiet) {
   if (!quiet && open !== viewer.classList.contains("info-open")) {
@@ -1961,6 +2130,7 @@ function setInfo(open, quiet) {
   const panel = $("#viewer-panel");
   // A closed panel is out of reach: no Tab, no screen reader swipe into it.
   const inside = panel.contains(document.activeElement);
+  if (open) measureSheet();
   viewer.classList.toggle("info-open", open);
   panel.inert = !open;
   $("#viewer-info").setAttribute("aria-expanded", String(open));
@@ -1985,11 +2155,11 @@ window.addEventListener("popstate", (e) => {
     if (changed) history.pushState(null, "", urlFor());
     return;
   }
-  if (viewer.open) {
+  if (viewer.open && !closing) {
     if (L === "details") { setInfo(true, true); return; }
     if (L === "viewer") { setInfo(false, true); history.replaceState(e.state, "", urlFor()); return; }
     quietClose = "history";
-    viewer.close();
+    hideViewer();
     state.photo = null;
     history.replaceState(e.state, "", urlFor());
     if (L === "drawer") setFilters(true, true);
@@ -2036,13 +2206,13 @@ viewer.addEventListener("keydown", (e) => {
     const d = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[e.key];
     panBy(d[0], d[1]); return;
   }
-  if (e.key === "ArrowRight") { e.preventDefault(); showPhoto(current + 1); }
-  if (e.key === "ArrowLeft") { e.preventDefault(); showPhoto(current - 1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
   if (e.key === "i") setInfo(!viewer.classList.contains("info-open"));
   if (e.key === "z") zoomTo(zoomK > 1 ? 1 : 2);
 });
-$("#viewer-prev").addEventListener("click", () => showPhoto(current - 1));
-$("#viewer-next").addEventListener("click", () => showPhoto(current + 1));
+$("#viewer-prev").addEventListener("click", () => stepViewer(-1));
+$("#viewer-next").addEventListener("click", () => stepViewer(1));
 $("#viewer-close").addEventListener("click", closeViewer);
 $("#viewer-info").addEventListener("click", () => setInfo(!viewer.classList.contains("info-open")));
 
@@ -2108,7 +2278,7 @@ function swipe(el, { next, prev, close, follow, off }) {
   let x0 = 0, y0 = 0, active = false, dirty = false;
   const fingers = new Set();
   // Only undo what the swipe itself did (the frame's transform also carries the zoom).
-  const reset = () => { if (follow && dirty) { follow.style.transform = ""; follow.style.opacity = ""; } dirty = false; };
+  const reset = () => { if (follow && dirty) { follow.style.transition = ""; follow.style.transform = ""; follow.style.opacity = ""; } dirty = false; };
   const abort = () => { if (active) { active = false; reset(); } };
   el.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse") return;
@@ -2122,6 +2292,7 @@ function swipe(el, { next, prev, close, follow, off }) {
     if (fingers.size > 1 || pageZoomed() || off?.()) { abort(); return; }
     if (!follow) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!dirty) follow.style.transition = "none";
     dirty = true;
     if (Math.abs(dx) > Math.abs(dy)) follow.style.transform = `translateX(${dx}px)`;
     else if (dy > 0) { follow.style.transform = `translateY(${dy}px) scale(${1 - Math.min(0.15, dy / 2000)})`; follow.style.opacity = String(1 - Math.min(0.6, dy / 400)); }
@@ -2130,15 +2301,17 @@ function swipe(el, { next, prev, close, follow, off }) {
     fingers.delete(e.pointerId);
     if (!active) return; active = false;
     const dx = e.clientX - x0, dy = e.clientY - y0;
-    reset();
-    if (e.type !== "pointerup") return;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) (dx < 0 ? next : prev)();
-    else if (dy > 90 && Math.abs(dy) > Math.abs(dx) && close) close();
+    const side = e.type === "pointerup" && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2;
+    const down = e.type === "pointerup" && !side && dy > 90 && Math.abs(dy) > Math.abs(dx) && close;
+    // A committed swipe carries on from where the finger left the photograph.
+    if (follow && dirty && (side || down)) dirty = false; else reset();
+    if (side) (dx < 0 ? next : prev)(true);
+    else if (down) close(true);
   };
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
 }
-swipe(vStage, { next: () => showPhoto(current + 1), prev: () => showPhoto(current - 1), close: closeViewer, follow: vFrame, off: () => zoomK > 1 });
+swipe(vStage, { next: (dragged) => stepViewer(1, dragged), prev: (dragged) => stepViewer(-1, dragged), close: () => closeViewer(), follow: vFrame, off: () => zoomK > 1 });
 // When the page itself is pinch-zoomed, let a finger pan it.
 window.visualViewport?.addEventListener("resize", () => { vStage.style.touchAction = pageZoomed() ? "auto" : ""; });
 vStage.addEventListener("click", (e) => {
@@ -2301,7 +2474,12 @@ document.querySelectorAll(".route a.route-stop:not([aria-current])").forEach((a)
   const to = new URL(a.href, location.href);
   if (to.origin !== location.origin || to.pathname !== "/") return;
   e.preventDefault();
-  try { sessionStorage.setItem("sd-from-photos", to.hash); } catch (err) { /* storage off: a plain walk home */ }
+  try {
+    sessionStorage.setItem("sd-from-photos", to.hash);
+    // The hallway backs out of the entryway facing the photograph you were just looking at.
+    const id = currentPhoto();
+    if (id) sessionStorage.setItem("sd-from-photos-photo", id); else sessionStorage.removeItem("sd-from-photos-photo");
+  } catch (err) { /* storage off: a plain walk home */ }
   document.documentElement.classList.add("leaving");
   setTimeout(() => location.assign(to.href), reduce.matches ? 0 : DUR[2] + 20);
 }));
@@ -2402,7 +2580,29 @@ placeDial();
   });
 }
 
+// The photograph the archive is facing now: the last one seen in the viewer or
+// focused in the room, else the frame nearest the middle of the room, else the first.
+let lastSeen = null;
+function currentPhoto() {
+  if (lastSeen && byId.has(lastSeen) && list.some((p) => p.id === lastSeen)) return lastSeen;
+  const drift = stage.querySelector(".drift");
+  if (drift?._frames) {
+    const r = drift.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bd = Infinity;
+    for (const f of drift._frames()) {
+      if (f.veil > 0.5) continue;
+      const d = Math.hypot(f.x + f.w / 2 - cx, f.y + f.h / 2 - cy) / Math.sqrt(f.w * f.h);
+      if (d < bd) { bd = d; best = f.id; }
+    }
+    if (best) return best;
+  }
+  const el = [...stage.querySelectorAll("[data-id]")].find((e) => { const b = e.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight && b.width; });
+  return el?.dataset.id || list[0]?.id || null;
+}
+
 // ---------- start ----------
+// Through the door the page was black from its first paint; the arrival veil (archive.css) holds it now.
+document.documentElement.classList.remove("door-black");
 const bar = $(".bar");
 // --bar-offset: the bar's height; --ceiling: where the room's ceiling starts, under the rail.
 const setBar = () => {

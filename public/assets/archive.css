@@ -47,14 +47,16 @@
   box-shadow: 0 0 6px rgb(var(--light-rgb) / 0.6), 0 8px 40px rgb(var(--light-rgb) / 0.16);
   opacity: 0;
 }
-.from-door .arrival { visibility: visible; animation: lights-up 1150ms linear both; }
-.from-door .arrival-tube { animation: tube-on 300ms steps(1) 180ms both; }
-.from-door .archive { animation: lamps-on 900ms steps(1) 420ms both; }
+/* The navigation already gave the black, so it holds only a fifth of the second
+   before the tube strikes and the room comes up round the photograph. */
+.from-door .arrival { visibility: visible; animation: lights-up 1000ms linear both; }
+.from-door .arrival-tube { animation: tube-on 300ms steps(1) 140ms both; }
+.from-door .archive { animation: lamps-on 900ms steps(1) 260ms both; }
 @keyframes lights-up {
-  0%, 38% { opacity: 1; }
-  42% { opacity: 0.78; }
-  46% { opacity: 0.96; }
-  52% { opacity: 0.62; }
+  0%, 20% { opacity: 1; }
+  25% { opacity: 0.74; }
+  29% { opacity: 0.94; }
+  36% { opacity: 0.55; }
   100% { opacity: 0; }
 }
 @keyframes lamps-on { 0% { --lamp: 0; } 20% { --lamp: 0.7; } 30% { --lamp: 0.1; } 45% { --lamp: 1; } 55% { --lamp: 0.5; } 70%, 100% { --lamp: 1; } }
@@ -577,6 +579,10 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
 /* ---------- viewer ---------- */
 /* The photograph sits on a neutral surround; only the chrome takes the light. */
 .viewer {
+  /* The stage's margins: top (the buttons), sides (prev / next), bottom (the line under the photo). */
+  --vt: 56px;
+  --vs: 76px;
+  --vb: 44px;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
@@ -589,28 +595,41 @@ button.counter svg { width: 14px; height: 14px; margin-left: auto; flex: none; f
   color: var(--ink);
   overflow: hidden;
   overflow: clip;
+  transition: background-color var(--dur-2) var(--ease);
 }
 .viewer[open] { display: block; }
-.viewer::backdrop { background: rgb(0 0 0 / 0.6); }
+.viewer::backdrop { background: rgb(0 0 0 / 0.6); transition: opacity var(--dur-2) var(--ease); }
+/* Opening out of a tile and closing back into it: the surround and the chrome fade
+   while the photograph flies; the archive stays in sight under it. */
+.viewer.is-flying, .viewer.is-closing { background-color: rgb(var(--surround-rgb) / 0); }
+.viewer.is-flying::backdrop, .viewer.is-closing::backdrop { opacity: 0; }
+.viewer-top, .viewer-prev, .viewer-next { transition: opacity var(--dur-2) var(--ease); }
+.viewer:is(.is-flying, .is-closing) :is(.viewer-top, .viewer-prev, .viewer-next, .viewer-line) { opacity: 0; }
 .viewer-stage {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 64px 76px 56px;
+  padding: var(--vt) var(--vs) var(--vb);
   touch-action: pinch-zoom;
   transition: padding var(--dur-2) var(--ease);
 }
 .viewer-frame {
   position: relative;
   margin: 0;
-  width: min(100%, calc((100dvh - 150px) * var(--ar, 1.5)));
+  width: min(100%, calc((100vh - var(--vt) - var(--vb)) * var(--ar, 1.5)));
+  width: min(100%, calc((100dvh - var(--vt) - var(--vb)) * var(--ar, 1.5)));
   aspect-ratio: var(--ar, 1.5);
-  background: var(--avg, transparent);
-  transition: transform var(--dur-2) var(--ease), opacity var(--dur-2);
+  /* The small file (decoded for the grid) holds the frame until the sharp one is in. */
+  background: var(--thumb, none) 0 0 / 100% 100% no-repeat;
+  transition: transform var(--dur-2) var(--ease), opacity var(--dur-2), width var(--dur-2) var(--ease);
 }
 .viewer-frame img { display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--dur-2); }
 .viewer-frame img.in { opacity: 1; }
+/* A file that won't load: a plain neutral mount with a faint mark, never the browser's broken icon. */
+.viewer-frame.is-broken { background: #0e0e0e; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
+.viewer-frame.is-broken img { visibility: hidden; }
+#viewer-info[aria-expanded="true"] { border-color: var(--light); background: var(--light); color: var(--sign-ink); }
 /* Zoomed in: the photograph may pass the edges; the words under it step aside. */
 .viewer.is-zoomed .viewer-stage { cursor: grab; touch-action: none; }
 .viewer.is-zoomed .viewer-line { opacity: 0; }
@@ -790,8 +809,10 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   .index > li { max-width: min(100%, calc(var(--ar) * var(--row) * 2.6)); }
   /* On a phone the table reads as pictures; the viewer gives the date. */
   .mount-label { display: none; }
-  .viewer-stage { padding: 56px 0 72px; }
-  .viewer.info-open .viewer-stage { padding-bottom: 46dvh; padding-top: 48px; }
+  .viewer { --vt: 56px; --vs: 0px; --vb: 72px; }
+  /* With the details up, the photograph shrinks into the space above the sheet (archive.js
+     measures the sheet): it is never under it. */
+  .viewer.info-open { --vt: 52px; --vb: calc(var(--sheet, 45dvh) + 10px); }
   .viewer-panel {
     top: auto;
     left: 0;
@@ -804,7 +825,7 @@ h2 .spec-link { min-height: 0; font-weight: inherit; letter-spacing: inherit; fo
   }
   .viewer.info-open .viewer-panel { transform: none; }
   /* The handle is a real grip: drag it down to put the sheet away. */
-  .handle { display: block; position: sticky; top: 0; z-index: 1; height: 32px; margin: 0 -20px 4px; touch-action: none; cursor: grab; background: inherit; }
+  .handle { display: block; position: sticky; top: 0; z-index: 1; height: 32px; margin: 0 -20px 4px; touch-action: none; cursor: grab; background: rgb(var(--bg2-rgb)); }
   .handle::before { content: ""; position: absolute; left: 50%; top: 12px; width: 36px; height: 4px; margin-left: -18px; background: var(--line-strong); }
   .viewer-near { grid-template-columns: repeat(4, 1fr); }
 }

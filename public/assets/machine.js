@@ -400,11 +400,12 @@
     syncControls();
     if (still() || from === target) { paint(target); if (!still()) settle(target); return; }
     const dir = Math.sign(target - from);
+    const p0 = posOf(from), p1 = posOf(target); // along the ruler, as the thumb moves
     const t0 = performance.now();
     const step = (now) => {
       const e = now - t0;
       if (e < G) {
-        paint(from + (target - from) * sineInOut(e / G));
+        paint(kAt(p0 + (p1 - p0) * sineInOut(e / G)));
       } else {
         const t = (e - G) / DUR[3];
         if (t >= 1) { paint(target); return; }

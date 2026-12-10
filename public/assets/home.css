@@ -6,6 +6,15 @@
 .js:has(.home), .js .home { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pinch-zoom; }
 
 .scene { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
+/* Before the corridor's script has run (a slow network), a CSS hall holds the
+   place: a dark ceiling and floor running into the lit far end at the horizon,
+   in the palette's own colours. The drawn hall fades in over it. */
+.js .scene {
+  background:
+    radial-gradient(ellipse 26% 18% at 50% 49%, rgb(var(--light-rgb) / 0.22), rgb(var(--light-rgb) / 0) 100%),
+    linear-gradient(to right, rgb(var(--bg-rgb) / 0.55), rgb(var(--bg-rgb) / 0) 22% 78%, rgb(var(--bg-rgb) / 0.55)),
+    linear-gradient(to bottom, rgb(var(--steel2-rgb)) 0%, rgb(var(--steel-hi-rgb)) 44%, rgb(var(--steel-hi-rgb)) 52%, rgb(var(--steel3-rgb)) 100%);
+}
 /* The hall takes no input itself (walking listens on the window): nothing in it can catch a tap meant for a sign. */
 .scene, .scene * { pointer-events: none; }
 .scene canvas {
@@ -51,6 +60,21 @@
 /* Into the photographs: the other signs and the bar fade, the slide stays lit. */
 .is-entering .sign, .is-entering .home-top, .is-entering .portal-plate { opacity: 0 !important; transition: opacity var(--dur-2); }
 .is-entering .portal-window { box-shadow: none; }
+/* Faded, the plate leaves the page (the push-in would otherwise scale it 15x as a layer). */
+.is-entering .portal-plate { visibility: hidden; transition: opacity var(--dur-2), visibility 0s var(--dur-2); }
+/* The press answers at once: the plate lights (a palette swap) as the push begins. */
+.portal:active .portal-plate,
+.is-entering .portal-plate { background: var(--light); }
+.portal:active .portal-plate .sign-tab,
+.is-entering .portal-plate .sign-tab { background: var(--light); color: var(--sign-ink); box-shadow: inset 0 0 0 1px rgb(var(--sign-ink-rgb) / 0.7); }
+/* Offline: the plate flickers and you stay in the hall. */
+.portal.is-refused .portal-plate { animation: refuse 720ms steps(1, end) both; }
+@keyframes refuse { 0%, 30%, 60% { filter: brightness(0.45); } 15%, 45%, 75%, 100% { filter: none; } }
+/* Loading: the signs and the slide come in with the hall (it fades over d4),
+   a beat after it starts; the name sign is there from the first paint. */
+.js:not(.from-photos) .is-placed .sign-group,
+.js:not(.from-photos) .is-placed .portal-window { animation: sign-in var(--dur-3) ease-out var(--dur-2) backwards; }
+@keyframes sign-in { from { opacity: 0; } }
 /* Into a project: the route and the dial step aside while the camera turns. */
 .home-top { transition: opacity var(--dur-3) var(--ease); }
 .is-flying .home-top { opacity: 0; pointer-events: none; transition-duration: var(--dur-2); }
@@ -125,6 +149,24 @@
 /* The corridor maps each sign's box onto its place in the hall (a projective
    transform from the top-left corner): overhead signs are seen from below. */
 .js .sign { position: absolute; left: 0; top: 0; visibility: hidden; transform-origin: 0 0; pointer-events: auto; will-change: transform; backface-visibility: hidden; }
+/* First paint, before the corridor has laid out (or loaded, on a slow network):
+   the name sign already hangs where the corridor will put it at the entrance,
+   centred, 18px under the header. Only the transform differs, never the box the
+   corridor measures. */
+.js body:not(.is-placed) .sign-name { visibility: visible; transform: translate(calc(50vw - 50%), 78px); }
+@media (max-width: 383px) { .js body:not(.is-placed) .sign-name { transform: translate(calc(50vw - 50%), 78px) scale(0.82); transform-origin: 50% 0; } }
+.from-photos body:not(.is-placed) .sign-name { visibility: hidden; }
+/* A far sign takes a tap too (it walks you there): its target is padded to 44
+   CSS px each way, in its own units (the corridor sets --hpx/--hpy). */
+.js a.sign-project::before {
+  display: block;
+  inset: calc(-1 * var(--hpy, 0px)) calc(-1 * var(--hpx, 0px));
+  height: auto;
+  border: 0;
+  -webkit-mask: none;
+  mask: none;
+  pointer-events: inherit;
+}
 /* No grey or tinted tap box on touch; pressing a sign lights its tab (a palette swap). */
 .sign, .portal, .sign-links a { -webkit-tap-highlight-color: transparent; }
 a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
@@ -169,12 +211,16 @@ a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
     linear-gradient(rgb(var(--steel-hi-rgb)), rgb(var(--steel2-rgb))) right / 6px 10px no-repeat;
   pointer-events: none;
 }
+/* --hov: how much brighter the face burns under the pointer (it transitions:
+   a registered number, where a gradient would snap). */
+@property --hov { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
 .sign-face {
   position: relative;
   flex: 1;
   min-width: 0;
-  background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
+  background: linear-gradient(color-mix(in srgb, white calc(74% + var(--hov)), var(--light)), color-mix(in srgb, white calc(50% + var(--hov)), var(--light)));
   box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14);
+  transition: --hov var(--dur-1) linear;
 }
 .sign-tab {
   display: grid;
@@ -214,8 +260,9 @@ a.sign:active .sign-tab { background: var(--light); color: var(--sign-ink); }
 }
 .sign-links a { position: relative; }
 /* A 44px hit area without moving the rule under the word. */
-.sign-links a::before { content: ""; position: absolute; inset: -6px -8px; }
-.sign-links a:hover { border-bottom-color: var(--sign-ink); }
+/* However small the sign hangs (--inv-s: 1 / its scale, from the corridor), the target stays 44 CSS px tall. */
+.sign-links a::before { content: ""; position: absolute; inset: calc(-1 * max(6px, (44px * var(--inv-s, 1) - 32px) / 2)) -8px; }
+@media (hover: hover) { .sign-links a:hover { border-bottom-color: var(--sign-ink); } }
 /* Keyboard focus is a palette swap, square, never a rounded ring. */
 .sign-links a:focus-visible { outline: none; border-radius: 0; background: rgb(var(--sign-ink-rgb)); color: var(--light); box-shadow: 0 0 0 3px rgb(var(--sign-ink-rgb)); border-bottom-color: transparent; }
 .sign-links svg { width: 16px; height: 16px; fill: currentColor; }
@@ -272,14 +319,18 @@ a.sign:focus-visible .sign-face { box-shadow: inset 0 0 22px rgb(0 0 0 / 0.14), 
 }
 .sign-sub { font-size: 16px; font-weight: 500; opacity: 0.66; }
 .sign-go { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; transition: transform var(--dur-2) var(--ease); }
-a.sign:hover .sign-go { transform: translate(3px, -3px); }
-a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 82%, var(--light)), color-mix(in srgb, white 58%, var(--light))); }
+/* Hover only where there is one (touch never sticks after an app's exit). */
+@media (hover: hover) {
+  a.sign:hover .sign-go { transform: translate(3px, -3px); }
+  a.sign:hover .sign-face { --hov: 8%; }
+}
 
 /* Phone and tablet portrait: lay signs out at their real size so type never shrinks. */
 @media (max-width: 900px) {
   .sign { width: 352px; padding: 7px; box-shadow: 0 6px 0 rgb(var(--steel3-rgb)), 0 0 40px rgb(var(--light-rgb) / 0.2); }
   .js .sign-project { box-shadow: 0 0 40px rgb(var(--light-rgb) / 0.2); }
-  .sign-tab { width: 30px; margin-right: 7px; font-size: 12px; }
+  /* 12px numerals take the wider cut (wdth 85): 70 is too condensed that small. */
+  .sign-tab { width: 30px; margin-right: 7px; font-size: 12px; font-variation-settings: var(--narrow-s, "wdth" 85); }
   .sign-name .sign-face { padding: 20px 16px 14px; }
   .js .sign-name .sign-face { padding-bottom: 40px; }
   .js .sign-name .sign-links { right: 12px; bottom: 6px; }
@@ -344,7 +395,9 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   transform-origin: 0 0;
   white-space: nowrap;
   background: linear-gradient(rgb(var(--steel-rgb)), rgb(var(--steel2-rgb)));
-  box-shadow: 0 2px 0 rgb(var(--steel3-rgb));
+  /* A bevel on top, and the dark underside lip we see from below (it hangs
+     over our heads on the lintel), with its shadow on the wall. */
+  box-shadow: inset 0 1px 0 rgb(var(--steel-hi-rgb)), 0 2px 0 rgb(var(--steel3-rgb)), 0 3px 0 rgb(0 0 0 / 0.5), 0 4px 4px rgb(0 0 0 / 0.3);
   opacity: var(--plate, 0);
   font-size: 7px;
   font-weight: 500;
@@ -352,20 +405,24 @@ a.sign:hover .sign-face { background: linear-gradient(color-mix(in srgb, white 8
   letter-spacing: -0.01em;
 }
 .portal-plate { overflow: hidden; }
+/* Far down the hall it dims toward the wall's tone, as the lightboxes do (--far from the corridor). */
+.js .portal-plate::after { content: ""; position: absolute; inset: 0; background: rgb(var(--wall-rgb, 150 160 156)); opacity: var(--far, 0); pointer-events: none; }
 .portal-plate > span:not(.sign-tab, .portal-cam) {
   display: flex;
   align-items: center;
   padding: 3px 6px;
   background: linear-gradient(color-mix(in srgb, white 74%, var(--light)), color-mix(in srgb, white 50%, var(--light)));
 }
-.portal-plate .sign-tab { width: auto; padding: 0 4px; margin: 0 2px 0 0; font-size: 6px; }
+.portal-plate .sign-tab { width: auto; padding: 0 4px; margin: 0 2px 0 0; font-size: 6px; font-variation-settings: var(--narrow-s, "wdth" 85); }
 /* A small camera, drawn by the corridor, whose flash blinks now and then; its
    glow stays on the plate. */
-.portal-cam { position: relative; display: grid; place-items: center; flex: none; width: 2.1em; margin-right: 2px; background: rgb(var(--screen-rgb)); box-shadow: inset 0 0 6px rgb(0 0 0 / 0.7); }
+/* --cam-lit: the flash lights the whole cell for a moment (set with the glow). */
+.portal-cam { position: relative; display: grid; place-items: center; flex: none; width: 2.1em; margin-right: 2px; background: linear-gradient(rgb(var(--light-rgb) / var(--cam-lit, 0)), rgb(var(--light-rgb) / var(--cam-lit, 0))), rgb(var(--screen-rgb)); box-shadow: inset 0 0 6px rgb(0 0 0 / 0.7); }
 .portal-cam canvas { display: block; width: 1.75em; height: 1.75em; }
 .portal-flash { position: absolute; left: 77%; top: 40%; width: 3.8em; height: 3.8em; margin: -1.9em 0 0 -1.9em; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / 0.95), rgb(var(--light-rgb) / 0.6) 38%, rgb(var(--light-rgb) / 0)); opacity: 0; pointer-events: none; }
 /* The count sits in its own cell, narrow and tabular. */
-.portal-plate > .portal-count { margin-left: 2px; padding: 3px 6px; font-variation-settings: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+/* (Seen small from most of the hall, so the wider of the narrow cuts.) */
+.portal-plate > .portal-count { margin-left: 2px; padding: 3px 6px; font-variation-settings: var(--narrow-s, "wdth" 85); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .portal-plate > .portal-count:empty { display: none; }
 .portal:focus-visible { outline: none; }
 .portal:focus-visible .portal-plate { background: var(--light); opacity: 1; }
